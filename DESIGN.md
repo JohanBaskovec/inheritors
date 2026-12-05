@@ -1,0 +1,310 @@
+# Inheritors: game design doc (draft)
+
+Dec 6, 2026
+
+## Vision
+
+Inheritors is a deep, turn-based sci-fi dynasty game for mobile and desktop: you lead a family corporation colonizing a living alien world across centuries. You build industry, trade with rival houses, scheme for power and face a planet that remembers what you did to it. The dead live on as AIs, and the richest return in robot bodies.
+
+**Setting:** your house belongs to an expedition that warped into an uncharted region of space to conquer new territory, then lost contact with its home galaxy. No reinforcements and no orders: the colony and its founding houses are on their own.
+
+**Inspirations:** Crusader Kings 2 (dynasty, politics, combat), Stellaris (alien life, mystery), Factorio and Captain of Industry (production and automation), Offworld Trading Company (markets), RimWorld and Oxygen Not Included (emergent stories, a world that pushes back), Anno and Settlers (supply chains).
+
+**What makes it different:**
+
+- The planet is a character: the Weave, a planet-wide fungus, is one connected living network that reacts, remembers and slowly reveals that it thinks.
+- Death doesn't end a character: ancestors become AI advisors, and the wealthy keep acting in robot bodies, which creates succession crises no other dynasty game has.
+- Depth on a phone: long campaigns (tens of hours) built for pause-anytime play, not ads and timers.
+
+## Design pillars
+
+**Goal:** build a house that outlives every heir. Six connected systems serve it:
+
+| Pillar | What it covers |
+| --- | --- |
+| Family | Heirs, traits, marriages; AI and robot ancestors |
+| Politics | Council, laws, rival houses; schemes, claims, influence |
+| Combat | CK2-style abstract armies; commanders, sieges, war goals |
+| Production | Hex-map supply chains; from crews to automation |
+| Trade | Shared dynamic market; contracts and embargoes |
+| Living world | The Weave, a fungus that thinks; five alien factions |
+
+The player fantasy: you are not one ruler but a bloodline. You build an industrial empire on an alien world, outmaneuver rival houses and decide, generation after generation, whether your family conquers the planet or learns to live with it.
+
+The pillars matter most where they collide: a war moves market prices, a marriage opens a trade route, a factory angers the Weave, a robot ancestor blocks a succession.
+
+## Core loop and time
+
+One turn is one season (4 per year), and a full campaign runs roughly 150 to 250 in-game years. That's about 5 to 8 generations of your family and tens of hours of play. Every campaign starts on a new, procedurally generated planet, as in Civilization.
+
+**Each turn the player:**
+
+1. Reads the season report: production, prices, family news, the Weave's mood.
+2. Handles events: births, deaths, schemes, spore outbreaks, offers from rival houses.
+3. Makes decisions: build, set production, sign contracts, arrange marriages, move armies.
+4. Ends the turn; the simulation runs the season and reports back.
+
+**The longer arcs:**
+
+- **Generation:** each heir inherits the empire with different traits, so the same colony plays differently under a ruthless versus a cautious leader.
+- **Technology:** manual crews, then machines, then full automation and biotech.
+- **Mystery:** over the campaign, the Weave reveals more of what it is.
+
+**How it ends:** no hard win screen. The game continues as long as the dynasty survives. Optional milestones (control the planet's council, reach peace with the Weave, become the richest house) give long-term goals. Game over comes only if the family line dies out or the house is destroyed.
+
+## Family and dynasty
+
+The family is the player's real character: individuals come and go, the house endures.
+
+**Family tree:**
+
+- Every character has age, health, traits (greedy, brilliant, paranoid, kind), skills (industry, trade, diplomacy, war, science) and opinions of others.
+- Traits are partly inherited, so marriages are also a genetic and political choice.
+- Children are educated by a chosen guardian, which shapes their traits.
+- Succession law (eldest, chosen heir, council vote) is a policy you can change, at a political cost.
+
+**After death, three fates:**
+
+| Fate | Cost | What they can do |
+| --- | --- | --- |
+| Gone | Free | Remembered in the chronicle only |
+| Uploaded AI | Moderate | Advisor with their personality and grudges; gives bonuses, demands, advice |
+| Robot body | Very high | Keeps acting: can hold titles, lead armies, sit on the council, marry and have heirs |
+
+**The undying problem:** robot-bodied ancestors may refuse to hand over power. Heirs resent them, and rival houses push laws restricting the rights of "the undying." Uploaded minds can degrade, glitch or diverge from who they were. Robot-bodied ancestors can still marry and have heirs, which tangles inheritance further. Laws can regulate robotics: limit robot bodies, reduce the rights of AIs, or ban them outright. Succession crises emerge from these rules without scripting.
+
+## Politics
+
+The colony is ruled by a council of the founding houses: your family plus 4 AI-run rival houses, each with its own dynasty, traits and agenda.
+
+- **Council seats** come from wealth, territory and influence. The council votes on laws: taxes, Weave policy, robotics and the rights of AIs, trade rules, war declarations.
+- **Rival houses** have goals (exterminate the Weave, monopolize ore, protect the natives) and remember how you treated them.
+- **Schemes:** bribe, blackmail, sabotage factories, spread rumors, arrange accidents. Discovered schemes damage relations and reputation.
+- **Claims:** marriages and inheritance create claims on other houses' land and seats, a legitimate reason for war.
+- **Influence** is the political currency, earned through favors, prestige and owning key industries.
+
+## Production, automation and logistics
+
+The economy runs on production chains laid out on a hex map, and the satisfaction comes from moving each chain from hand labor to full automation.
+
+**Example chains:**
+
+- Ore → smelter → alloy → fabricator → machine parts
+- Ice → purifier → water → hydroponics → food
+- Alien biomass → bio-lab → medicines and biotech (only if the Weave tolerates you)
+- Rare spores → refinery → luxury goods for the market
+
+**Automation tiers:**
+
+| Tier | Workers | Trade-off |
+| --- | --- | --- |
+| Manual | Colonist crews | Cheap to build, needs food and housing, workers can unionize or riot |
+| Mechanized | Fewer crews + machines | Needs power and parts, higher output |
+| Automated | Drones and AI | Very high output, heavy power and maintenance, more pollution |
+| Symbiotic | Partnership with the Weave | Clean and powerful, only with the planet's trust |
+
+**Logistics:** goods move along roads, rail, pipelines and drone routes between hexes. Throughput is limited, so bottlenecks matter. Buildings sit on hexes with terrain bonuses, and neighbor bonuses reward good layouts without needing precise touch controls.
+
+**Colonists:** the colony's population staffs manual and mechanized buildings.
+
+- Each colonist needs food and housing and has a mood. Unhappy colonists slow down, strike or defect to a rival house.
+- Population grows through births and the occasional survivor pod from the lost expedition.
+- Colonists carry the spore exposure stat, so where people work decides who becomes Touched.
+- Notable colonists (engineers, captains, scientists) can become characters: hired as advisors or married into the family.
+
+## Trade and market
+
+All houses share one colony market where prices follow supply and demand, so you can win economically without firing a shot.
+
+- **Dynamic prices:** each good has a price that moves with what every house produces and consumes. Flooding the market crashes the price; cornering a resource spikes it.
+- **Contracts:** fixed-price supply deals with other houses or factions, lasting several years. Breaking one costs money and reputation.
+- **Embargoes and monopolies:** the council can ban trade with a house; owning most of a good's production lets you set terms.
+- **Off-world trade:** the orbital port ships goods to the homeworld at its own prices, but launches are expensive and slow.
+- **Rival AI traders** react to the market like the player does: they build where prices are high and dump goods when they're desperate.
+
+The market connects every other system: a war spikes alloy prices, a spore storm ruins the harvest, a robot-body craze drives demand for machine parts.
+
+## The living world
+
+The planet's life is one organism, the Weave: a continent-spanning fungus that looks like aggressive nature at first and is revealed, over the campaign, as a mind. Its basic drive is to spread, and for that it needs forests and clean water, which puts it in direct conflict with your industry.
+
+**What the Weave is:**
+
+- **Underground:** fungal threads run through the soil of the whole continent like nerves. Earth forests have a small real version: fungal networks that pass nutrients and chemical signals between trees.
+- **Above ground:** forests of glowing stalks and caps, the teal areas of the map. Burning them burns part of its brain.
+- **In the air:** spores carry its thoughts. Anything that breathes them is linked to it telepathically: animals, natives and eventually your colonists.
+
+**How it reacts:**
+
+- Each region tracks the Weave's **health** and its **attitude** toward each house.
+- Mining, clearing land, pollution and burning hurt it; leaving land alone, research and pacts help.
+- Hostile responses: spore storms, toxic blooms, crop failures, grown creatures.
+- Friendly responses: rare biomass, medicines, fertile land, symbiotic tech.
+- It remembers: what your great-grandfather burned still shapes how it treats you.
+
+**Spore exposure and the mystery:**
+
+- Every colonist has a **spore exposure** level, rising fastest for miners and farmers near the fungus.
+- Exposure brings strange dreams, then whispers, then the **Touched**: people who can speak for the Weave but can no longer be fully trusted.
+- Talking to the Weave happens through your own Touched, perhaps your own heir. Masks and filters for everyone, or let the family breathe, becomes a dynasty-defining choice.
+- The natives have lived with the spores for millennia, and all of them are Touched.
+- Late in the campaign, what the Weave remembers of your family's history decides what it wants from you.
+
+**Alien factions:**
+
+| Faction | Role | Mechanic | When |
+| --- | --- | --- | --- |
+| The Weave | The planet itself | Reacts to land use; speaks only through the Touched | Phase 4 |
+| Native clans | Intelligent creatures living alongside the Weave, all of them Touched | Clans and leaders to trade with, hire, ally, displace or protect; Stellaris-style, you can be benevolent or brutal | Phase 4 |
+| Sleeping machines | Precursor ruins deep underground | Wake as you dig; fascinated by uploaded minds | After phase 5 |
+| The blight | Crystalline life from a meteor crater | Enemy of the Weave; forces you to choose sides | After phase 5 |
+| Orbital visitors | Alien merchant species | Arrive mid-campaign, bring new goods and a market shock | After phase 5 |
+
+**Factions have opinions of each other:** the natives revere the Weave, the Weave fears the blight, the machines want your ancestors' minds. Your choices ripple across all of them.
+
+## Playing the Weave
+
+The Weave is a second playable faction: the same world and the same systems, with inverted rules. It differs from a human house more radically than CK2's religions and cultures differ from each other.
+
+| System | Human house | The Weave |
+| --- | --- | --- |
+| Characters | A family tree of heirs | Its Touched: linked colonists and natives who act as its hands, voices and spies |
+| Succession | Heirs inherit, ancestors upload | Never dies, but regional lobes can develop their own will and break away, like rebellious vassals |
+| Production | Factories and supply chains | Growth: spreads across hexes and grows specialized organs (spore towers, digesting stalks, root highways for logistics) |
+| Economy | Money and the market | Biomass and spores; reaches the human market only through Touched intermediaries |
+| Politics | Council, laws, schemes | Whispering: dreams sent to heirs, Touched council members, spores in a rival's air filters |
+| Combat | Armies and sieges | Grown creatures, spore storms, colonies slowly overgrown |
+| Time | One season per turn | One year per turn; it thinks slowly and plans across centuries; human houses still act every season, so it moves in fewer, larger steps |
+| Goal | A house that endures | Survive the newcomers: absorb them, drive them off or reach a true partnership |
+
+**Two sides of one world:** every event has two points of view. A fire your human family sets in one campaign is a wound you suffer when playing the Weave. The native clans could later become a third playable side.
+
+## Combat
+
+Combat is abstract and resolved automatically, CK2-style: war is a political tool, not a tactics game.
+
+- **Armies** are stacks on the planet map, made of house troops, hired mercenaries, security drones and (later) bio-engineered or robot units.
+- **Commanders** are family members or robot-bodied ancestors; their traits and martial skill shape battle outcomes. A commander can die or be captured.
+- **Battles** resolve over one turn from army strength, terrain, commander and tech, with a short battle report.
+- **Sieges** target colonies and factories: capturing industry is often the real prize, and destroying it hurts the market for everyone.
+- **War goals** come from claims, council decisions or self-defense; peace deals transfer land, seats, money or prisoners.
+- **The Weave fights too:** fighting on its land angers it, and creatures can attack any army that lingers.
+
+## Mobile design principles
+
+The game must be fully playable offline on a phone in 5 to 30 minute sessions, with no loss of depth compared to desktop.
+
+- **Turn-based by default:** nothing happens while you're not looking. Important events always stop and wait.
+- **Constant autosave:** every action saves, so closing the app mid-turn loses nothing.
+- **Chronicle and season report:** a readable history of the dynasty plus a "since you last played" summary, so a 30-hour save can be picked up after a week away.
+- **Tap, don't drag:** big tap targets (44 px minimum), no precision dragging. Building = tap a hex, pick from a list.
+- **Portrait-first layout** with a bottom navigation bar: World, Family, Industry, Market, War. Landscape and desktop get a wider layout with side panels.
+- **Information on demand:** tap anything for a tooltip card explaining the numbers behind it.
+- **No ads, no timers, no energy:** a complete game, not a mobile-style one.
+- **Battery-friendly:** no constant animation loop when nothing is moving.
+
+See `TURN_FLOW.md` for the screens and a turn-by-turn walkthrough.
+
+## Art direction and UI
+
+The game uses a stylized, dark, glowing look drawn entirely in code, so it needs no artist and stays crisp on small screens.
+
+- **Color tells the story:** the living world is cool teal and violet, your industry is warm amber. The map shows at a glance where life and industry meet and who is winning.
+- **Hex map, two zoom levels:** a planet view (regions, houses, armies, Weave spread) and a region view (buildings, supply lines).
+- **Living animation:** Weave forests pulse and creep slowly; cargo moves along supply lines. Subtle, and paused when idle.
+- **Layered portraits, CK2-style:** procedurally combined face shapes, hair, clothing and scars, inherited through the family tree. Uploaded ancestors appear as flickering wireframe holograms; robot-bodied ones as metal versions of their old faces.
+- **Interface first:** most play happens in cards, family trees, ledgers and event panels, so readable typography and clear layouts matter more than art.
+- **Later, optional:** illustrated event images, commissioned portraits and music can be added without changing the core.
+
+**Sound:** sound effects are part of version 1; music comes later.
+
+## Tech stack
+
+Build it as a web game installable as an offline app (PWA): one codebase runs on phone, tablet and laptop with no app store.
+
+| Part | Choice | Why |
+| --- | --- | --- |
+| Language | TypeScript | Catches bugs early; Claude Code handles it well |
+| Build tool | Vite | Fast, simple setup |
+| Map rendering | HTML canvas (PixiJS if performance needs it) | Smooth hex map with glowing effects |
+| Interface | Preact or plain DOM | Menus, cards and panels are easier as HTML than on canvas |
+| Offline install | PWA with a service worker | Works on planes; add to home screen |
+| Saves | IndexedDB, plus export/import of save files | Survives app restarts; move saves between devices |
+| Tests | Vitest | Keeps a complex simulation from silently breaking |
+| Hosting | GitHub Pages or Netlify (free tier) | Play from any device via a link |
+
+**Architecture rules:**
+
+- **Simulation separate from display:** the game rules are pure TypeScript with no screen code. This makes the sim testable and lets it run in a background worker.
+- **Deterministic with a seed:** the same seed and choices give the same result, which makes bugs reproducible.
+- **Data-driven content:** buildings, goods, traits, events and factions live in data files, so new content doesn't need new code. Factions are rule sets in data too, never hardcoded as human families, so the Weave can become playable without a rewrite.
+- **Versioned saves:** every save stores its version so old saves keep working after updates.
+
+## Build plan
+
+Start with the smallest playable version and add one system per phase, playing the game on your phone at the end of every phase. Each phase adds one system to a game that is already playable.
+
+| Phase | Contents |
+| --- | --- |
+| 0. Prototype | Hex map, 3 resources, one production chain; end turn, autosave, installs on your phone |
+| 1. Economy | Full supply chains, logistics, automation tiers; shared market with dynamic prices |
+| 2. Dynasty | Family tree, traits, aging, death, succession; uploaded ancestors, events, chronicle |
+| 3. Rivals | AI rival houses, council and laws, schemes; abstract armies, sieges and wars |
+| 4. Living world | The Weave, spore exposure, native clans; robot bodies, the undying laws, the mystery arc |
+| 5. Play the Weave | The Weave as a second playable faction |
+| Later | Sleeping machines, the blight, orbital visitors, music |
+
+**Gate after Phase 0:** is tweaking one chain already fun on a phone? If adjusting one production chain on a hex map isn't satisfying, fix that before adding anything else. Each later phase should take a few weeks of evenings, though balancing will take longer than coding.
+
+**Phase 0 checklist:**
+
+- [ ] Set up the project: TypeScript, Vite, PWA, deployed to a free host, with factions defined as data-driven rule sets from day one
+- [ ] Generate a small hex map with 3 terrain types
+- [ ] Three resources and one chain (ore → smelter → alloy)
+- [ ] Tap a hex, pick a building from a list
+- [ ] End-turn button; the simulation runs one season
+- [ ] Season report screen
+- [ ] Autosave to IndexedDB; reload restores the game
+- [ ] Install on your phone and play offline
+
+**Phase 0 spec:** the prototype answers one question: is placing and tuning a production chain on a hex map fun on a phone? All numbers are starting points to tune in playtests.
+
+- **Map:** 20 × 14 hexes, generated from a seed. Plains (build anything), rock (ore deposits), ice (water, unused for now).
+- **Start:** 500 credits and one generator at a landing site near the center.
+- **Turn:** each building runs if its inputs are available; a missing input stops it and shows a warning icon. Leftovers are stored, up to 50 per resource.
+- **Placement puzzle:** adjacent buildings pass goods for free; distant ones need a road, 10 credits per hex.
+- **Goal:** earn 5,000 credits within 40 seasons (10 years). No fail state; it's a sandbox for feeling out the loop.
+- **Success:** placement choices feel meaningful, bottlenecks are easy to spot, and a turn takes under a minute.
+
+| Building | Cost (credits) | Needs per season | Makes per season |
+| --- | --- | --- | --- |
+| Generator | 80 | nothing | 6 power |
+| Mine (on rock) | 50 | 2 power | 4 ore |
+| Smelter | 120 | 3 power, 4 ore | 2 alloy |
+| Trade depot | 60 | alloy | 40 credits per alloy sold |
+
+**Working with Claude Code:**
+
+- Give Claude Code this document at the start; save it in the project as `DESIGN.md` and keep it up to date.
+- Ask for one feature at a time, small enough to test in one sitting.
+- Ask for tests on simulation rules (prices, production, inheritance), so later changes don't silently break them.
+- Keep balance numbers in data files so you can tweak them on a laptop without new code.
+- Use git and commit after every working step, so any experiment can be undone.
+- Write down playtest notes while traveling, then turn them into tasks for the next session.
+
+## Open questions
+
+- [x] Names: the fungus is called the Weave.
+- [ ] Title: keep "Inheritors"?
+- [ ] Map size for the full game: how many regions and hexes keep turns fast on a phone?
+- [ ] What does the Weave ultimately want, and how many endings does the mystery have? Current idea: it simply wants to spread, so it needs forests and clean water.
+- [ ] Natives: what do they look like, how do they live, and what is their relationship with the Weave?
+
+Decided:
+
+- Backstory: the player's faction warped to this region to conquer new territory but lost contact with its home galaxy.
+- Map: procedurally generated each campaign, like Civilization.
+- Rival houses at start: 4.
+- Natives: Stellaris-style, you can be benevolent or brutal.
+- Robot-bodied ancestors can marry and have heirs; laws can regulate robotics, reduce the rights of AIs or ban them.
+- Sound effects in version 1, music later.
