@@ -1,0 +1,62 @@
+import { describe, expect, test } from 'vitest';
+import { newGame } from '../src/sim/mapgen';
+import { diffCues } from '../src/ui/feedback';
+
+const game = () => newGame(7);
+
+describe('action feedback', () => {
+  test('nothing changed, nothing felt', () => {
+    const s = game();
+    const cues = diffCues(s, s, null);
+    expect(cues.sounds).toEqual([]);
+    expect(cues.bursts).toEqual([]);
+    expect(cues.heavy).toBe(false);
+  });
+
+  test('a building rises with a thud and shows what it cost', () => {
+    const prev = game();
+    const next = structuredClone(prev);
+    const i = next.tiles.findIndex((t) => t.terrain === 'rock' && !t.building);
+    next.tiles[i].building = 'mine';
+    next.credits -= 60;
+    const cues = diffCues(prev, next, i);
+    expect(cues.sounds[0]).toBe('build');
+    expect(cues.bursts).toEqual([{ index: i, kind: 'build' }]);
+    expect(cues.floats[0]).toMatchObject({ index: i, text: '−60¢' });
+    expect(cues.light).toBe(true);
+  });
+
+  test('burning the forest is heavy; cutting it is not', () => {
+    const prev = game();
+    const i = prev.tiles.findIndex((t) => t.terrain === 'forest');
+    const cut = structuredClone(prev);
+    cut.tiles[i].terrain = 'plains';
+    expect(diffCues(prev, cut, i)).toMatchObject({ sounds: ['chop'], heavy: false });
+    const burned = structuredClone(cut);
+    burned.pollution += 5;
+    const cues = diffCues(prev, burned, i);
+    expect(cues.sounds).toContain('burn');
+    expect(cues.bursts[0].kind).toBe('burn');
+    expect(cues.heavy).toBe(true);
+  });
+
+  test('a death tolls and shakes', () => {
+    const prev = game();
+    const next = structuredClone(prev);
+    next.characters[0].died = next.turn;
+    const cues = diffCues(prev, next, null);
+    expect(cues.sounds).toContain('death');
+    expect(cues.heavy).toBe(true);
+  });
+
+  test('at most two sounds an action', () => {
+    const prev = game();
+    const next = structuredClone(prev);
+    next.characters[0].died = next.turn;
+    next.laws = { ...next.laws, zz: 'x' };
+    next.army.troops += 5;
+    const i = next.tiles.findIndex((t) => t.terrain === 'rock' && !t.building);
+    next.tiles[i].building = 'mine';
+    expect(diffCues(prev, next, null).sounds.length).toBe(2);
+  });
+});

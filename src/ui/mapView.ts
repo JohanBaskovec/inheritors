@@ -25,10 +25,43 @@ const COLORS = {
 
 const ORGANS = new Set<string>(['heart', 'spore_tower', 'digester', 'den']);
 
+export type BurstKind = 'build' | 'upgrade' | 'demolish' | 'road' | 'grow' | 'organ' | 'clear' | 'burn' | 'overgrow' | 'capture' | 'pulse';
+
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  color: string;
+  /** Downward pull, world units per second². */
+  gravity: number;
+  spin?: number;
+  wobble?: number;
+}
+
+interface Effect {
+  kind: BurstKind | 'text';
+  index: number;
+  start: number;
+  dur: number;
+  color: string;
+  text?: string;
+  particles: Particle[];
+}
+
+const REDUCED = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 export interface MapView {
+  /** Plays a visual effect on a hex. */
+  burst(index: number, kind: BurstKind, color?: string): void;
+  /** A number or word that rises from a hex and fades. */
+  floatText(index: number, text: string, color?: string): void;
   setState(state: GameState): void;
   setSelected(index: number | null): void;
   centerOn(index: number): void;
+  /** Glides the map so a hex sits above the bottom sheet, if the sheet would hide it. */
+  reveal(index: number): void;
   zoom(factor: number): void;
   render(): void;
 }
@@ -39,6 +72,155 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
   let selected: number | null = null;
   const cam = { x: 0, y: 0, scale: 1 };
   let frame = 0;
+  let effects: Effect[] = [];
+  let glide: { fx: number; fy: number; tx: number; ty: number; start: number } | null = null;
+
+  const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+  function particles(n: number, make: (k: number) => Particle): Particle[] {
+    return REDUCED ? [] : Array.from({ length: n }, (_, k) => make(k));
+  }
+  function spray(n: number, colors: string[], speed: [number, number], gravity: number, size: [number, number], up = 0): Particle[] {
+    return particles(n, () => {
+      const a = rnd(0, Math.PI * 2);
+      const v = rnd(speed[0], speed[1]);
+      return { x: rnd(-6, 6), y: rnd(-6, 6), vx: Math.cos(a) * v, vy: Math.sin(a) * v - up, size: rnd(size[0], size[1]), color: colors[Math.floor(rnd(0, colors.length))], gravity };
+    });
+  }
+
+  function makeEffect(index: number, kind: BurstKind, color?: string): Effect {
+    const base = { kind, index, start: performance.now(), color: color ?? COLORS.amber };
+    switch (kind) {
+      case 'build':
+        return { ...base, dur: 900, particles: spray(14, ['#8a7a66', '#b59a72', '#5b4d40'], [30, 90], 160, [1.5, 3.5], 40) };
+      case 'upgrade':
+        return { ...base, dur: 1000, particles: spray(16, [COLORS.amber, '#fff1c9'], [20, 70], -30, [1, 2.2], 30) };
+      case 'demolish':
+        return {
+          ...base,
+          dur: 1200,
+          particles: [...spray(22, [COLORS.amber, '#5b4d40', '#2a2420', '#8a7a66'], [60, 160], 260, [2, 4.5], 60), ...spray(8, ['rgba(120,120,120,0.5)'], [5, 20], -15, [6, 10])],
+        };
+      case 'road':
+        return { ...base, dur: 600, particles: spray(8, ['#8a7a66', '#5b4d40'], [20, 50], 120, [1.2, 2.5], 20) };
+      case 'grow':
+        return {
+          ...base,
+          color: color ?? COLORS.teal,
+          dur: 1600,
+          particles: particles(16, () => ({ x: rnd(-R * 0.7, R * 0.7), y: rnd(-R * 0.5, R * 0.6), vx: 0, vy: rnd(-28, -12), size: rnd(1.2, 2.6), color: Math.random() < 0.5 ? COLORS.teal : '#b8fff9', gravity: 0, wobble: rnd(4, 9) })),
+        };
+      case 'organ':
+        return { ...base, color: color ?? COLORS.teal, dur: 1400, particles: spray(18, [COLORS.teal, '#b8fff9', '#7ff3ec'], [15, 50], -20, [1.2, 2.8], 10) };
+      case 'clear':
+        return {
+          ...base,
+          color: color ?? COLORS.teal,
+          dur: 1500,
+          particles: particles(12, () => ({ x: rnd(-R * 0.6, R * 0.6), y: rnd(-R * 0.6, 0), vx: rnd(-20, 20), vy: rnd(-30, -5), size: rnd(2.5, 4), color: Math.random() < 0.6 ? '#2f8f88' : COLORS.teal, gravity: 70, spin: rnd(-6, 6) })),
+        };
+      case 'burn':
+        return {
+          ...base,
+          color: color ?? '#ff7a2f',
+          dur: 1800,
+          particles: [
+            ...particles(24, () => ({ x: rnd(-R * 0.6, R * 0.6), y: rnd(-R * 0.4, R * 0.5), vx: rnd(-10, 10), vy: rnd(-60, -25), size: rnd(1, 2.4), color: Math.random() < 0.5 ? '#ffb347' : '#ff5a2f', gravity: -10, wobble: rnd(3, 8) })),
+            ...spray(8, ['rgba(70,70,70,0.45)'], [5, 15], -25, [7, 12]),
+          ],
+        };
+      case 'overgrow':
+        return {
+          ...base,
+          color: color ?? COLORS.teal,
+          dur: 1500,
+          particles: [...spray(14, ['#5b4d40', '#8a7a66', COLORS.amber], [50, 120], 200, [2, 4], 40), ...spray(14, [COLORS.teal, '#7ff3ec'], [10, 40], -20, [1.2, 2.6])],
+        };
+      case 'capture':
+        return { ...base, dur: 1300, particles: spray(18, [color ?? COLORS.amber, '#ffffff'], [40, 110], 120, [1.5, 3], 50) };
+      case 'pulse':
+        return { ...base, dur: 900, particles: [] };
+    }
+  }
+
+  function drawEffects(now: number): boolean {
+    if (!state || !effects.length) return false;
+    effects = effects.filter((e) => now - e.start < e.dur);
+    for (const e of effects) {
+      const t = (now - e.start) / e.dur;
+      const s = (now - e.start) / 1000;
+      const { x, y } = hexCenter(toCoord(e.index, state.width), R);
+      ctx.save();
+      ctx.translate(x, y);
+      const fade = 1 - t;
+      if (e.kind === 'text') {
+        ctx.globalAlpha = Math.min(1, fade * 1.6);
+        ctx.font = `700 ${Math.round(13 / Math.max(0.6, cam.scale))}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(6, 9, 13, 0.85)';
+        const ty = -R * 0.6 - (REDUCED ? 0 : 26 * Math.sqrt(t));
+        ctx.strokeText(e.text!, 0, ty);
+        ctx.fillStyle = e.color;
+        ctx.fillText(e.text!, 0, ty);
+        ctx.restore();
+        continue;
+      }
+      // A flash of the hex, then rings.
+      const flash = Math.max(0, 1 - t * 3);
+      if (flash > 0) {
+        hexPath(0, 0, R - 1);
+        ctx.globalAlpha = flash * (e.kind === 'burn' ? 0.5 : 0.35);
+        ctx.fillStyle = e.color;
+        ctx.fill();
+      }
+      ctx.globalAlpha = fade;
+      ctx.strokeStyle = e.color;
+      ctx.shadowColor = e.color;
+      ctx.shadowBlur = 12;
+      if (REDUCED) {
+        // Reduced motion: the flash alone.
+      } else if (e.kind === 'overgrow') {
+        // Roots close in.
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, R * (1.6 - 1.4 * Math.min(1, t * 1.3)), 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (e.kind !== 'clear' && e.kind !== 'burn') {
+        const rings = e.kind === 'upgrade' || e.kind === 'organ' || e.kind === 'pulse' ? 2 : 1;
+        for (let k = 0; k < rings; k++) {
+          const tk = Math.min(1, Math.max(0, t * 1.4 - k * 0.25));
+          if (tk <= 0 || tk >= 1) continue;
+          ctx.globalAlpha = 1 - tk;
+          ctx.lineWidth = 2.5 * (1 - tk) + 0.5;
+          ctx.beginPath();
+          ctx.arc(0, 0, R * (0.3 + 1.2 * tk), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      ctx.shadowBlur = 0;
+      for (const p of e.particles) {
+        const px = p.x + p.vx * s + (p.wobble ? Math.sin(s * 6 + p.size * 10) * p.wobble : 0);
+        const py = p.y + p.vy * s + 0.5 * p.gravity * s * s;
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = p.color;
+        if (p.spin !== undefined) {
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(p.spin * s);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.size, p.size * 0.45, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        } else {
+          ctx.beginPath();
+          ctx.arc(px, py, p.size * (p.color.startsWith('rgba') ? 1 + t : 1), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+    return effects.length > 0;
+  }
 
   function requestRender() {
     if (!frame) frame = requestAnimationFrame(draw);
@@ -334,6 +516,14 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
 
   function draw() {
     frame = 0;
+    if (glide) {
+      const t = Math.min(1, (performance.now() - glide.start) / 280);
+      const e = 1 - Math.pow(1 - t, 3);
+      cam.x = glide.fx + (glide.tx - glide.fx) * e;
+      cam.y = glide.fy + (glide.ty - glide.fy) * e;
+      if (t >= 1) glide = null;
+      else requestRender();
+    }
     const dpr = window.devicePixelRatio || 1;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = COLORS.bg;
@@ -522,6 +712,9 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
       ctx.lineWidth = 3;
       ctx.stroke();
     }
+
+    // Effects animate only while they last; then the map goes still again.
+    if (drawEffects(performance.now())) requestRender();
   }
 
   // Pointer input: drag to pan, pinch or wheel to zoom, tap to select.
@@ -536,6 +729,7 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
   };
 
   canvas.addEventListener('pointerdown', (e) => {
+    glide = null;
     canvas.setPointerCapture(e.pointerId);
     const p = local(e);
     pointers.set(e.pointerId, p);
@@ -598,6 +792,14 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
   new ResizeObserver(resize).observe(canvas);
 
   return {
+    burst(index, kind, color) {
+      effects.push(makeEffect(index, kind, color));
+      requestRender();
+    },
+    floatText(index, text, color = COLORS.amber) {
+      effects.push({ kind: 'text', index, start: performance.now(), dur: 1400, color, text, particles: [] });
+      requestRender();
+    },
     setState(s) {
       state = s;
       requestRender();
@@ -612,6 +814,27 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
       cam.x = c.x;
       cam.y = c.y;
       clampCamera();
+      requestRender();
+    },
+    reveal(i) {
+      if (!state) return;
+      const c = hexCenter(toCoord(i, state.width), R);
+      const h = canvas.clientHeight;
+      const sy = h / 2 + (c.y - cam.y) * cam.scale;
+      // The sheet covers the lower part of the screen; keep the hex in the top third.
+      if (sy > 70 && sy < h * 0.34) return;
+      const ty = c.y - (h * 0.24 - h / 2) / cam.scale;
+      const before = { x: cam.x, y: cam.y };
+      cam.y = ty;
+      cam.x = Math.abs((c.x - cam.x) * cam.scale) > canvas.clientWidth * 0.4 ? c.x : cam.x;
+      clampCamera();
+      const to = { x: cam.x, y: cam.y };
+      cam.x = before.x;
+      cam.y = before.y;
+      if (REDUCED) {
+        cam.x = to.x;
+        cam.y = to.y;
+      } else glide = { fx: before.x, fy: before.y, tx: to.x, ty: to.y, start: performance.now() };
       requestRender();
     },
     zoom(f) {

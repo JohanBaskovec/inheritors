@@ -28,6 +28,8 @@ import { reportCard } from './report';
 import { bodyView, newcomersView, weaveHexPanel, weaveReportCard } from './weave';
 import { answered, endWeaveTurn, isWeave, yearsPlayed } from '../sim/weavePlay';
 import { WEAVE_PLAY } from '../data/weavePlay';
+import { diffCues } from './feedback';
+import { getSettings, play, saveSettings, unlockAudio, vibrate, type SoundId } from './sfx';
 
 type Tab = 'world' | 'family' | 'industry' | 'market' | 'houses' | 'newcomers' | 'body';
 const TABS: { id: Tab; label: string }[] = [
@@ -64,6 +66,9 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
     h('button', { 'aria-label': 'Back to landing site', onclick: () => map.centerOn(home(state)) }, '⌂'),
   );
   root.replaceChildren(canvas, controls, pageSlot, topbar, sheetSlot, endTurnBtn, nav, overlaySlot);
+  // Browsers start audio only after a gesture.
+  root.addEventListener('pointerdown', unlockAudio, { capture: true });
+  root.addEventListener('keydown', unlockAudio, { capture: true });
 
   const map = createMapView(canvas, (index) => select(index));
   map.setState(state);
@@ -129,17 +134,51 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
   }
 
   function apply(result: ActionResult) {
-    if (result.ok) setState(result.state);
-    else toast(result.error);
+    if (result.ok) {
+      const prev = state;
+      setState(result.state);
+      feel(prev, state);
+    } else {
+      play('error');
+      vibrate([10, 30, 10]);
+      toast(result.error);
+    }
+  }
+
+  // ---------- Feel: sound, effects, shake ----------
+  const playAll = (ids: SoundId[]) => ids.forEach((id, k) => (k ? setTimeout(() => play(id), k * 140) : play(id)));
+
+  function shake(strength: 'soft' | 'hard' = 'hard') {
+    root.classList.remove('shake', 'shake-soft');
+    void root.offsetWidth; // restart the animation
+    root.classList.add(strength === 'hard' ? 'shake' : 'shake-soft');
+  }
+  root.addEventListener('animationend', (e) => {
+    if (e.target === root) root.classList.remove('shake', 'shake-soft', 'turn-flash');
+  });
+
+  /** Makes an action felt: what it sounds like and what it does on the map. */
+  function feel(prev: GameState, next: GameState) {
+    const cues = diffCues(prev, next, selected);
+    playAll(cues.sounds);
+    for (const b of cues.bursts) map.burst(b.index, b.kind);
+    for (const f of cues.floats) map.floatText(f.index, f.text, f.color);
+    if (cues.heavy) {
+      shake();
+      vibrate([30, 40, 30]);
+    } else if (cues.light) vibrate(15);
   }
 
   function select(index: number | null) {
+    if (index !== null && index !== selected) play('tap');
     selected = index;
     map.setSelected(index);
+    if (index !== null && tab === 'world') map.reveal(index);
     renderSheet();
   }
 
   function setTab(next: Tab) {
+    if (next !== tab) play('tap');
     tab = next;
     if (tab !== 'world') select(null);
     renderAll();
@@ -149,12 +188,15 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
     select(null);
     // Event cards stop the game until answered.
     if (state.gameOver || state.events.length) return showEvents();
+    const prev = state;
     if (isWeave(state)) {
       setState(endWeaveTurn(state));
+      turnFelt(prev);
       overlay(weaveReportCard(state, showEvents));
       return;
     }
     setState(endTurn(state));
+    turnFelt(prev);
     overlay(
       reportCard(
         state,
@@ -168,16 +210,42 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
     );
   }
 
+  /** The turn passing: a sweep over the map and a sound for how it went. */
+  function turnFelt(prev: GameState) {
+    root.classList.remove('turn-flash');
+    void root.offsetWidth;
+    root.classList.add('turn-flash');
+    if (state.gameOver && !prev.gameOver) {
+      play('gameover');
+      shake();
+      vibrate([60, 60, 120]);
+    } else if (state.goalReachedTurn !== null && prev.goalReachedTurn === null) {
+      play('goal');
+      vibrate([20, 40, 20, 40, 60]);
+    } else {
+      play(isWeave(state) ? 'heartbeat' : 'turn');
+      vibrate(20);
+    }
+    const died = state.characters.some((c) => c.family && c.died !== null && prev.characters.find((p) => p.id === c.id)?.died === null);
+    if (died) setTimeout(() => play('death'), 500);
+  }
+
   /** Shows the next waiting event card, the end of the line, or nothing. */
+  let lastCard = -1;
   function showEvents() {
     if (state.gameOver) return overlay(gameOverCard(state, startOver));
     const next = state.events[0];
     if (!next) return closeOverlay();
+    if (next.id !== lastCard) {
+      lastCard = next.id;
+      setTimeout(() => play('card'), 150);
+    }
     overlay(
       eventCard(
         state,
         next,
         (choice) => {
+          play('choose');
           apply(resolveEvent(state, next.id, choice));
           showEvents();
         },
@@ -264,8 +332,17 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
   }
 
   // ---------- Resource bar ----------
+  /** Last shown value of each topbar figure, so changes can pulse. */
+  const shown = new Map<string, number>();
   function res(value: string | number, label: string, cls = '') {
-    return h('div', { class: `res ${cls}` }, h('b', null, value), h('span', null, label));
+    const n = typeof value === 'number' ? value : parseFloat(String(value).replace(/[^0-9.-]/g, ''));
+    const was = shown.get(label);
+    let tick = '';
+    if (Number.isFinite(n)) {
+      if (was !== undefined && n !== was) tick = n > was ? ' tick-up' : ' tick-down';
+      shown.set(label, n);
+    }
+    return h('div', { class: `res ${cls}${tick}` }, h('b', null, value), h('span', null, label));
   }
 
   function renderWeaveTopbar() {
@@ -357,6 +434,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
 
   function renderPage() {
     root.dataset.tab = tab;
+    root.dataset.faction = isWeave(state) ? 'weave' : 'house';
     if (tab === 'world') {
       pageSlot.replaceChildren();
       map.render();
@@ -436,6 +514,26 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
     );
   }
 
+  function toggle(label: string, key: 'sound' | 'vibration') {
+    const on = getSettings()[key];
+    return h(
+      'button',
+      {
+        class: `toggle ${on ? 'on' : ''}`,
+        role: 'switch',
+        'aria-checked': on ? 'true' : 'false',
+        onclick: () => {
+          saveSettings({ ...getSettings(), [key]: !on });
+          if (!on && key === 'sound') play('choose');
+          if (!on && key === 'vibration') vibrate(20);
+          showMenu();
+        },
+      },
+      label,
+      h('i', null, on ? 'On' : 'Off'),
+    );
+  }
+
   function showMenu(confirming = false) {
     overlay(
       h(
@@ -445,8 +543,9 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
           'div',
           { class: 'body' },
           h('h1', null, 'Menu'),
-          h('p', { class: 'muted' }, `${FACTIONS[state.factionId].name} · map seed ${state.seed} · version 0.5.0 (Phase 5)`),
+          h('p', { class: 'muted' }, `${FACTIONS[state.factionId].name} · map seed ${state.seed} · version 0.6.0 (sound and feel)`),
           h('p', { class: 'muted' }, 'The game saves after every action.'),
+          h('div', { class: 'toggles' }, toggle('Sound', 'sound'), toggle('Vibration', 'vibration')),
           confirming
             ? h('div', { class: 'status warn' }, 'Start a new campaign on a new map? The current one will be lost.')
             : null,

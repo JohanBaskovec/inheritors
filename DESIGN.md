@@ -218,6 +218,18 @@ The game uses a stylized, dark, glowing look drawn entirely in code, so it needs
 
 **Sound:** sound effects are part of version 1; music comes later.
 
+### Sound and feel
+
+Every action should land with weight, so the player feels what they did without reading a line of text.
+
+- **Synthesized sounds, no audio files:** every sound is built at play time with the Web Audio API (tones, filtered noise, simple FM), so the game stays small and works offline. Audio starts on the first tap, as browsers require.
+- **One path for every action:** the UI compares the state before and after an action and works out what happened: built, upgraded, razed, a forest cut or burned, grown or overgrown, a birth or death, a law, a war or peace, troops raised, spores sent. Each change maps to a sound and a map effect, so new actions get feedback without extra wiring. The sim stays silent and pure.
+- **Map effects:** a flash on the hex, expanding rings, and particles that fit the act: dust for building, debris and smoke for demolition, falling leaves for clearing, embers and smoke for burning, rising spores for growth, inward roots for overgrowth. What an action cost or earned floats up from the hex. Effects animate only while they last; then the map goes still again, with no idle animation loop.
+- **Weight by size:** small acts get a light buzz; heavy ones (demolition, burning, a death, a war, a failed overgrowth, a clan driven out) shake the screen and buzz harder. At most two sounds play per action, so nothing stacks into noise.
+- **The turn passing:** a sweep of light over the world (amber for a house, teal for the Weave), a turn chime or the Weave's heartbeat, a fanfare when the goal is reached, a toll for the end of the line, and a bell after a death in the family.
+- **Interface:** cards rise in with a chime, buttons press in, topbar figures flash up or down when they change, errors give a low buzz, and the map glides the hex you tapped above the bottom sheet so you see what happens to it.
+- **Settings and comfort:** sound and vibration have switches in the menu, saved on the device. With reduced motion turned on, no shake, no particles and no slide-ins: effects become a simple flash.
+
 ## Tech stack
 
 Build it as a web game installable as an offline app (PWA): one codebase runs on phone, tablet and laptop with no app store.
