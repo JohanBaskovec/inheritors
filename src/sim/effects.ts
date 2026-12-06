@@ -1,0 +1,144 @@
+import { HOUSE_BY_ID } from '../data/houses';
+import { RESOURCES, type ResourceId } from '../data/resources';
+import { SKILLS, TRAITS, type SkillId } from '../data/traits';
+import { changeOpinion } from './contracts';
+import { charById, chronicle, fullName } from './family';
+import type { Character, GameState } from './state';
+
+/**
+ * What a choice does. Effects are data so the card can describe them before
+ * the player commits; random outcomes are rolled when the card is made.
+ */
+export type Effect =
+  | { kind: 'credits'; amount: number }
+  | { kind: 'mood'; amount: number }
+  | { kind: 'population'; amount: number }
+  | { kind: 'goods'; resource: ResourceId; amount: number }
+  | { kind: 'opinion'; houseId: string; amount: number }
+  | { kind: 'skill'; who: number; skill: SkillId; amount: number }
+  | { kind: 'trait'; who: number; trait: string }
+  | { kind: 'educate'; who: number; path: string }
+  | { kind: 'fate'; who: number; fate: 'gone' | 'uploaded' }
+  | { kind: 'die'; who: number }
+  | { kind: 'marry'; who: number; spouse: Omit<Character, 'id'> }
+  | { kind: 'chance'; percent: number; roll: number; success: Effect[]; failure: Effect[]; successText: string; failureText: string }
+  | { kind: 'chronicle'; text: string }
+  | { kind: 'note'; text: string };
+
+export function describe(state: GameState, e: Effect): string | null {
+  const who = (id: number) => {
+    const c = charById(state, id);
+    return c ? c.name : 'someone';
+  };
+  const signed = (n: number) => (n > 0 ? `+${n}` : `−${-n}`);
+  switch (e.kind) {
+    case 'credits':
+      return `${signed(e.amount)} credits`;
+    case 'mood':
+      return `Colonist mood ${signed(e.amount)}`;
+    case 'population':
+      return `${signed(e.amount)} colonists`;
+    case 'goods':
+      return `${signed(e.amount)} ${RESOURCES[e.resource].name.toLowerCase()}`;
+    case 'opinion':
+      return `${HOUSE_BY_ID[e.houseId]?.name ?? e.houseId} opinion ${signed(e.amount)}`;
+    case 'skill':
+      return `${who(e.who)}: ${SKILLS.find((s) => s.id === e.skill)!.name} ${signed(e.amount)}`;
+    case 'trait':
+      return `${who(e.who)} becomes ${TRAITS[e.trait].name.toLowerCase()}`;
+    case 'educate':
+      return null;
+    case 'fate':
+      return e.fate === 'uploaded' ? `${who(e.who)} lives on as an AI advisor` : null;
+    case 'die':
+      return `${who(e.who)} dies`;
+    case 'marry':
+      return `${who(e.who)} marries ${e.spouse.name}`;
+    case 'chance':
+      return `${e.percent}% chance: ${e.successText}; otherwise ${e.failureText}`;
+    case 'chronicle':
+      return null;
+    case 'note':
+      return e.text;
+  }
+}
+
+/** Whether a choice can be taken right now, e.g. enough credits. */
+export function blocked(state: GameState, effects: Effect[]): string | null {
+  const cost = effects.reduce((sum, e) => sum + (e.kind === 'credits' && e.amount < 0 ? -e.amount : 0), 0);
+  if (cost > state.credits) return `Costs ${cost} credits, you have ${state.credits}`;
+  return null;
+}
+
+function addGoods(state: GameState, resource: ResourceId, amount: number) {
+  // Delivered to the landing site, or the first building.
+  const at = state.tiles[state.landingSite].building ? state.landingSite : state.tiles.findIndex((t) => t.building);
+  if (at < 0) return;
+  const stock = state.tiles[at].stock;
+  stock[resource] = Math.max(0, (stock[resource] ?? 0) + amount);
+}
+
+export function applyEffects(state: GameState, effects: Effect[]) {
+  for (const e of effects) {
+    const c = 'who' in e ? charById(state, e.who) : undefined;
+    switch (e.kind) {
+      case 'credits':
+        state.credits = Math.max(0, state.credits + e.amount);
+        break;
+      case 'mood':
+        state.mood = Math.max(0, Math.min(100, state.mood + e.amount));
+        break;
+      case 'population':
+        state.population = Math.max(0, state.population + e.amount);
+        break;
+      case 'goods':
+        addGoods(state, e.resource, e.amount);
+        break;
+      case 'opinion':
+        changeOpinion(state, e.houseId, e.amount);
+        break;
+      case 'skill':
+        if (c) c.skills[e.skill] = Math.max(0, c.skills[e.skill] + e.amount);
+        break;
+      case 'trait':
+        if (c && !c.traits.includes(e.trait)) {
+          const opposite = TRAITS[e.trait].opposite;
+          c.traits = c.traits.filter((t) => t !== opposite);
+          c.traits.push(e.trait);
+        }
+        break;
+      case 'educate':
+        if (c) {
+          c.educated = true;
+          c.education = e.path;
+        }
+        break;
+      case 'fate':
+        if (c) {
+          c.fate = e.fate;
+          if (e.fate === 'uploaded') chronicle(state, `The mind of ${fullName(state, c)} was uploaded. They advise the house still.`);
+        }
+        break;
+      case 'die':
+        // Deaths are announced by the event system, which also handles succession.
+        if (c && c.died === null) c.died = state.turn;
+        break;
+      case 'marry':
+        if (c && c.died === null && c.spouse === null) {
+          const spouse: Character = { ...structuredClone(e.spouse), id: state.nextCharId++, spouse: c.id, family: true };
+          state.characters.push(spouse);
+          c.spouse = spouse.id;
+          chronicle(state, `${fullName(state, c)} married ${fullName(state, spouse)}.`);
+        }
+        break;
+      case 'chance':
+        applyEffects(state, e.roll < e.percent / 100 ? e.success : e.failure);
+        break;
+      case 'chronicle':
+        chronicle(state, e.text);
+        break;
+      case 'note':
+        break;
+    }
+  }
+}

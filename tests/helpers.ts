@@ -45,6 +45,13 @@ export function blankState(
     status: {},
     lastReport: null,
     goalReachedTurn: null,
+    characters: [],
+    headId: null,
+    nextCharId: 1,
+    events: [],
+    nextEventId: 1,
+    chronicle: [],
+    gameOver: null,
   };
 }
 

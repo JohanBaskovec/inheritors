@@ -5,6 +5,9 @@ import { CONTRACTS } from '../data/contracts';
 import { FACTIONS } from '../data/factions';
 import { RESOURCES, RESOURCE_IDS, TRADE_IDS, type ResourceId } from '../data/resources';
 import { changeOpinion, refreshOffers } from './contracts';
+import { familySeason } from './dynasty';
+import { rollRandomEvent } from './events';
+import { head, houseEffects } from './family';
 import { NetFlow } from './flow';
 import { tradePrice, updatePrices } from './market';
 import { findNetworks } from './network';
@@ -27,7 +30,9 @@ function add(stock: Stock, res: ResourceId, n: number) {
  * the population, prices and contract offers move.
  */
 export function endTurn(state: GameState): GameState {
+  if (state.gameOver) return state;
   const next = structuredClone(state);
+  const effects = houseEffects(next);
   const faction = FACTIONS[next.factionId];
   const rand = () => {
     const [value, s] = rngNext(next.rngState);
@@ -65,6 +70,7 @@ export function endTurn(state: GameState): GameState {
     contracts: [],
     newOffers: 0,
     goalReachedThisSeason: false,
+    family: [],
   };
   const stop = (i: number, reason: string) => {
     status[i] = { running: false, reason };
@@ -223,8 +229,9 @@ export function endTurn(state: GameState): GameState {
   for (const r of TRADE_IDS) {
     const order = next.market.orders[r];
     if (!order || order.mode === 'hold') continue;
-    const price = tradePrice(next.market, r);
+    const market = tradePrice(next.market, r);
     if (order.mode === 'sell') {
+      const price = Math.round(market * effects.sellFactor);
       // Keep the reserve in each network.
       let n = 0;
       for (const d of depots) {
@@ -242,6 +249,7 @@ export function endTurn(state: GameState): GameState {
         report.trades.push({ resource: r, amount: n, price });
       }
     } else {
+      const price = Math.max(1, Math.round(market * effects.buyFactor));
       const n = shipIn(r, Math.floor(next.credits / price), order.amount);
       if (n) {
         add(bought, r, n);
@@ -294,6 +302,10 @@ export function endTurn(state: GameState): GameState {
     target -= COLONISTS.moodIdle;
     reasons.push(`not enough work −${COLONISTS.moodIdle}`);
   }
+  if (effects.mood) {
+    target += effects.mood;
+    reasons.push(`${head(next)!.name}'s manner ${effects.mood > 0 ? '+' : '−'}${Math.abs(effects.mood)}`);
+  }
   next.mood = Math.min(100, Math.max(0, Math.round(next.mood + (target - next.mood) / 2)));
 
   let left = 0;
@@ -333,6 +345,8 @@ export function endTurn(state: GameState): GameState {
   report.creditsAfter = next.credits;
   next.turn += 1;
   report.newOffers = refreshOffers(next, rand);
+  report.family = familySeason(next, rand);
+  if (!next.gameOver) rollRandomEvent(next, rand);
   next.builtThisTurn = [];
   next.status = status;
   if (

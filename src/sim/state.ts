@@ -2,9 +2,11 @@ import type { BuildingId } from '../data/buildings';
 import type { ResourceId } from '../data/resources';
 import type { TerrainId } from '../data/terrain';
 import type { RoadId } from '../data/transport';
+import type { SkillId } from '../data/traits';
+import type { Effect } from './effects';
 import type { TierId } from '../data/tiers';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -91,6 +93,62 @@ export interface FreightUse {
   capacity: number;
 }
 
+/** Inherited looks, used to draw portraits. */
+export interface Genes {
+  skin: number;
+  hair: number;
+  style: number;
+  face: number;
+  eyes: number;
+}
+
+export interface Character {
+  id: number;
+  name: string;
+  sex: 'f' | 'm';
+  /** House id: the player's house name in lower case, a rival house id, or 'colony'. */
+  house: string;
+  /** Turn of birth (negative for people born before landing). */
+  born: number;
+  died: number | null;
+  /** After death: let go, or uploaded as an AI advisor. */
+  fate: 'gone' | 'uploaded' | null;
+  traits: string[];
+  skills: Record<SkillId, number>;
+  parents: number[];
+  spouse: number | null;
+  /** Part of the player's household. */
+  family: boolean;
+  educated: boolean;
+  /** What the guardian taught, once educated. */
+  education?: string;
+  genes: Genes;
+}
+
+export interface EventChoice {
+  label: string;
+  effects: Effect[];
+  /** Shown but not choosable, with the reason. */
+  locked?: string;
+}
+
+/** An event card waiting for the player's choice. */
+export interface PendingEvent {
+  id: number;
+  defId: string;
+  title: string;
+  text: string;
+  subjectId: number | null;
+  choices: EventChoice[];
+  /** Set when the head of the house died. */
+  succession?: { heirId: number; reactions: { houseId: string; delta: number }[] };
+}
+
+export interface ChronicleEntry {
+  turn: number;
+  text: string;
+}
+
 export interface SeasonReport {
   turn: number;
   creditsBefore: number;
@@ -121,6 +179,8 @@ export interface SeasonReport {
   freight: FreightUse[];
   contracts: ContractResult[];
   newOffers: number;
+  /** Births, deaths, birthdays worth telling. */
+  family: string[];
   goalReachedThisSeason: boolean;
 }
 
@@ -142,6 +202,15 @@ export interface GameState {
   contracts: Contract[];
   offers: ContractOffer[];
   nextContractId: number;
+  characters: Character[];
+  /** Head of the house; null only in tests without a family. */
+  headId: number | null;
+  nextCharId: number;
+  events: PendingEvent[];
+  nextEventId: number;
+  chronicle: ChronicleEntry[];
+  /** Set when the family line has ended. */
+  gameOver: { turn: number; reason: string } | null;
   width: number;
   height: number;
   tiles: Tile[];

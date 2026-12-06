@@ -1,9 +1,10 @@
+import { houseEffects } from './family';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { CONFIG } from '../data/config';
 import { FACTIONS } from '../data/factions';
 import type { ResourceId } from '../data/resources';
 import { nextTier } from '../data/tiers';
-import { ROADS } from '../data/transport';
+import { ROADS, type RoadId } from '../data/transport';
 import { networkOf, networkStock } from './network';
 import type { GameState, MarketOrder } from './state';
 
@@ -14,6 +15,16 @@ function clone(state: GameState): GameState {
 }
 
 /** Why a building can't go on a tile, or null if it can. */
+/** What a building costs, after the head of the house's industry discount. */
+export function buildCost(state: GameState, id: BuildingId): number {
+  return Math.round(BUILDINGS[id].cost * houseEffects(state).buildFactor);
+}
+
+/** What a road or rail costs, after the industry discount. */
+export function roadCost(state: GameState, kind: RoadId): number {
+  return Math.round(ROADS[kind].cost * houseEffects(state).buildFactor);
+}
+
 export function canBuild(state: GameState, index: number, id: BuildingId): string | null {
   const tile = state.tiles[index];
   const def = BUILDINGS[id];
@@ -22,7 +33,8 @@ export function canBuild(state: GameState, index: number, id: BuildingId): strin
   if (!def.terrain.includes(tile.terrain)) {
     return `Needs ${def.terrain.join(' or ')}`;
   }
-  if (state.credits < def.cost) return `Costs ${def.cost} credits, you have ${state.credits}`;
+  const cost = buildCost(state, id);
+  if (state.credits < cost) return `Costs ${cost} credits, you have ${state.credits}`;
   return null;
 }
 
@@ -34,7 +46,7 @@ export function build(state: GameState, index: number, id: BuildingId): ActionRe
   tile.building = id;
   tile.tier = 'manual';
   tile.road = null;
-  next.credits -= BUILDINGS[id].cost;
+  next.credits -= buildCost(state, id);
   next.builtThisTurn.push(id);
   return { ok: true, state: next };
 }
@@ -44,8 +56,8 @@ export function canBuildRoad(state: GameState, index: number): string | null {
   if (!FACTIONS[state.factionId].canBuildRoads) return 'Your faction cannot build roads';
   if (tile.building) return 'Hex already has a building';
   if (tile.road) return 'Hex already has a road';
-  if (state.credits < ROADS.road.cost) {
-    return `Costs ${ROADS.road.cost} credits, you have ${state.credits}`;
+  if (state.credits < roadCost(state, 'road')) {
+    return `Costs ${roadCost(state, 'road')} credits, you have ${state.credits}`;
   }
   return null;
 }
@@ -55,7 +67,7 @@ export function buildRoad(state: GameState, index: number): ActionResult {
   if (error) return { ok: false, error };
   const next = clone(state);
   next.tiles[index].road = 'road';
-  next.credits -= ROADS.road.cost;
+  next.credits -= roadCost(state, 'road');
   return { ok: true, state: next };
 }
 
@@ -63,7 +75,7 @@ export function canUpgradeRoad(state: GameState, index: number): string | null {
   const road = state.tiles[index].road;
   const to = road ? ROADS[road].upgradesTo : undefined;
   if (!to) return 'Cannot be upgraded';
-  if (state.credits < ROADS[to].cost) return `Costs ${ROADS[to].cost} credits, you have ${state.credits}`;
+  if (state.credits < roadCost(state, to)) return `Costs ${roadCost(state, to)} credits, you have ${state.credits}`;
   return null;
 }
 
@@ -74,7 +86,7 @@ export function upgradeRoad(state: GameState, index: number): ActionResult {
   const next = clone(state);
   const to = ROADS[state.tiles[index].road!].upgradesTo!;
   next.tiles[index].road = to;
-  next.credits -= ROADS[to].cost;
+  next.credits -= roadCost(state, to);
   return { ok: true, state: next };
 }
 
@@ -85,7 +97,7 @@ export function upgradeCost(state: GameState, index: number): { credits: number;
   const tier = nextTier(tile.tier);
   if (!tier?.upgrade) return null;
   return {
-    credits: Math.round(BUILDINGS[tile.building].cost * tier.upgrade.costFactor),
+    credits: Math.round(BUILDINGS[tile.building].cost * tier.upgrade.costFactor * houseEffects(state).upgradeFactor),
     parts: tier.upgrade.parts,
   };
 }

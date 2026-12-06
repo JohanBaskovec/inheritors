@@ -160,7 +160,7 @@ describe('save migration to version 3', () => {
     const tiles = v2.tiles as Record<string, unknown>[];
     tiles.forEach((t, i) => (t.road = i === 3));
     const m = migrate(v2)!;
-    expect(m.version).toBe(3);
+    expect(m.version).toBe(4);
     expect(m.tiles[3].road).toBe('road');
     expect(m.tiles[4].road).toBeNull();
     expect(m.houses.okafor.opinion).toBe(0);

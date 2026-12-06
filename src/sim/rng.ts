@@ -21,3 +21,12 @@ export function createRng(seed: number): () => number {
 export function randomSeed(): number {
   return Math.floor(Math.random() * 0xffffffff) >>> 0;
 }
+
+/** A generator that draws from, and advances, a state's stored RNG. */
+export function stateRand(state: { rngState: number }): () => number {
+  return () => {
+    const [value, next] = rngNext(state.rngState);
+    state.rngState = next;
+    return value;
+  };
+}

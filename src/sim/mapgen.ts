@@ -1,3 +1,6 @@
+import { newFamily } from './dynasty';
+import { chronicle, fullName, head } from './family';
+import { stateRand } from './rng';
 import { CONFIG } from '../data/config';
 import { FACTIONS } from '../data/factions';
 import type { TerrainId } from '../data/terrain';
@@ -101,7 +104,7 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     if (start[k] !== undefined) tiles[start[k]].building = b;
   });
   tiles[landingSite].stock = { ...faction.startingStock };
-  return {
+  const state: GameState = {
     version: SAVE_VERSION,
     seed,
     rngState: seed ^ 0x9e3779b9,
@@ -124,5 +127,15 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     status: {},
     lastReport: null,
     goalReachedTurn: null,
+    characters: [],
+    headId: null,
+    nextCharId: 1,
+    events: [],
+    nextEventId: 1,
+    chronicle: [],
+    gameOver: null,
   };
+  newFamily(state, stateRand(state));
+  chronicle(state, `${fullName(state, head(state)!)} brought the house down to the surface.`);
+  return state;
 }

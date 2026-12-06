@@ -1,3 +1,4 @@
+import { houseEffects } from './family';
 import { CONTRACTS } from '../data/contracts';
 import { HOUSES } from '../data/houses';
 import type { ResourceId } from '../data/resources';
@@ -17,7 +18,7 @@ function between([lo, hi]: number[], rand: () => number): number {
 export function refreshOffers(state: GameState, rand: () => number): number {
   state.offers = state.offers.filter((o) => o.expiresTurn > state.turn);
   if (state.turn < CONTRACTS.firstOfferTurn || state.offers.length >= CONTRACTS.maxOffers) return 0;
-  if (rand() >= CONTRACTS.offerChance) return 0;
+  if (rand() >= CONTRACTS.offerChance + houseEffects(state).offerBonus) return 0;
   const house = pick(HOUSES, rand);
   // Favour the house's first wants.
   const resource = house.wants[Math.min(Math.floor(rand() * rand() * house.wants.length), house.wants.length - 1)] as ResourceId;

@@ -9,6 +9,7 @@ import { neighbors } from '../src/sim/hex';
 import { findNetworks } from '../src/sim/network';
 import { housing, recipeAt } from '../src/sim/recipe';
 import type { GameState, Stock } from '../src/sim/state';
+import { choiceBlocked, resolveEvent } from '../src/sim/events';
 import { endTurn } from '../src/sim/turn';
 
 /** What all buildings would make and use if every one ran. */
@@ -88,6 +89,12 @@ export function playBot(seed: number, seasons: number, start: GameState): GameSt
   const r = setOrder(s, 'alloy', { mode: 'sell', amount: 0 });
   if (r.ok) s = r.state;
   for (let k = 0; k < seasons; k++) {
+    // Event cards: take the first choice that can be taken.
+    for (const e of [...s.events]) {
+      const pick = e.choices.findIndex((_, c) => !choiceBlocked(s, e.id, c));
+      const r = resolveEvent(s, e.id, Math.max(0, pick));
+      if (r.ok) s = r.state;
+    }
     // Roads full: upgrade the network's roads to rail.
     if (s.lastReport?.stopped.some((x) => x.reason.includes('roads full'))) {
       for (const f of s.lastReport.freight) {

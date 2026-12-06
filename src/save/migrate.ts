@@ -1,4 +1,7 @@
 import { FACTIONS } from '../data/factions';
+import { newFamily } from '../sim/dynasty';
+import { chronicle, fullName, head } from '../sim/family';
+import { stateRand } from '../sim/rng';
 import { newHouses } from '../sim/contracts';
 import { newMarket } from '../sim/market';
 import { SAVE_VERSION, type GameState } from '../sim/state';
@@ -33,6 +36,20 @@ export function migrate(save: any): GameState | null {
     save.nextContractId = 1;
     save.lastReport = null;
     save.version = 3;
+  }
+  if (save.version === 3) {
+    // Phase 2: the dynasty, event cards and the chronicle.
+    save.characters = [];
+    save.headId = null;
+    save.nextCharId = 1;
+    save.events = [];
+    save.nextEventId = 1;
+    save.chronicle = [];
+    save.gameOver = null;
+    newFamily(save, stateRand(save));
+    chronicle(save, `${fullName(save, head(save)!)} took charge of the house.`);
+    save.lastReport = null;
+    save.version = 4;
   }
   return save as GameState;
 }

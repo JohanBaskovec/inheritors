@@ -1,0 +1,273 @@
+// Event cards. Each event says when it can happen and builds its card:
+// title, text and choices whose effects are shown before the player picks.
+// Random outcomes are rolled when the card is made, so the game stays
+// deterministic for a seed.
+
+import { HOUSES, HOUSE_BY_ID } from './houses';
+import { ageOf, advisors, effectiveSkills, fullName, livingFamily } from '../sim/family';
+import type { Effect } from '../sim/effects';
+import { makeSuitor } from '../sim/people';
+import type { EventChoice, GameState } from '../sim/state';
+import { DYNASTY } from './dynasty';
+import { TRAITS, type SkillId } from './traits';
+
+export interface EventContext {
+  subjectId?: number;
+  houseId?: string;
+}
+
+export interface EventDef {
+  id: string;
+  /** Random events only: relative chance among those that can happen. */
+  weight?: number;
+  /** Random events only: returns who or what it is about, or null if it can't happen now. */
+  pick?(state: GameState, rand: () => number): EventContext | null;
+  make(state: GameState, ctx: EventContext, rand: () => number): { title: string; text: string; choices: EventChoice[] };
+}
+
+const pickOne = <T>(items: T[], rand: () => number): T | undefined => items[Math.floor(rand() * items.length)];
+const roll = (rand: () => number) => Math.round(rand() * 1000) / 1000;
+
+/** Guardians a child can be taught by at 16. */
+export const EDUCATION: { id: string; label: string; skill: SkillId; trait: string }[] = [
+  { id: 'engineer', label: 'An engineer', skill: 'industry', trait: 'cautious' },
+  { id: 'merchant', label: 'A merchant', skill: 'trade', trait: 'shrewd' },
+  { id: 'diplomat', label: 'A diplomat', skill: 'diplomacy', trait: 'charismatic' },
+  { id: 'soldier', label: 'A soldier', skill: 'war', trait: 'ruthless' },
+  { id: 'scholar', label: 'A scholar', skill: 'science', trait: 'brilliant' },
+];
+export const EDUCATION_SKILL = 4;
+export const EDUCATION_TRAIT_PERCENT = 25;
+
+export const EVENT_DEFS: EventDef[] = [
+  {
+    id: 'education',
+    make(state, ctx, rand) {
+      const c = state.characters.find((x) => x.id === ctx.subjectId)!;
+      const they = c.sex === 'f' ? 'her' : 'him';
+      return {
+        title: `${c.name} comes of age`,
+        text: `${fullName(state, c)} turns ${DYNASTY.adultAge}. Who will teach ${they}?`,
+        choices: EDUCATION.map((e) => ({
+          label: e.label,
+          effects: [
+            { kind: 'educate', who: c.id, path: e.id },
+            { kind: 'skill', who: c.id, skill: e.skill, amount: EDUCATION_SKILL },
+            {
+              kind: 'chance',
+              percent: EDUCATION_TRAIT_PERCENT,
+              roll: roll(rand),
+              success: [{ kind: 'trait', who: c.id, trait: e.trait }],
+              failure: [],
+              successText: `${c.name} becomes ${TRAITS[e.trait].name.toLowerCase()}`,
+              failureText: 'no new trait',
+            },
+          ] as Effect[],
+        })),
+      };
+    },
+  },
+  {
+    id: 'illness',
+    weight: 3,
+    pick(state, rand) {
+      // Older people fall ill more often.
+      const adults = livingFamily(state).filter((c) => ageOf(c, state.turn) >= 30);
+      const weighted = adults.flatMap((c) => Array(Math.max(1, Math.floor(ageOf(c, state.turn) / 15))).fill(c));
+      const c = pickOne(weighted, rand);
+      return c ? { subjectId: c.id } : null;
+    },
+    make(state, ctx, rand) {
+      const c = state.characters.find((x) => x.id === ctx.subjectId)!;
+      const r = roll(rand);
+      const age = ageOf(c, state.turn);
+      const doctors = age > 70 ? 70 : 90;
+      const rest = age > 70 ? 40 : 65;
+      const outcome = (percent: number): Effect => ({
+        kind: 'chance',
+        percent,
+        roll: r,
+        success: [],
+        failure: [{ kind: 'die', who: c.id }],
+        successText: `${c.name} recovers`,
+        failureText: `${c.name} dies`,
+      });
+      return {
+        title: `${c.name} falls ill`,
+        text: `A fever has taken ${fullName(state, c)}, ${age}. The colony's doctors are few and expensive.`,
+        choices: [
+          { label: 'Hire the best doctors', effects: [{ kind: 'credits', amount: -150 }, outcome(doctors)] },
+          { label: 'Rest and hope', effects: [outcome(rest)] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'proposal',
+    weight: 3,
+    pick(state, rand) {
+      const single = livingFamily(state).filter((c) => c.spouse === null && ageOf(c, state.turn) >= 18 && ageOf(c, state.turn) <= 45);
+      const c = pickOne(single, rand);
+      const house = pickOne(HOUSES, rand);
+      return c && house ? { subjectId: c.id, houseId: house.id } : null;
+    },
+    make(state, ctx, rand) {
+      const c = state.characters.find((x) => x.id === ctx.subjectId)!;
+      const house = HOUSE_BY_ID[ctx.houseId!];
+      const suitor = makeSuitor(state, c, house.id, rand);
+      const traits = suitor.traits.map((t) => TRAITS[t].name.toLowerCase()).join(', ') || 'unremarkable';
+      const age = Math.floor((state.turn - suitor.born) / 4);
+      return {
+        title: `A match from ${house.name}`,
+        text: `${house.name} proposes ${suitor.name}, ${age}, ${traits}, as a spouse for ${fullName(state, c)}. A marriage would bind the houses.`,
+        choices: [
+          { label: 'Accept the match', effects: [{ kind: 'marry', who: c.id, spouse: suitor }, { kind: 'opinion', houseId: house.id, amount: 15 }] },
+          { label: 'Decline politely', effects: [{ kind: 'opinion', houseId: house.id, amount: -5 }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'strike',
+    weight: 2,
+    pick(state) {
+      const mines = state.tiles.filter((t) => t.building === 'mine').length;
+      return mines >= 2 && state.population >= 10 ? {} : null;
+    },
+    make() {
+      return {
+        title: 'Miners demand better pay',
+        text: 'The mine crews put down their tools. They want a share of what the alloy sells for.',
+        choices: [
+          { label: 'Pay them', effects: [{ kind: 'credits', amount: -120 }, { kind: 'mood', amount: 12 }] },
+          { label: 'Refuse', effects: [{ kind: 'mood', amount: -12 }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'festival',
+    weight: 2,
+    pick(state) {
+      const food = state.tiles.reduce((sum, t) => sum + (t.stock.food ?? 0), 0);
+      return food >= 20 && state.turn % 4 === 2 ? {} : null; // after the summer harvest
+    },
+    make() {
+      return {
+        title: 'A harvest festival',
+        text: 'The colonists ask to mark the season with a feast under the alien sky.',
+        choices: [
+          { label: 'Hold the festival', effects: [{ kind: 'goods', resource: 'food', amount: -15 }, { kind: 'mood', amount: 15 }] },
+          { label: 'Save the food', effects: [{ kind: 'mood', amount: -3 }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'gift',
+    weight: 2,
+    pick(state, rand) {
+      const friends = HOUSES.filter((h) => (state.houses[h.id]?.opinion ?? 0) >= 10);
+      const h = pickOne(friends, rand);
+      return h ? { houseId: h.id } : null;
+    },
+    make(_state, ctx) {
+      const house = HOUSE_BY_ID[ctx.houseId!];
+      return {
+        title: `A gift from ${house.name}`,
+        text: `${house.name} sends a crate of credits chips "in friendship". Accepting puts you in their debt; returning it honours them.`,
+        choices: [
+          { label: 'Accept the gift', effects: [{ kind: 'credits', amount: 100 }, { kind: 'opinion', houseId: house.id, amount: 3 }] },
+          { label: 'Return it with thanks', effects: [{ kind: 'opinion', houseId: house.id, amount: 10 }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'insult',
+    weight: 2,
+    pick(state, rand) {
+      const rivals = HOUSES.filter((h) => (state.houses[h.id]?.opinion ?? 0) <= -10);
+      const h = pickOne(rivals, rand);
+      return h ? { houseId: h.id } : null;
+    },
+    make(_state, ctx) {
+      const house = HOUSE_BY_ID[ctx.houseId!];
+      return {
+        title: `${house.name} mocks your house`,
+        text: `At the council table, ${house.name} calls your family "squatters with a generator".`,
+        choices: [
+          { label: 'Send compensation for old grievances', effects: [{ kind: 'credits', amount: -100 }, { kind: 'opinion', houseId: house.id, amount: 15 }] },
+          { label: 'Answer in kind', effects: [{ kind: 'opinion', houseId: house.id, amount: -5 }, { kind: 'mood', amount: 4 }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'prodigy',
+    weight: 2,
+    pick(state, rand) {
+      const kids = livingFamily(state).filter((c) => !c.educated && ageOf(c, state.turn) >= 6);
+      const c = pickOne(kids, rand);
+      return c ? { subjectId: c.id } : null;
+    },
+    make(state, ctx, rand) {
+      const c = state.characters.find((x) => x.id === ctx.subjectId)!;
+      const skills = effectiveSkills(c);
+      const best = (Object.keys(skills) as SkillId[]).reduce((a, b) => (skills[b] > skills[a] ? b : a));
+      const skill = rand() < 0.5 ? best : (['industry', 'trade', 'diplomacy', 'science'] as SkillId[])[Math.floor(rand() * 4)];
+      return {
+        title: `${c.name} shows promise`,
+        text: `${c.name}, ${ageOf(c, state.turn)}, has a gift for ${skill}. A tutor from the colony could nurture it.`,
+        choices: [
+          { label: 'Hire a tutor', effects: [{ kind: 'credits', amount: -60 }, { kind: 'skill', who: c.id, skill, amount: 2 }] },
+          { label: 'Let them play', effects: [{ kind: 'note', text: 'Nothing changes' }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'inventor',
+    weight: 1,
+    pick(state) {
+      return state.turn > 8 && state.tiles.some((t) => t.building === 'smelter') ? {} : null;
+    },
+    make(state) {
+      const h = state.characters.find((x) => x.id === state.headId)!;
+      return {
+        title: 'A colonist with ideas',
+        text: 'A smelter hand has sketched a better furnace on the back of a ration card. She asks to work for the house directly.',
+        choices: [
+          { label: 'Take her on', effects: [{ kind: 'credits', amount: -80 }, { kind: 'skill', who: h.id, skill: 'industry', amount: 1 }] },
+          { label: 'Send her back to work', effects: [{ kind: 'mood', amount: -2 }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'ancestor',
+    weight: 2,
+    pick(state, rand) {
+      const a = pickOne(advisors(state), rand);
+      return a ? { subjectId: a.id } : null;
+    },
+    make(state, ctx) {
+      const a = state.characters.find((x) => x.id === ctx.subjectId)!;
+      const skills = effectiveSkills(a);
+      const best = (Object.keys(skills) as SkillId[]).reduce((x, y) => (skills[y] > skills[x] ? y : x));
+      return {
+        title: `${a.name} wants more`,
+        text: `The uploaded mind of ${fullName(state, a)} complains that its servers run hot and slow. "I gave this house my life. Give me memory."`,
+        choices: [
+          { label: 'Buy more processing power', effects: [{ kind: 'credits', amount: -70 }] },
+          { label: 'Refuse', effects: [{ kind: 'skill', who: a.id, skill: best, amount: -1 }, { kind: 'note', text: `${a.name}'s mind degrades a little` }] },
+        ],
+      };
+    },
+  },
+];
+
+export const EVENTS = Object.fromEntries(EVENT_DEFS.map((e) => [e.id, e])) as Record<string, EventDef>;
+
+/** Chance per season of a random event, if any can happen. */
+export const RANDOM_EVENT_CHANCE = 0.3;
