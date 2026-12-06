@@ -119,6 +119,6 @@ test('a version 10 save gains the law of the undying', () => {
   v10.version = 10;
   delete v10.laws!.undying;
   const m = migrate(v10)!;
-  expect(m.version).toBe(12);
+  expect(m.version).toBe(13);
   expect(m.laws.undying).toBe('full');
 });

@@ -36,4 +36,17 @@ export const FACTIONS: Record<string, FactionRules> = {
     buildable: ['generator', 'purifier', 'hydroponics', 'harvester', 'mine', 'smelter', 'fabricator', 'biolab', 'habitat', 'depot'],
     canBuildRoads: true,
   },
+  weave: {
+    id: 'weave',
+    name: 'The Weave',
+    kind: 'weave',
+    turnUnit: 'year',
+    startingCredits: 120,
+    startingBuildings: [],
+    startingStock: {},
+    startingPopulation: 0,
+    baseHousing: 0,
+    buildable: ['spore_tower', 'digester', 'den'],
+    canBuildRoads: false,
+  },
 };

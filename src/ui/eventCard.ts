@@ -76,9 +76,15 @@ export function gameOverCard(state: GameState, onNew: () => void): HTMLElement {
     h(
       'div',
       { class: 'body' },
-      h('h1', null, 'The line has ended'),
+      h('h1', null, state.factionId === 'weave' ? 'The Weave is dying' : 'The line has ended'),
       h('p', { class: 'lede' }, state.gameOver?.reason ?? ''),
-      h('p', { class: 'muted' }, `The house lasted ${Math.floor(state.turn / 4)} years and ended with ${state.credits.toLocaleString()} credits.`),
+      h(
+        'p',
+        { class: 'muted' },
+        state.factionId === 'weave'
+          ? `The Weave withstood the newcomers for ${Math.floor(state.turn / 4)} years.`
+          : `The house lasted ${Math.floor(state.turn / 4)} years and ended with ${state.credits.toLocaleString()} credits.`,
+      ),
       h('h3', null, 'Last pages of the chronicle'),
       h('ul', { class: 'plain' }, ...founders.map((c) => h('li', null, c.text))),
       ...state.characters

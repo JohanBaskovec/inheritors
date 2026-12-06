@@ -118,5 +118,12 @@ export function migrate(save: any): GameState | null {
     save.mystery = newMystery();
     save.version = 12;
   }
+  if (save.version === 12) {
+    // Playing the Weave.
+    save.wild = [];
+    save.threat = null;
+    save.weaveLog = null;
+    save.version = 13;
+  }
   return save as GameState;
 }

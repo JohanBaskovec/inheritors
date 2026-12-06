@@ -374,6 +374,36 @@ Start with the smallest playable version and add one system per phase, playing t
 
 **Phase 4, still to do:** a Weave per region on bigger maps; native marriages and Vael characters; robot bodies for rival houses; more chapters and endings once the Weave is playable (Phase 5).
 
+**Phase 5 spec (built, first pass):** play the Weave. Numbers live in `src/data/weavePlay.ts`; the sim in `src/sim/weavePlay.ts`. A new campaign starts with a choice of side: House Varga or the Weave.
+
+- **Map:** the same generator, with forest over more of the plains (the Weave held the land first). The four founding houses land as AI newcomers, each with a hall and holdings. The Vael clans live in the forest. The heart grows in the deepest hex of the largest forest.
+- **Time:** one turn is a year (four seasons for the newcomers). The campaign runs 40 years.
+- **Biomass** (kept in `credits`): each year, 1 for every forest hex joined to the heart through forest, 0.5 for every hex of a cut-off lobe, and 6 for each digesting stalk.
+- **Spores** (kept in `influence`, at most 60): 1 a year, +2 per spore tower, +1 per Vael clan, +2 per absorbed house.
+- **Growth:** growing into an open plains hex that touches the forest costs 20 biomass.
+- **Organs**, grown on forest:
+  - **Spore tower** (70): +2 spores. Each house with a holding within 3 hexes gains 3 Touched and 2 fear a year, from at most 3 towers. A tower also keeps a cut-off lobe loyal.
+  - **Digesting stalks** (40): +6 biomass.
+  - **Creature den** (80): +6 strength for overgrowing anything within 2 hexes, and +6 defence for the heart within 2. Houses that clear or burn forest within 2 hexes of a den lose 2 troops.
+- **Lobes (succession):** forest cut off from the heart yields half. Each year, a cut-off lobe of 3+ hexes without a tower has a 25% chance to break away and follow its own will: it yields nothing and grows no organs. It rejoins when the forest reaches it again.
+- **Against the newcomers:**
+  - **Overgrow** a holding at the forest's edge (30 biomass): strength 3 plus dens, ×0.75–1.25 luck, against a quarter of the house's troops (all of them for a hall, at least 2). Taken, the holding becomes forest and the house gains 20 fear. A house with 60+ fear that loses its hall abandons the surface.
+  - **Spore storm** (6 spores): the house loses 150 wealth and 15% of its troops; fear +15, Touched +10, trust −10.
+  - **Send dreams** (4): trust +12, Touched +3. Trust fades by 3 a year.
+  - **Pact** (10 spores, trust 60+): the house never cuts the forest again.
+- **The newcomers' year:**
+  - **Economy:** income as in the house campaign, troops recruited by aggression.
+  - **Expansion:** a 55% chance of one new holding a year once they have 400 wealth. They take open ground first (the Industrialists prefer rock), then forest, unless bound by a pact, absorbed, trusting (40+), or the Stewards while trust is 0+.
+  - **Burning and pollution:** the Militarists burn forest at their edge while trust is below 20, as does any house with 60+ fear and negative trust. Each mine and smelter has a 12% chance a year to kill a forest hex next to it.
+  - **Touched:** colonists lose 2 Touched a year to filters and medicine; a house with a holding at the forest's edge gains 1. The Technocrats breathe half (filters). At 100 Touched the house is absorbed: it stops cutting, never marches, and brings spores.
+  - **Marching on the heart:** from year 8, a house with 15+ troops and 50+ fear marches (the Militarists also march when their trust is below 10), with a year's warning. Its troops ×0.75–1.25 face the heart's defence: 8, +6 per den within 2, +2 per clan. A failed march loses half its troops and gains 20 fear.
+- **Winning and losing:** every house fled, absorbed or bound by a pact answers the newcomers (the campaign goes on). Reaching year 40 without that means the Weave simply endured. If the heart burns, or the forest falls below 10% of where it began, the Weave dies.
+- **Screens:** World (forest, organs, the heart, dimmed broken lobes), Newcomers (each house's Touched, fear, trust, and the actions against it), The Weave (body, income, lobes, heart defence, memory), and a yearly report. Topbar: biomass, spores, forest left, houses answered.
+- **Balance check:** `tests/weaveBot.ts` plays 40 years on 12 maps. A Weave that does nothing must not win on more than 3; one that grows towers, digesters and dens, guards its heart, whispers and makes pacts must win on 6+ and lose on no more than 3. First pass: passive loses all 12; active wins 11, usually in years 18–31.
+- **Saves:** version 13 adds broken lobes, the march warning and the yearly report.
+
+**Phase 5, still to do:** the Weave's Touched as named characters (hands, voices, spies); whispering to Touched council members; grown creatures as visible units; root highways; native clans as a third side; events from the Weave's point of view, mirroring the house campaign's.
+
 **Open question, orbital port:** the Trade section has an orbital port shipping goods "to the homeworld", but the backstory says the expedition lost contact with its home galaxy. Options: drop the port, make it trade with the orbiting expedition ships instead, or keep it for the orbital visitors who arrive mid-campaign. Not built until decided.
 
 **Working with Claude Code:**

@@ -6,7 +6,7 @@ import type { SkillId } from '../data/traits';
 import type { Effect } from './effects';
 import type { TierId } from '../data/tiers';
 
-export const SAVE_VERSION = 12;
+export const SAVE_VERSION = 13;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -261,6 +261,13 @@ export interface Rival {
   holdings: Holding[];
   /** Seasons left of a scandal that costs council seats. */
   scandal: number;
+  /** Playing the Weave: how Touched its colonists are (0–100), how much it fears and trusts the Weave, and how it ended. */
+  touched?: number;
+  fear?: number;
+  trust?: number;
+  pact?: boolean;
+  absorbed?: boolean;
+  fled?: boolean;
 }
 
 export interface ChronicleEntry {
@@ -357,6 +364,12 @@ export interface GameState {
   spores: SporeState;
   clans: Clan[];
   mystery: MysteryState;
+  /** Playing the Weave: forest hexes of lobes that broke away. */
+  wild: number[];
+  /** Playing the Weave: a house marching on the heart, and the year it arrives. */
+  threat: { houseId: string; turn: number } | null;
+  /** Playing the Weave: last year's report, by section. */
+  weaveLog: { title: string; lines: string[] }[] | null;
   width: number;
   height: number;
   tiles: Tile[];

@@ -150,6 +150,6 @@ test('a version 9 save gains native clans', () => {
   v9.version = 9;
   delete v9.clans;
   const m = migrate(v9)!;
-  expect(m.version).toBe(12);
+  expect(m.version).toBe(13);
   expect(m.clans.length).toBeGreaterThan(0);
 });

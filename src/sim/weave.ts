@@ -36,14 +36,14 @@ function forestNoise(seed: number, width: number, height: number): number[] {
  * Grows the Weave's forests on open plains, away from the landing site and
  * anything already built or held. Returns how many hexes became forest.
  */
-export function plantForests(state: GameState): number {
+export function plantForests(state: GameState, threshold = WEAVE.forestThreshold): number {
   const { width, height } = state;
   const noise = forestNoise(state.seed, width, height);
   const coord = (i: number) => toCoord(i, width);
   const built = state.tiles.flatMap((t, i) => (t.building || t.road || t.owner ? [i] : []));
   let count = 0;
   state.tiles.forEach((t, i) => {
-    if (t.terrain !== 'plains' || t.building || t.road || t.owner || noise[i] <= WEAVE.forestThreshold) return;
+    if (t.terrain !== 'plains' || t.building || t.road || t.owner || noise[i] <= threshold) return;
     if (distance(coord(i), coord(state.landingSite)) < WEAVE.forestClearOfLanding) return;
     if (built.some((b) => distance(coord(i), coord(b)) < 2)) return;
     t.terrain = 'forest';
@@ -52,8 +52,8 @@ export function plantForests(state: GameState): number {
   return count;
 }
 
-export function newWeave(state: GameState) {
-  state.weave = { attitude: 0, memory: 0, initialForests: plantForests(state), lastChange: 0, pactUntil: 0, communedTurn: -99 };
+export function newWeave(state: GameState, threshold?: number) {
+  state.weave = { attitude: 0, memory: 0, initialForests: plantForests(state, threshold), lastChange: 0, pactUntil: 0, communedTurn: -99 };
 }
 
 export function forestCount(state: GameState): number {

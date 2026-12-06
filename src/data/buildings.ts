@@ -12,7 +12,11 @@ export type BuildingId =
   | 'depot'
   | 'hall'
   | 'harvester'
-  | 'biolab';
+  | 'biolab'
+  | 'heart'
+  | 'spore_tower'
+  | 'digester'
+  | 'den';
 
 export type Amounts = Partial<Record<ResourceId, number>>;
 
@@ -169,6 +173,51 @@ export const BUILDING_LIST: BuildingDef[] = [
     housing: 4,
     upgradable: false,
     description: 'The seat of a founding house. Houses 4 colonists and brings 1 influence a season. Taken, not built.',
+  },
+  // Organs of the Weave, grown on its forest when you play it. Costs are in biomass.
+  {
+    id: 'heart',
+    name: 'Heart',
+    cost: 0,
+    terrain: ['forest'],
+    crew: 0,
+    inputs: {},
+    outputs: {},
+    upgradable: false,
+    description: 'The heart of the Weave. If it burns, the Weave dies.',
+  },
+  {
+    id: 'spore_tower',
+    name: 'Spore tower',
+    cost: 70,
+    terrain: ['forest'],
+    crew: 0,
+    inputs: {},
+    outputs: {},
+    upgradable: false,
+    description: '+2 spores a year. The newcomers within 3 hexes breathe its spores and become Touched. Keeps a cut-off lobe loyal.',
+  },
+  {
+    id: 'digester',
+    name: 'Digesting stalks',
+    cost: 40,
+    terrain: ['forest'],
+    crew: 0,
+    inputs: {},
+    outputs: {},
+    upgradable: false,
+    description: '+6 biomass a year.',
+  },
+  {
+    id: 'den',
+    name: 'Creature den',
+    cost: 80,
+    terrain: ['forest'],
+    crew: 0,
+    inputs: {},
+    outputs: {},
+    upgradable: false,
+    description: 'Grows creatures that overgrow holdings and guard the forest within 2 hexes. Houses that clear forest next to it lose troops.',
   },
 ];
 

@@ -68,6 +68,9 @@ export function blankState(
     spores: { colony: 0, touched: 0, masks: false, familyMasks: false },
     clans: [],
     mystery: { chapter: 0, since: 0, path: null, heart: null, ending: null, endingTurn: null },
+    wild: [],
+    threat: null,
+    weaveLog: null,
   };
 }
 

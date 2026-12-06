@@ -117,6 +117,6 @@ test('a version 11 save gains the mystery', () => {
   v11.version = 11;
   delete v11.mystery;
   const m = migrate(v11)!;
-  expect(m.version).toBe(12);
+  expect(m.version).toBe(13);
   expect(m.mystery.chapter).toBe(0);
 });

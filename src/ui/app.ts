@@ -25,8 +25,11 @@ import { industryView } from './industry';
 import { createMapView } from './mapView';
 import { marketView } from './market';
 import { reportCard } from './report';
+import { bodyView, newcomersView, weaveHexPanel, weaveReportCard } from './weave';
+import { answered, endWeaveTurn, isWeave, yearsPlayed } from '../sim/weavePlay';
+import { WEAVE_PLAY } from '../data/weavePlay';
 
-type Tab = 'world' | 'family' | 'industry' | 'market' | 'houses';
+type Tab = 'world' | 'family' | 'industry' | 'market' | 'houses' | 'newcomers' | 'body';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'world', label: 'World' },
   { id: 'family', label: 'Family' },
@@ -34,6 +37,12 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'market', label: 'Market' },
   { id: 'houses', label: 'Factions' },
 ];
+const WEAVE_TABS: { id: Tab; label: string }[] = [
+  { id: 'world', label: 'World' },
+  { id: 'newcomers', label: 'Newcomers' },
+  { id: 'body', label: 'The Weave' },
+];
+const home = (s: GameState) => (isWeave(s) && s.mystery.heart !== null ? s.mystery.heart : s.landingSite);
 
 export function startApp(root: HTMLElement, saved: GameState | null) {
   let state: GameState = saved ?? newGame(randomSeed());
@@ -52,13 +61,13 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
     { class: 'controls' },
     h('button', { 'aria-label': 'Zoom in', onclick: () => map.zoom(1.3) }, '+'),
     h('button', { 'aria-label': 'Zoom out', onclick: () => map.zoom(1 / 1.3) }, '−'),
-    h('button', { 'aria-label': 'Back to landing site', onclick: () => map.centerOn(state.landingSite) }, '⌂'),
+    h('button', { 'aria-label': 'Back to landing site', onclick: () => map.centerOn(home(state)) }, '⌂'),
   );
   root.replaceChildren(canvas, controls, pageSlot, topbar, sheetSlot, endTurnBtn, nav, overlaySlot);
 
   const map = createMapView(canvas, (index) => select(index));
   map.setState(state);
-  map.centerOn(state.landingSite);
+  map.centerOn(home(state));
 
   const ctx: Ctx = {
     state: () => state,
@@ -140,6 +149,11 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
     select(null);
     // Event cards stop the game until answered.
     if (state.gameOver || state.events.length) return showEvents();
+    if (isWeave(state)) {
+      setState(endWeaveTurn(state));
+      overlay(weaveReportCard(state, showEvents));
+      return;
+    }
     setState(endTurn(state));
     overlay(
       reportCard(
@@ -191,8 +205,62 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
     select(null);
     tab = 'world';
     setState(newGame(randomSeed()));
-    map.centerOn(state.landingSite);
-    showIntro();
+    map.centerOn(home(state));
+    chooseSide();
+  }
+
+  /** A new campaign: play a house, or the Weave. */
+  function chooseSide() {
+    const pick = (factionId: string) => {
+      tab = 'world';
+      setState(newGame(state.seed, factionId));
+      map.centerOn(home(state));
+      if (factionId === 'weave') showWeaveIntro();
+      else showIntro();
+    };
+    overlay(
+      h(
+        'div',
+        { class: 'card' },
+        h(
+          'div',
+          { class: 'body' },
+          h('h1', null, 'Inheritors'),
+          h('p', { class: 'lede' }, 'Forty ships warped into an uncharted region of space. On one world, the forests are a single living mind.'),
+          h('h3', null, 'Choose your side'),
+          h('p', null, h('b', { class: 'amber' }, 'House Varga. '), 'Lead a family corporation across generations: build industry, trade, scheme on the council, and face a planet that remembers.'),
+          h('p', null, h('b', { class: 'teal' }, 'The Weave. '), 'Be the planet. Grow, think in years, and answer the newcomers who cut your forests: absorb them, drive them off, or make peace.'),
+        ),
+        h('div', { class: 'foot' }, h('button', { class: 'primary', onclick: () => pick('house') }, 'House Varga'), h('button', { class: 'teal-btn', onclick: () => pick('weave') }, 'The Weave')),
+      ),
+    );
+  }
+
+  function showWeaveIntro() {
+    overlay(
+      h(
+        'div',
+        { class: 'card' },
+        h(
+          'div',
+          { class: 'body' },
+          h('h1', { class: 'teal' }, 'The Weave'),
+          h('p', { class: 'lede' }, 'For an age you were the only mind on this continent. Then fire fell out of the sky, and strangers began to cut.'),
+          h('h3', null, 'How the Weave plays'),
+          h(
+            'ul',
+            null,
+            h('li', null, `One turn is a year. Your forest feeds you biomass; your spores carry your will. Keep the forest joined to your `, h('span', { class: 'teal' }, 'heart'), '.'),
+            h('li', null, 'Tap open plains next to your forest to grow into them. Tap your forest to grow organs: spore towers, digesting stalks, creature dens.'),
+            h('li', null, 'Four houses have landed. Each year they build, clear your forest, and pollute. Some will march on your heart: dens near it are its guard.'),
+            h('li', null, 'Answer every house to win: overgrow its holdings until it flees, make its colonists Touched until it is yours, or send dreams until it trusts you enough for a pact.'),
+            h('li', null, `Cut-off lobes of forest may break away and follow their own will. If your heart burns, or your forest falls below ${Math.round(WEAVE_PLAY.loseForestShare * 100)}%, the Weave dies.`),
+            h('li', null, `You have ${WEAVE_PLAY.years} years.`),
+          ),
+        ),
+        h('div', { class: 'foot' }, h('button', { class: 'primary', onclick: closeOverlay }, 'Begin')),
+      ),
+    );
   }
 
   // ---------- Resource bar ----------
@@ -200,7 +268,41 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
     return h('div', { class: `res ${cls}` }, h('b', null, value), h('span', null, label));
   }
 
+  function renderWeaveTopbar() {
+    const forest = state.tiles.filter((t) => t.terrain === 'forest').length;
+    const share = forest / Math.max(1, state.weave.initialForests);
+    const a = answered(state);
+    const years = yearsPlayed(state);
+    const done = a.fled + a.absorbed + a.pacts;
+    topbar.replaceChildren(
+      h(
+        'div',
+        { class: 'row' },
+        res(state.credits.toLocaleString(), 'biomass'),
+        res(state.influence, 'spores'),
+        res(`${Math.round(share * 100)}%`, 'forest', share < 0.4 ? 'warn' : ''),
+        res(`${done}/${a.total}`, 'answered'),
+      ),
+      h(
+        'div',
+        { class: 'row' },
+        h('div', { class: 'date' }, `Year ${years + 1}`),
+        state.threat ? res('!', 'march on the heart', 'small warn') : null,
+        h(
+          'div',
+          { class: 'goal' },
+          h('div', { class: 'bar' }, h('i', { style: `width:${Math.min(1, done / Math.max(1, a.total)) * 100}%` })),
+          h('small', null, state.goalReachedTurn !== null ? 'The newcomers are answered' : `Answer the newcomers · ${Math.max(0, WEAVE_PLAY.years - years)} years left`),
+        ),
+        h('button', { class: 'menu-btn', 'aria-label': 'Menu', onclick: () => showMenu() }, '≡'),
+      ),
+    );
+    const waiting = state.events.length;
+    endTurnBtn.replaceChildren(state.gameOver ? 'The Weave is dead' : waiting ? 'Decide' : 'End year', h('small', null, waiting ? `${waiting} waiting` : `year ${years + 1}`));
+  }
+
   function renderTopbar() {
+    if (isWeave(state)) return renderWeaveTopbar();
     const stock = totalStock(state);
     const homes = housing(state, FACTIONS[state.factionId].baseHousing);
     const progress = Math.min(1, state.credits / CONFIG.goalCredits);
@@ -244,7 +346,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
 
   function renderNav() {
     nav.replaceChildren(
-      ...TABS.map(({ id, label }) => {
+      ...(isWeave(state) ? WEAVE_TABS : TABS).map(({ id, label }) => {
         const count = id === 'market' ? state.offers.length : id === 'family' ? state.events.length : 0;
         const what = id === 'market' ? 'contract offers' : 'matters waiting';
         const badge = count ? h('i', { class: 'badge', 'aria-label': `${count} ${what}` }, count) : null;
@@ -261,8 +363,13 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
       return;
     }
     const scroll = pageSlot.firstElementChild?.scrollTop ?? 0;
+    const onShow = (index: number) => ctx.jumpTo(index);
     pageSlot.replaceChildren(
-      tab === 'industry'
+      tab === 'newcomers'
+        ? newcomersView(state, apply, onShow)
+        : tab === 'body'
+          ? bodyView(state, onShow)
+          : tab === 'industry'
         ? industryView(ctx)
         : tab === 'family'
           ? familyView(state, openCharacter)
@@ -274,7 +381,9 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
   }
 
   function renderSheet() {
-    sheetSlot.replaceChildren(selected === null || tab !== 'world' ? '' : hexPanel(ctx, selected, () => select(null)));
+    if (selected === null || tab !== 'world') return sheetSlot.replaceChildren('');
+    const close = h('button', { class: 'close', 'aria-label': 'Close', onclick: () => select(null) }, '×');
+    sheetSlot.replaceChildren(isWeave(state) ? weaveHexPanel(ctx, selected, close) : hexPanel(ctx, selected, () => select(null)));
   }
 
   // ---------- Overlays ----------
@@ -336,7 +445,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
           'div',
           { class: 'body' },
           h('h1', null, 'Menu'),
-          h('p', { class: 'muted' }, `${FACTIONS[state.factionId].name} · map seed ${state.seed} · version 0.4.0 (Phase 4)`),
+          h('p', { class: 'muted' }, `${FACTIONS[state.factionId].name} · map seed ${state.seed} · version 0.5.0 (Phase 5)`),
           h('p', { class: 'muted' }, 'The game saves after every action.'),
           confirming
             ? h('div', { class: 'status warn' }, 'Start a new campaign on a new map? The current one will be lost.')
@@ -378,7 +487,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
   renderAll();
   if (!saved) {
     persist();
-    showIntro();
+    chooseSide();
   } else {
     showEvents();
   }

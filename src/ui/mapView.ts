@@ -20,7 +20,10 @@ const COLORS = {
   warn: '#ff5a4f',
   select: '#f4f1ea',
   village: '#f29bd0',
+  teal: '#3fd0c9',
 };
+
+const ORGANS = new Set<string>(['heart', 'spore_tower', 'digester', 'den']);
 
 export interface MapView {
   setState(state: GameState): void;
@@ -265,6 +268,47 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
         ctx.closePath();
         ctx.fill();
         break;
+      case 'heart': // a glowing core in rings
+        ctx.arc(0, 0, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.lineWidth = 1.5;
+        ctx.arc(0, 0, 9, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+      case 'spore_tower': // a tall stalk shedding spores
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = 'round';
+        ctx.moveTo(0, 11);
+        ctx.lineTo(0, -6);
+        ctx.stroke();
+        for (const [dx, dy] of [[-6, -8], [6, -9], [-3, -12], [4, -3], [-5, -2]]) {
+          ctx.beginPath();
+          ctx.arc(dx, dy, 1.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        break;
+      case 'digester': // curled stalks
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        for (const dx of [-6, 0, 6]) {
+          ctx.moveTo(dx, 10);
+          ctx.quadraticCurveTo(dx + 5, 0, dx, -6);
+        }
+        ctx.stroke();
+        break;
+      case 'den': // a maw with fangs
+        ctx.arc(0, 2, 9, Math.PI, 0);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.beginPath();
+        for (const dx of [-5, 0, 5]) {
+          ctx.moveTo(dx - 2, 2);
+          ctx.lineTo(dx, 8);
+          ctx.lineTo(dx + 2, 2);
+        }
+        ctx.fill();
+        break;
       case 'habitat': // dome
         ctx.arc(0, 6, 10, Math.PI, 0);
         ctx.closePath();
@@ -356,18 +400,28 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
       }
     }
 
-    // Landing site glow.
-    const land = center(s.landingSite);
-    hexPath(land.x, land.y, R - 3);
-    ctx.strokeStyle = 'rgba(255, 179, 71, 0.35)';
-    ctx.lineWidth = 3;
-    ctx.stroke();
+    // Landing site glow (not when playing the Weave: the newcomers' landing is not yours).
+    const weave = s.factionId === 'weave';
+    if (!weave) {
+      const land = center(s.landingSite);
+      hexPath(land.x, land.y, R - 3);
+      ctx.strokeStyle = 'rgba(255, 179, 71, 0.35)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+    // Lobes that broke away: dimmed.
+    for (const i of s.wild ?? []) {
+      const { x, y } = center(i);
+      hexPath(x, y, R - 0.8);
+      ctx.fillStyle = 'rgba(6, 9, 13, 0.55)';
+      ctx.fill();
+    }
 
     for (let i = 0; i < s.tiles.length; i++) {
       const b = s.tiles[i].building;
       if (!b) continue;
       const { x, y } = center(i);
-      drawGlyph(b, x, y);
+      drawGlyph(b, x, y, ORGANS.has(b) ? COLORS.teal : COLORS.amber);
       const level = TIER_LIST.findIndex((t) => t.id === s.tiles[i].tier);
       for (let k = 0; k < level; k++) {
         ctx.fillStyle = COLORS.amber;
@@ -395,7 +449,7 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
 
     // The heart of the Weave, once found.
     const m = s.mystery;
-    if (m && m.heart !== null && m.chapter >= 3 && !m.ending) {
+    if (m && m.heart !== null && m.chapter >= 3 && !m.ending && !weave) {
       const { x, y } = center(m.heart);
       ctx.save();
       ctx.shadowColor = '#3fd0c9';

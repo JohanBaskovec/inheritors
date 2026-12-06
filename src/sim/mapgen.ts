@@ -1,3 +1,5 @@
+import { WEAVE_PLAY } from '../data/weavePlay';
+import { setupWeave } from './weavePlay';
 import { newWeave } from './weave';
 import { defaultLaws } from '../data/laws';
 import { POLITICS } from '../data/politics';
@@ -155,8 +157,20 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     spores: { colony: 0, touched: 0, masks: false, familyMasks: false },
     clans: [],
     mystery: newMystery(),
+    wild: [],
+    threat: null,
+    weaveLog: null,
   };
   const rand = stateRand(state);
+  if (faction.kind === 'weave') {
+    // The Weave held this land before the newcomers came down.
+    newWeave(state, WEAVE_PLAY.forestThreshold);
+    newRivals(state, rand);
+    newClans(state, rand);
+    setupWeave(state);
+    chronicle(state, 'Ships came down out of the sky, and strangers began to cut the forest.');
+    return state;
+  }
   newWeave(state);
   newFamily(state, rand);
   newRivals(state, rand);
