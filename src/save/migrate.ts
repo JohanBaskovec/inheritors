@@ -1,4 +1,5 @@
 import { FACTIONS } from '../data/factions';
+import { newHouses } from '../sim/contracts';
 import { newMarket } from '../sim/market';
 import { SAVE_VERSION, type GameState } from '../sim/state';
 
@@ -22,6 +23,16 @@ export function migrate(save: any): GameState | null {
     food.food = (food.food ?? 0) + (faction.startingStock.food ?? 0);
     save.lastReport = null;
     save.version = 2;
+  }
+  if (save.version === 2) {
+    // Logistics and contracts: roads get a kind, houses remember you.
+    for (const t of save.tiles) t.road = t.road ? 'road' : null;
+    save.houses = newHouses();
+    save.contracts = [];
+    save.offers = [];
+    save.nextContractId = 1;
+    save.lastReport = null;
+    save.version = 3;
   }
   return save as GameState;
 }

@@ -1,10 +1,10 @@
 // A simple greedy player used to check that the balance numbers work.
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
-import { CONFIG } from '../src/data/config';
+import { ROADS } from '../src/data/transport';
 import { COLONISTS } from '../src/data/colonists';
 import { FACTIONS } from '../src/data/factions';
 import type { TerrainId } from '../src/data/terrain';
-import { build, buildRoad, setOrder } from '../src/sim/actions';
+import { build, buildRoad, setOrder, upgradeRoad } from '../src/sim/actions';
 import { neighbors } from '../src/sim/hex';
 import { findNetworks } from '../src/sim/network';
 import { housing, recipeAt } from '../src/sim/recipe';
@@ -45,7 +45,7 @@ function place(s: GameState, id: BuildingId): GameState | null {
       if (t.terrain === terrain) {
         const path: number[] = [];
         for (let p = prev.get(n)!; !net.tiles.has(p); p = prev.get(p)!) path.push(p);
-        const cost = BUILDINGS[id].cost + path.length * CONFIG.roadCost;
+        const cost = BUILDINGS[id].cost + path.length * ROADS.road.cost;
         if (s.credits < cost) return null;
         for (const p of path) {
           const r = buildRoad(s, p);
@@ -88,6 +88,15 @@ export function playBot(seed: number, seasons: number, start: GameState): GameSt
   const r = setOrder(s, 'alloy', { mode: 'sell', amount: 0 });
   if (r.ok) s = r.state;
   for (let k = 0; k < seasons; k++) {
+    // Roads full: upgrade the network's roads to rail.
+    if (s.lastReport?.stopped.some((x) => x.reason.includes('roads full'))) {
+      for (const f of s.lastReport.freight) {
+        for (const i of f.roads) {
+          const r = upgradeRoad(s, i);
+          if (r.ok) s = r.state;
+        }
+      }
+    }
     for (let tries = 0; tries < 6; tries++) {
       const id = decide(s);
       if (!id) break;

@@ -329,3 +329,23 @@ table.goods th:first-child, table.goods td:first-child { text-align: left; }
 .stepper span { color: var(--muted); min-width: 52px; }
 .stepper b { min-width: 36px; text-align: center; font-variant-numeric: tabular-nums; font-size: 17px; }
 .warn { color: #ff9d96; }
+
+/* Contracts */
+.contract { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; background: var(--panel-2); }
+.contract.offer { border-color: var(--amber-dim); }
+.contract-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.contract .actions { margin-top: 8px; }
+.nav button { position: relative; }
+.badge {
+  position: absolute;
+  top: 8px;
+  margin-left: 4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--amber);
+  color: #1a1206;
+  font: 700 12px/18px system-ui, sans-serif;
+  font-style: normal;
+}

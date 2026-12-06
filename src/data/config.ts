@@ -3,9 +3,8 @@
 export const CONFIG = {
   mapWidth: 20,
   mapHeight: 14,
-  /** Leftover goods kept per resource in each connected network. */
+  /** Leftover goods kept per resource at each site (a group of touching buildings). */
   storageCap: 50,
-  roadCost: 10,
   /** Share of the build cost returned on demolish. */
   demolishRefund: 0.5,
   goalCredits: 5000,

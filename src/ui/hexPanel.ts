@@ -1,5 +1,6 @@
 import { BUILDINGS, type BuildingDef } from '../data/buildings';
 import { CONFIG } from '../data/config';
+import { ROADS } from '../data/transport';
 import { FACTIONS } from '../data/factions';
 import { TERRAIN } from '../data/terrain';
 import { TIERS, nextTier } from '../data/tiers';
@@ -9,10 +10,12 @@ import {
   canBuild,
   canBuildRoad,
   canUpgrade,
+  canUpgradeRoad,
   demolish,
   demolishRefund,
   upgrade,
   upgradeCost,
+  upgradeRoad,
 } from '../sim/actions';
 import { networkOf, networkStock } from '../sim/network';
 import { recipeAt } from '../sim/recipe';
@@ -46,13 +49,25 @@ function networkSection(state: GameState, index: number) {
     return h('p', { class: 'muted' }, 'Not connected to any building. Roads must touch a building to carry goods.');
   }
   const stored = amounts(networkStock(state, net.buildings), 'nothing stored');
-  return h(
-    'div',
-    null,
-    h('h3', null, 'Network'),
-    h('p', null, `${plural(net.buildings.length, 'connected building')} share goods and power.`),
-    h('p', { class: 'muted' }, `Storage: ${stored} (max ${CONFIG.storageCap} each)`),
-  );
+  const lines: Node[] = [h('h3', null, 'Network')];
+  if (net.sites.length > 1) {
+    lines.push(
+      h(
+        'p',
+        null,
+        `${plural(net.buildings.length, 'building')} in ${plural(net.sites.length, 'site')}. Touching buildings share freely; goods between sites travel by road, up to ${net.capacity} per season (set by the weakest road).`,
+      ),
+    );
+    const freight = state.lastReport?.freight.find((f) => f.roads.some((r) => net.tiles.has(r)));
+    if (freight) {
+      const full = freight.used >= freight.capacity;
+      lines.push(h('p', { class: full ? 'warn' : 'muted' }, `Freight last season: ${freight.used} of ${freight.capacity} goods${full ? ' (roads full)' : ''}.`));
+    }
+  } else {
+    lines.push(h('p', null, `${plural(net.buildings.length, 'connected building')} share goods and power.`));
+  }
+  lines.push(h('p', { class: 'muted' }, `Storage: ${stored} (max ${CONFIG.storageCap} of each per site)`));
+  return h('div', null, ...lines);
 }
 
 function buildingView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
@@ -123,16 +138,27 @@ function emptyView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
   const tile = state.tiles[index];
   const terrain = TERRAIN[tile.terrain];
   const parts: Node[] = [
-    h('header', null, h('h2', null, tile.road ? `Road on ${terrain.name.toLowerCase()}` : terrain.name), close),
+    h('header', null, h('h2', null, tile.road ? `${ROADS[tile.road].name} on ${terrain.name.toLowerCase()}` : terrain.name), close),
     h('p', { class: 'muted' }, terrain.description),
   ];
   if (tile.road) {
+    const road = ROADS[tile.road];
+    const to = road.upgradesTo ? ROADS[road.upgradesTo] : null;
+    parts.push(h('p', null, road.description));
+    if (to) {
+      parts.push(
+        h('h3', null, 'Upgrade'),
+        optionButton(`Upgrade to ${to.name.toLowerCase()}`, `${to.cost} cr`, to.description, canUpgradeRoad(state, index), () =>
+          ctx.apply(upgradeRoad(state, index)),
+        ),
+      );
+    }
     parts.push(
       networkSection(state, index),
       h(
         'div',
         { class: 'actions' },
-        h('button', { class: 'danger', onclick: () => ctx.apply(demolish(state, index)) }, `Remove road (+${demolishRefund(state, index)} cr)`),
+        h('button', { class: 'danger', onclick: () => ctx.apply(demolish(state, index)) }, `Remove ${road.name.toLowerCase()} (+${demolishRefund(state, index)} cr)`),
       ),
     );
   }
@@ -147,7 +173,7 @@ function emptyView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
     );
   if (!tile.road && faction.canBuildRoads) {
     options.push(
-      optionButton('Road', `${CONFIG.roadCost} cr`, 'Links buildings that are not next to each other', canBuildRoad(state, index), () =>
+      optionButton('Road', `${ROADS.road.cost} cr`, ROADS.road.description, canBuildRoad(state, index), () =>
         ctx.apply(buildRoad(state, index)),
       ),
     );

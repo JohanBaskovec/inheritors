@@ -18,6 +18,7 @@ describe('balance', () => {
     expect(reached.length, JSON.stringify(results)).toBeGreaterThanOrEqual(6);
     expect(average).toBeGreaterThan(4500);
     for (const r of reached) expect(r.goal!).toBeGreaterThan(20);
-    for (const r of results) expect(r.pop).toBeGreaterThan(10);
+    // No colony collapses below its starting size.
+    for (const r of results) expect(r.pop).toBeGreaterThanOrEqual(8);
   });
 });

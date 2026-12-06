@@ -147,9 +147,10 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
 
   function renderNav() {
     nav.replaceChildren(
-      ...TABS.map(({ id, label }) =>
-        h('button', { class: tab === id ? 'on' : '', 'aria-current': tab === id ? 'page' : null, onclick: () => setTab(id) }, label),
-      ),
+      ...TABS.map(({ id, label }) => {
+        const badge = id === 'market' && state.offers.length ? h('i', { class: 'badge', 'aria-label': `${state.offers.length} contract offers` }, state.offers.length) : null;
+        return h('button', { class: tab === id ? 'on' : '', 'aria-current': tab === id ? 'page' : null, onclick: () => setTab(id) }, label, badge);
+      }),
     );
   }
 
@@ -161,7 +162,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
       return;
     }
     const scroll = pageSlot.firstElementChild?.scrollTop ?? 0;
-    pageSlot.replaceChildren(tab === 'industry' ? industryView(ctx) : marketView(ctx));
+    pageSlot.replaceChildren(tab === 'industry' ? industryView(ctx) : marketView(ctx, renderPage));
     if (pageSlot.firstElementChild) pageSlot.firstElementChild.scrollTop = scroll;
   }
 

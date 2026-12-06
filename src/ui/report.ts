@@ -1,6 +1,7 @@
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { CONFIG } from '../data/config';
 import { FACTIONS } from '../data/factions';
+import { HOUSE_BY_ID } from '../data/houses';
 import { RESOURCES, RESOURCE_IDS } from '../data/resources';
 import { dateLabel, seasonName, type GameState, type SeasonReport } from '../sim/state';
 import { h } from './dom';
@@ -44,6 +45,21 @@ export function reportCard(state: GameState, r: SeasonReport, onShow: (index: nu
     h('li', null, `Mood ${c.mood} (${c.moodReasons.join(', ')}). Colonists: ${c.before} → ${c.after}.`),
   ]);
 
+  section(
+    'Contracts',
+    [
+      ...r.contracts.map((c) => {
+        const house = HOUSE_BY_ID[c.houseId].name;
+        const good = lower(c.resource);
+        const what = c.kind === 'supply' ? `Delivered ${c.moved} of ${c.due} ${good} to ${house}` : `Received ${c.moved} of ${c.due} ${good} from ${house}`;
+        const money = c.credits ? `: ${signed(c.credits)} credits` : '';
+        const penalty = c.penalty ? `, penalty −${c.penalty}` : '';
+        return h('li', { class: c.moved < c.due ? 'warn' : '' }, `${what}${money}${penalty}.${c.completed ? ' Contract completed.' : ''}`);
+      }),
+      r.newOffers ? h('li', { class: 'amber' }, 'A house has offered you a contract: see the Market tab.') : null,
+    ],
+  );
+
   section('Market', [
     ...r.trades.map((t) =>
       t.amount > 0
@@ -70,6 +86,11 @@ export function reportCard(state: GameState, r: SeasonReport, onShow: (index: nu
   for (const res of RESOURCE_IDS) {
     if (r.wasted[res]) {
       problems.push(h('li', { class: 'warn' }, `${r.wasted[res]} ${lower(res)} wasted: storage full (max ${CONFIG.storageCap}).`));
+    }
+  }
+  for (const f of r.freight) {
+    if (f.used >= f.capacity) {
+      problems.push(h('li', { class: 'warn' }, `Roads full: ${f.used} of ${f.capacity} goods moved between sites. Upgrade the weakest roads to rail, or build closer together.`));
     }
   }
   section('Problems', problems);

@@ -1,9 +1,10 @@
 import type { BuildingId } from '../data/buildings';
 import type { ResourceId } from '../data/resources';
 import type { TerrainId } from '../data/terrain';
+import type { RoadId } from '../data/transport';
 import type { TierId } from '../data/tiers';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -11,10 +12,10 @@ export interface Tile {
   terrain: TerrainId;
   building: BuildingId | null;
   tier: TierId;
-  road: boolean;
+  road: RoadId | null;
   /**
-   * Goods stored on this tile. Each connected network keeps its leftovers
-   * on its first building, so goods can't jump between unconnected sites.
+   * Goods stored on this tile. Each site (group of touching buildings) keeps
+   * its leftovers on its first building.
    */
   stock: Stock;
 }
@@ -51,6 +52,45 @@ export interface Trade {
   price: number;
 }
 
+/** A fixed-price deal with another house, delivered through trade depots each season. */
+export interface Contract {
+  id: number;
+  houseId: string;
+  /** Supply: you deliver goods and get paid. Purchase: you receive goods and pay. */
+  kind: 'supply' | 'purchase';
+  resource: ResourceId;
+  /** Units per season. */
+  amount: number;
+  /** Credits per unit. */
+  price: number;
+  seasons: number;
+  seasonsLeft: number;
+}
+
+export interface ContractOffer extends Contract {
+  /** The offer is withdrawn when this turn starts. */
+  expiresTurn: number;
+}
+
+export interface ContractResult {
+  id: number;
+  houseId: string;
+  kind: Contract['kind'];
+  resource: ResourceId;
+  due: number;
+  moved: number;
+  credits: number;
+  penalty: number;
+  completed: boolean;
+}
+
+export interface FreightUse {
+  /** Road tiles of the network. */
+  roads: number[];
+  used: number;
+  capacity: number;
+}
+
 export interface SeasonReport {
   turn: number;
   creditsBefore: number;
@@ -78,6 +118,9 @@ export interface SeasonReport {
     moodReasons: string[];
   };
   pollution: number;
+  freight: FreightUse[];
+  contracts: ContractResult[];
+  newOffers: number;
   goalReachedThisSeason: boolean;
 }
 
@@ -94,6 +137,11 @@ export interface GameState {
   mood: number;
   pollution: number;
   market: MarketState;
+  /** Other founding houses' opinion of you, from −100 to 100. */
+  houses: Record<string, { opinion: number }>;
+  contracts: Contract[];
+  offers: ContractOffer[];
+  nextContractId: number;
   width: number;
   height: number;
   tiles: Tile[];

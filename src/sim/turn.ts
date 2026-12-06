@@ -1,13 +1,16 @@
 import { BUILDING_LIST, BUILDINGS } from '../data/buildings';
 import { COLONISTS } from '../data/colonists';
 import { CONFIG } from '../data/config';
+import { CONTRACTS } from '../data/contracts';
 import { FACTIONS } from '../data/factions';
 import { RESOURCES, RESOURCE_IDS, TRADE_IDS, type ResourceId } from '../data/resources';
+import { changeOpinion, refreshOffers } from './contracts';
+import { NetFlow } from './flow';
 import { tradePrice, updatePrices } from './market';
 import { findNetworks } from './network';
 import { housing, recipeAt } from './recipe';
 import { rngNext } from './rng';
-import type { BuildingStatus, GameState, SeasonReport, Stock, Trade } from './state';
+import type { BuildingStatus, ContractResult, GameState, SeasonReport, Stock } from './state';
 
 const ORDER = new Map(BUILDING_LIST.map((b, i) => [b.id, i]));
 
@@ -15,25 +18,13 @@ function add(stock: Stock, res: ResourceId, n: number) {
   if (n) stock[res] = (stock[res] ?? 0) + n;
 }
 
-function lower(r: ResourceId) {
-  return RESOURCES[r].name.toLowerCase();
-}
-
-function missing(pool: Stock, inputs: Stock): string | null {
-  for (const res of RESOURCE_IDS) {
-    const need = inputs[res] ?? 0;
-    const have = pool[res] ?? 0;
-    if (need > have) return `needs ${need} ${lower(res)}, has ${have}`;
-  }
-  return null;
-}
-
 /**
  * Runs one season and returns the new state; the input state is not changed.
  *
  * Order: crews are assigned (power and food first), each network runs its
- * buildings, colonists eat from any network, trade depots carry out market
- * orders, leftovers are stored, then the population and prices move.
+ * buildings, colonists eat from any network, trade depots deliver contracts
+ * and then carry out market orders, leftovers are stored at each site, then
+ * the population, prices and contract offers move.
  */
 export function endTurn(state: GameState): GameState {
   const next = structuredClone(state);
@@ -70,6 +61,9 @@ export function endTurn(state: GameState): GameState {
       moodReasons: [],
     },
     pollution: 0,
+    freight: [],
+    contracts: [],
+    newOffers: 0,
     goalReachedThisSeason: false,
   };
   const stop = (i: number, reason: string) => {
@@ -97,20 +91,16 @@ export function endTurn(state: GameState): GameState {
 
   // 2. Production, network by network.
   const networks = findNetworks(next);
-  const pools: Stock[] = [];
-  for (const { buildings } of networks) {
-    const pool: Stock = {};
-    for (const i of buildings) {
-      for (const res of RESOURCE_IDS) add(pool, res, next.tiles[i].stock[res] ?? 0);
-      next.tiles[i].stock = {};
-    }
-    pools.push(pool);
-    for (const i of [...buildings].sort(byOrder)) {
+  const flows = networks.map((net) => new NetFlow(net, (i) => next.tiles[i].stock));
+  for (const t of next.tiles) t.stock = {};
+  for (const flow of flows) {
+    for (const i of [...flow.net.buildings].sort(byOrder)) {
       if (!staffed.has(i)) continue;
       const def = BUILDINGS[next.tiles[i].building!];
       if (def.tradeCapacity || def.housing) continue; // depots trade later; habitats just house
       const recipe = recipeAt(next, i);
-      const reason = missing(pool, recipe.inputs);
+      const site = flow.site(i);
+      const reason = flow.check(site, recipe.inputs);
       if (reason) {
         stop(i, reason);
         continue;
@@ -118,10 +108,10 @@ export function endTurn(state: GameState): GameState {
       for (const res of RESOURCE_IDS) {
         const n = recipe.inputs[res] ?? 0;
         if (n) {
-          pool[res]! -= n;
+          flow.take(site, res, n);
           add(report.consumed, res, n);
         }
-        add(pool, res, recipe.outputs[res] ?? 0);
+        flow.put(site, res, recipe.outputs[res] ?? 0);
         add(report.produced, res, recipe.outputs[res] ?? 0);
       }
       report.pollution += recipe.pollution;
@@ -129,10 +119,11 @@ export function endTurn(state: GameState): GameState {
     }
   }
 
-  // 3. Colonists eat from whichever networks have food, fullest first.
+  // 3. Colonists eat from wherever food is, fullest store first. They walk; no freight.
   const foodNeeded = Math.ceil(next.population * COLONISTS.foodPerColonist);
   let foodEaten = 0;
-  for (const pool of [...pools].sort((a, b) => (b.food ?? 0) - (a.food ?? 0))) {
+  const foodPools = flows.flatMap((f) => f.pools).sort((a, b) => (b.food ?? 0) - (a.food ?? 0));
+  for (const pool of foodPools) {
     const take = Math.min(pool.food ?? 0, foodNeeded - foodEaten);
     if (take > 0) {
       pool.food! -= take;
@@ -141,67 +132,145 @@ export function endTurn(state: GameState): GameState {
   }
   add(report.consumed, 'food', foodEaten);
 
-  // 4. Trade depots follow the market orders, using this season's prices.
-  const sold: Stock = {};
-  const bought: Stock = {};
-  networks.forEach(({ buildings }, k) => {
-    const pool = pools[k];
-    for (const i of buildings) {
+  // 4. Trade depots: crews and upkeep, then contracts, then market orders.
+  const depots: { i: number; flow: NetFlow; capacity: number }[] = [];
+  for (const flow of flows) {
+    for (const i of flow.net.buildings) {
       const def = BUILDINGS[next.tiles[i].building!];
       if (!def.tradeCapacity || !staffed.has(i)) continue;
       const recipe = recipeAt(next, i);
-      const reason = missing(pool, recipe.inputs);
+      const reason = flow.check(flow.site(i), recipe.inputs);
       if (reason) {
         stop(i, reason);
         continue;
       }
-      for (const res of RESOURCE_IDS) if (recipe.inputs[res]) pool[res]! -= recipe.inputs[res]!;
-      let capacity = recipe.tradeCapacity;
-      for (const r of TRADE_IDS) {
-        const order = next.market.orders[r];
-        if (!order || order.mode === 'hold' || capacity <= 0) continue;
-        const price = tradePrice(next.market, r);
-        if (order.mode === 'sell') {
-          const n = Math.min(capacity, (pool[r] ?? 0) - order.amount);
-          if (n > 0) {
-            pool[r]! -= n;
-            add(sold, r, n);
-            next.credits += n * price;
-            capacity -= n;
-          }
-        } else {
-          const n = Math.min(capacity, order.amount - (pool[r] ?? 0), Math.floor(next.credits / price));
-          if (n > 0) {
-            add(pool, r, n);
-            add(bought, r, n);
-            next.credits -= n * price;
-            capacity -= n;
-          }
+      for (const res of RESOURCE_IDS) if (recipe.inputs[res]) flow.take(flow.site(i), res, recipe.inputs[res]!);
+      report.pollution += recipe.pollution;
+      depots.push({ i, flow, capacity: recipe.tradeCapacity });
+    }
+  }
+  const startCapacity = new Map(depots.map((d) => [d.i, d.capacity]));
+
+  /** Moves up to `n` units out through depots (selling); returns how many. */
+  const shipOut = (r: ResourceId, n: number, keep = 0): number => {
+    let moved = 0;
+    for (const d of depots) {
+      const site = d.flow.site(d.i);
+      const k = Math.min(n - moved, d.capacity, d.flow.reachable(site, r), d.flow.total(r) - keep);
+      if (k > 0) {
+        d.flow.take(site, r, k);
+        d.capacity -= k;
+        moved += k;
+      }
+    }
+    return moved;
+  };
+  /** Brings up to `n` units in through depots (buying); returns how many. */
+  const shipIn = (r: ResourceId, n: number, upTo = Infinity): number => {
+    let moved = 0;
+    for (const d of depots) {
+      const k = Math.min(n - moved, d.capacity, upTo - d.flow.total(r));
+      if (k > 0) {
+        d.flow.put(d.flow.site(d.i), r, k);
+        d.capacity -= k;
+        moved += k;
+      }
+    }
+    return moved;
+  };
+
+  for (const c of next.contracts) {
+    const result: ContractResult = {
+      id: c.id,
+      houseId: c.houseId,
+      kind: c.kind,
+      resource: c.resource,
+      due: c.amount,
+      moved: 0,
+      credits: 0,
+      penalty: 0,
+      completed: false,
+    };
+    if (c.kind === 'supply') {
+      result.moved = shipOut(c.resource, c.amount);
+      result.credits = result.moved * c.price;
+      next.credits += result.credits;
+    } else {
+      const afford = Math.floor(next.credits / c.price);
+      result.moved = shipIn(c.resource, Math.min(c.amount, afford));
+      result.credits = -result.moved * c.price;
+      next.credits += result.credits;
+    }
+    const short = c.amount - result.moved;
+    if (short > 0) {
+      result.penalty = Math.min(next.credits, Math.ceil(short * c.price * CONTRACTS.shortfallPenalty));
+      next.credits -= result.penalty;
+      changeOpinion(next, c.houseId, CONTRACTS.opinionShort);
+    } else {
+      changeOpinion(next, c.houseId, CONTRACTS.opinionKept);
+    }
+    c.seasonsLeft -= 1;
+    if (c.seasonsLeft <= 0) {
+      result.completed = true;
+      changeOpinion(next, c.houseId, CONTRACTS.opinionCompleted);
+    }
+    report.contracts.push(result);
+  }
+  next.contracts = next.contracts.filter((c) => c.seasonsLeft > 0);
+
+  const sold: Stock = {};
+  const bought: Stock = {};
+  for (const r of TRADE_IDS) {
+    const order = next.market.orders[r];
+    if (!order || order.mode === 'hold') continue;
+    const price = tradePrice(next.market, r);
+    if (order.mode === 'sell') {
+      // Keep the reserve in each network.
+      let n = 0;
+      for (const d of depots) {
+        const site = d.flow.site(d.i);
+        const k = Math.min(d.capacity, d.flow.reachable(site, r), d.flow.total(r) - order.amount);
+        if (k > 0) {
+          d.flow.take(site, r, k);
+          d.capacity -= k;
+          n += k;
         }
       }
-      report.pollution += recipe.pollution;
-      status[i] =
-        capacity === recipe.tradeCapacity ? { running: true, note: 'nothing to trade this season' } : { running: true };
+      if (n) {
+        add(sold, r, n);
+        next.credits += n * price;
+        report.trades.push({ resource: r, amount: n, price });
+      }
+    } else {
+      const n = shipIn(r, Math.floor(next.credits / price), order.amount);
+      if (n) {
+        add(bought, r, n);
+        next.credits -= n * price;
+        report.trades.push({ resource: r, amount: -n, price });
+      }
     }
-  });
-  for (const r of TRADE_IDS) {
-    const price = tradePrice(next.market, r);
-    if (sold[r]) report.trades.push({ resource: r, amount: sold[r]!, price } satisfies Trade);
-    if (bought[r]) report.trades.push({ resource: r, amount: -bought[r]!, price });
+  }
+  for (const d of depots) {
+    status[d.i] = d.capacity === startCapacity.get(d.i) ? { running: true, note: 'nothing to trade this season' } : { running: true };
   }
 
-  // 5. Keep what's left on each network's first building, up to the storage cap.
-  networks.forEach(({ buildings }, k) => {
-    const keep: Stock = {};
-    for (const res of RESOURCE_IDS) {
-      const left = pools[k][res] ?? 0;
-      if (left <= 0 || !RESOURCES[res].storable) continue;
-      const kept = Math.min(left, CONFIG.storageCap);
-      keep[res] = kept;
-      add(report.wasted, res, left - kept);
+  // 5. Each site keeps its leftovers on its first building, up to the storage cap.
+  for (const flow of flows) {
+    flow.net.sites.forEach((site, k) => {
+      const keep: Stock = {};
+      for (const res of RESOURCE_IDS) {
+        const left = flow.pools[k][res] ?? 0;
+        if (left <= 0 || !RESOURCES[res].storable) continue;
+        const kept = Math.min(left, CONFIG.storageCap);
+        keep[res] = kept;
+        add(report.wasted, res, left - kept);
+      }
+      next.tiles[site[0]].stock = keep;
+    });
+    if (flow.net.roads.length) {
+      report.freight.push({ roads: flow.net.roads, used: flow.freightUsed, capacity: flow.net.capacity });
     }
-    next.tiles[buildings[0]].stock = keep;
-  });
+  }
 
   // 6. Population: mood, births, departures and survivor pods.
   const pop = next.population;
@@ -252,7 +321,7 @@ export function endTurn(state: GameState): GameState {
     moodReasons: reasons,
   };
 
-  // 7. Prices move with what was sold and bought.
+  // 7. Prices move with what was sold and bought; contracts are private deals.
   const before = Object.fromEntries(TRADE_IDS.map((r) => [r, tradePrice(next.market, r)]));
   updatePrices(next.market, sold, bought, rand);
   report.prices = TRADE_IDS.map((r) => {
@@ -263,6 +332,7 @@ export function endTurn(state: GameState): GameState {
   next.pollution += report.pollution;
   report.creditsAfter = next.credits;
   next.turn += 1;
+  report.newOffers = refreshOffers(next, rand);
   next.builtThisTurn = [];
   next.status = status;
   if (

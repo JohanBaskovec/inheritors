@@ -3,6 +3,7 @@ import { CONFIG } from '../data/config';
 import { FACTIONS } from '../data/factions';
 import type { ResourceId } from '../data/resources';
 import { nextTier } from '../data/tiers';
+import { ROADS } from '../data/transport';
 import { networkOf, networkStock } from './network';
 import type { GameState, MarketOrder } from './state';
 
@@ -32,7 +33,7 @@ export function build(state: GameState, index: number, id: BuildingId): ActionRe
   const tile = next.tiles[index];
   tile.building = id;
   tile.tier = 'manual';
-  tile.road = false;
+  tile.road = null;
   next.credits -= BUILDINGS[id].cost;
   next.builtThisTurn.push(id);
   return { ok: true, state: next };
@@ -43,8 +44,8 @@ export function canBuildRoad(state: GameState, index: number): string | null {
   if (!FACTIONS[state.factionId].canBuildRoads) return 'Your faction cannot build roads';
   if (tile.building) return 'Hex already has a building';
   if (tile.road) return 'Hex already has a road';
-  if (state.credits < CONFIG.roadCost) {
-    return `Costs ${CONFIG.roadCost} credits, you have ${state.credits}`;
+  if (state.credits < ROADS.road.cost) {
+    return `Costs ${ROADS.road.cost} credits, you have ${state.credits}`;
   }
   return null;
 }
@@ -53,8 +54,27 @@ export function buildRoad(state: GameState, index: number): ActionResult {
   const error = canBuildRoad(state, index);
   if (error) return { ok: false, error };
   const next = clone(state);
-  next.tiles[index].road = true;
-  next.credits -= CONFIG.roadCost;
+  next.tiles[index].road = 'road';
+  next.credits -= ROADS.road.cost;
+  return { ok: true, state: next };
+}
+
+export function canUpgradeRoad(state: GameState, index: number): string | null {
+  const road = state.tiles[index].road;
+  const to = road ? ROADS[road].upgradesTo : undefined;
+  if (!to) return 'Cannot be upgraded';
+  if (state.credits < ROADS[to].cost) return `Costs ${ROADS[to].cost} credits, you have ${state.credits}`;
+  return null;
+}
+
+/** Upgrades a road hex, e.g. road to rail. */
+export function upgradeRoad(state: GameState, index: number): ActionResult {
+  const error = canUpgradeRoad(state, index);
+  if (error) return { ok: false, error };
+  const next = clone(state);
+  const to = ROADS[state.tiles[index].road!].upgradesTo!;
+  next.tiles[index].road = to;
+  next.credits -= ROADS[to].cost;
   return { ok: true, state: next };
 }
 
@@ -101,7 +121,7 @@ export function upgrade(state: GameState, index: number): ActionResult {
 
 export function demolishRefund(state: GameState, index: number): number {
   const tile = state.tiles[index];
-  const cost = tile.building ? BUILDINGS[tile.building].cost : tile.road ? CONFIG.roadCost : 0;
+  const cost = tile.building ? BUILDINGS[tile.building].cost : tile.road ? ROADS[tile.road].cost : 0;
   return Math.floor(cost * CONFIG.demolishRefund);
 }
 
@@ -128,7 +148,7 @@ export function demolish(state: GameState, index: number): ActionResult {
     t.stock = {};
     delete next.status[index];
   } else {
-    t.road = false;
+    t.road = null;
   }
   return { ok: true, state: next };
 }

@@ -273,27 +273,48 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
       drawTerrain(i, x, y);
     }
 
-    // Links: roads and buildings joined to their linked neighbours.
-    ctx.strokeStyle = COLORS.amberDim;
-    ctx.lineWidth = 4;
+    // Links: roads and buildings joined to their linked neighbours. Rail is
+    // drawn as a bright line with sleepers; links between touching buildings are faint.
     ctx.lineCap = 'round';
-    const linked = (i: number) => s.tiles[i].road || s.tiles[i].building !== null;
+    const linked = (i: number) => s.tiles[i].road !== null || s.tiles[i].building !== null;
+    const isRail = (i: number) => s.tiles[i].road === 'rail';
     for (let i = 0; i < s.tiles.length; i++) {
       if (!linked(i)) continue;
       const a = center(i);
-      if (s.tiles[i].road) {
-        ctx.fillStyle = COLORS.amberDim;
-        ctx.beginPath();
-        ctx.arc(a.x, a.y, 4, 0, Math.PI * 2);
-        ctx.fill();
-      }
       for (const n of neighbors(i, s.width, s.height)) {
         if (n < i || !linked(n)) continue;
         const b = center(n);
+        const rail = (isRail(i) || isRail(n)) && !(s.tiles[i].road === 'road' || s.tiles[n].road === 'road');
+        const touching = s.tiles[i].building !== null && s.tiles[n].building !== null;
+        ctx.strokeStyle = rail ? COLORS.amber : COLORS.amberDim;
+        ctx.lineWidth = rail ? 3 : touching ? 3 : 4;
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
+        if (rail) {
+          // Sleepers across the track.
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const len = Math.hypot(dx, dy);
+          const px = (-dy / len) * 5;
+          const py = (dx / len) * 5;
+          ctx.lineWidth = 1.5;
+          for (let t = 0.2; t < 1; t += 0.2) {
+            const x = a.x + dx * t;
+            const y = a.y + dy * t;
+            ctx.beginPath();
+            ctx.moveTo(x - px, y - py);
+            ctx.lineTo(x + px, y + py);
+            ctx.stroke();
+          }
+        }
+      }
+      if (s.tiles[i].road) {
+        ctx.fillStyle = isRail(i) ? COLORS.amber : COLORS.amberDim;
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, 4, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
 

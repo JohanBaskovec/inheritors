@@ -2,6 +2,7 @@ import { CONFIG } from '../data/config';
 import { FACTIONS } from '../data/factions';
 import type { TerrainId } from '../data/terrain';
 import { distance, neighbors, toCoord, toIndex } from './hex';
+import { newHouses } from './contracts';
 import { newMarket } from './market';
 import { createRng } from './rng';
 import { SAVE_VERSION, type GameState, type Tile } from './state';
@@ -92,7 +93,7 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     terrain: t,
     building: null,
     tier: 'manual',
-    road: false,
+    road: null,
     stock: {},
   }));
   const start = [landingSite, ...neighbors(landingSite, width, height)];
@@ -111,6 +112,10 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     mood: 60,
     pollution: 0,
     market: newMarket(),
+    houses: newHouses(),
+    contracts: [],
+    offers: [],
+    nextContractId: 1,
     width,
     height,
     tiles,

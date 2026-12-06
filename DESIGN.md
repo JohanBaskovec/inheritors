@@ -293,7 +293,12 @@ Start with the smallest playable version and add one system per phase, playing t
 - **Screens:** bottom navigation with World, Industry (colonists, goods table, buildings list) and Market (price charts and orders).
 - **Balance check:** a test runs a naive greedy bot for 40 seasons on 12 maps; it should land around the 5,000-credit goal without ever automating.
 
-**Phase 1, still to do:** logistics throughput (road capacity, rail, pipelines, drone routes), supply contracts with other houses, the orbital port for off-world trade, and AI rival traders (for now, the rest of the colony is an abstract market volume).
+- **Logistics:** touching buildings form a *site* and share goods freely. Sites in the same network trade goods over roads, limited by the network's freight capacity: its weakest road (road 10 goods per season, rail 30; rail costs 40 credits per hex). Power travels free along roads. Leftovers are stored per site (50 of each). Colonists walk, so food reaches them from anywhere.
+- **Contracts:** from season 3 the other founding houses (Okafor, Lindqvist, Sato, Demir) offer fixed-price deals: supply goods at 5 to 30% above market, or buy them at 5 to 25% below, for 8, 12 or 20 seasons. Depots fill contracts before market orders. Each unit short costs half the contract price and goodwill; cancelling costs two seasons of the contract's value. Each house's opinion of you is stored for Phase 3.
+
+**Phase 1, still to do:** pipelines and drone routes as further transport kinds; AI rival traders (for now, the rest of the colony is an abstract market volume).
+
+**Open question, orbital port:** the Trade section has an orbital port shipping goods "to the homeworld", but the backstory says the expedition lost contact with its home galaxy. Options: drop the port, make it trade with the orbiting expedition ships instead, or keep it for the orbital visitors who arrive mid-campaign. Not built until decided.
 
 **Working with Claude Code:**
 

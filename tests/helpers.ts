@@ -1,6 +1,7 @@
 import { CONFIG } from '../src/data/config';
-import { build, buildRoad, demolish, setOrder, upgrade } from '../src/sim/actions';
+import { build, buildRoad, demolish, setOrder, upgrade, upgradeRoad } from '../src/sim/actions';
 import { toIndex } from '../src/sim/hex';
+import { newHouses } from '../src/sim/contracts';
 import { newMarket } from '../src/sim/market';
 import type { GameState, Tile } from '../src/sim/state';
 import { SAVE_VERSION } from '../src/sim/state';
@@ -18,7 +19,7 @@ export function blankState(
     terrain: rock.includes(i) ? 'rock' : ice.includes(i) ? 'ice' : 'plains',
     building: null,
     tier: 'manual',
-    road: false,
+    road: null,
     stock: {},
   }));
   return {
@@ -32,6 +33,10 @@ export function blankState(
     mood: 60,
     pollution: 0,
     market: newMarket(),
+    houses: newHouses(),
+    contracts: [],
+    offers: [],
+    nextContractId: 1,
     width,
     height,
     tiles,
@@ -54,4 +59,4 @@ export function apply(state: GameState, ...steps: Step[]): GameState {
   return state;
 }
 
-export { build, buildRoad, demolish, setOrder, upgrade };
+export { build, buildRoad, demolish, setOrder, upgrade, upgradeRoad };

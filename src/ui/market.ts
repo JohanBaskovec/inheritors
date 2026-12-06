@@ -5,6 +5,7 @@ import { totalStock } from '../sim/network';
 import { recipeAt } from '../sim/recipe';
 import { dateLabel, type MarketOrder } from '../sim/state';
 import { priceChart } from './chart';
+import { contractsPanel } from './contracts';
 import type { Ctx } from './context';
 import { h } from './dom';
 import { plural, signed } from './format';
@@ -53,7 +54,7 @@ function orderControl(ctx: Ctx, r: ResourceId): HTMLElement {
   );
 }
 
-export function marketView(ctx: Ctx): HTMLElement {
+export function marketView(ctx: Ctx, rerender: () => void): HTMLElement {
   const state = ctx.state();
   const depots = state.tiles.flatMap((t, i) => (t.building === 'depot' ? [i] : []));
   const capacity = depots.reduce((sum, i) => sum + recipeAt(state, i).tradeCapacity, 0);
@@ -65,7 +66,7 @@ export function marketView(ctx: Ctx): HTMLElement {
     { class: 'panel' },
     h('h2', null, 'Colony market'),
     depots.length
-      ? h('p', null, `${plural(depots.length, 'trade depot')} can trade ${capacity} goods per season, following the orders below. Depots trade the goods in their own network.`)
+      ? h('p', null, `${plural(depots.length, 'trade depot')} can trade ${capacity} goods per season, after delivering contracts. Depots trade the goods in their own network.`)
       : h('div', { class: 'status warn' }, 'Build a trade depot to buy and sell. Orders below take effect once you have one.'),
     h('p', { class: 'muted' }, 'Prices follow supply and demand across the colony. Selling a lot pushes a price down next season; buying pushes it up.'),
   );
@@ -96,5 +97,5 @@ export function marketView(ctx: Ctx): HTMLElement {
     );
   });
 
-  return h('div', { class: 'page' }, intro, ...cards);
+  return h('div', { class: 'page' }, intro, contractsPanel(ctx, rerender), ...cards);
 }
