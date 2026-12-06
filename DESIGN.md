@@ -105,6 +105,23 @@ The economy runs on production chains laid out on a hex map, and the satisfactio
 
 **Logistics:** goods move along roads, rail, pipelines and drone routes between hexes. Throughput is limited, so bottlenecks matter. Buildings sit on hexes with terrain bonuses, and neighbor bonuses reward good layouts without needing precise touch controls.
 
+**Seeing the season coming:** what a turn will do is never a surprise. The same code that runs the season also forecasts it, live, after every action, so the forecast can't disagree with what really happens (a test checks this every season of whole bot games).
+
+- **Live problems:** a building that will stop this season gets a badge at once, before you end the turn: a lightning bolt for power, a figure for crew, a crate for a missing input. Its panel says why ("Will stop this season: needs 3 power, has 1").
+- **Needs against what's free:** the build list shows each need beside what the building would find where it stands, short figures in red: "Crew 2 (3 free) · Uses 3 power (2 available!), 4 ore (6 available) per season · Makes 2 alloy per season". "Available" is what's left in the network it would join after the buildings already there have run (several networks it touches count together). It also warns when the new building wouldn't run, or would stop buildings that run now.
+- **Per season:** every recurring figure says "per season"; build costs and crews don't.
+- **Network power:** a building's panel shows its network's power: spare, made and used per season, and the goods made and used there.
+- **Top bar:** free workers sit after the colonists, in green ("8/10 colonists (3)"), and food shows its change over the season ("30 food (−4)"). Playing the Weave, biomass and spores show next year's income.
+- **Industry tab:** "This season" shows workers, free workers, pollution, and each good's stock, made, used and net, as forecast. Whatever changed since the season began shows as before → now ("working 1 → 3").
+- **Pausing:** any building with a crew or inputs can be paused: it frees its crew and makes nothing. Use it to choose who gets the workers or the power when there isn't enough.
+- **Not forecast:** market orders and contracts (they trade after production, so goods bought this season can't feed a factory until the next), events during the season, and mood moving at its end.
+
+**Undo:** every move in a turn can be taken back until the turn ends; only ending the turn commits them.
+
+- **↶** in the top bar takes back the last move (Ctrl+Z on a keyboard). **Reset this season** in the menu goes back to the start of the turn, and is itself undoable.
+- **What chance decides can't be undone:** a move that reveals a random result (a scheme, a match, communing, an overgrowth, an event card's outcome, a new card) locks in everything before it, or you could look and choose again. These moves say so. The rule is automatic: any move that rolls the game's dice, or draws or answers a card, locks.
+- **Reopening the app:** the start of the turn is saved too, so a reset still works after the app is closed.
+
 **Colonists:** the colony's population staffs manual and mechanized buildings.
 
 - Each colonist needs food and housing and has a mood. Unhappy colonists slow down, strike or defect to a rival house.

@@ -530,3 +530,33 @@ button:not(:disabled):active { transform: scale(0.95); filter: brightness(1.25);
   #app.turn-flash::after { animation-duration: 1ms; }
   button:not(:disabled):active { transform: none; }
 }
+
+/* Live forecast */
+.res em { font-style: normal; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.res em.up { color: var(--ok); }
+.res em.down { color: var(--warn); }
+.res em.flat { color: var(--muted); }
+.short { color: var(--warn); font-weight: 600; }
+.short.block { display: block; margin-top: 2px; }
+.power-line b { font-size: 15px; }
+.status.paused { background: #1a222c; color: var(--muted); }
+.undo-btn { background: transparent; border: none; font-size: 22px; color: var(--amber); padding: 0; }
+.undo-btn:disabled { color: var(--muted); opacity: 0.35; }
+button.wide { width: 100%; margin-top: 10px; }
+.small { font-size: 12px; }
+.delta s { color: var(--muted); text-decoration: none; font-weight: 400; }
+.delta b { color: var(--amber); }
+table.goods td.neg { color: var(--warn); }
+table.goods td.pos { color: var(--ok); }
+.stat.ok b { color: var(--ok); }
+.delta { white-space: nowrap; }
+.topbar .row:first-child { justify-content: space-between; gap: 8px; }
+@media (max-width: 400px) {
+  .topbar .row:first-child .res b { font-size: 15px; }
+  .topbar .row:first-child .res span { font-size: 11px; }
+  .topbar .row:first-child .res { gap: 3px; }
+  .res em { font-size: 12px; }
+}
+@media (max-width: 350px) {
+  .topbar .row:first-child .res span { display: none; }
+}

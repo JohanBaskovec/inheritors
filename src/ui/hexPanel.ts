@@ -12,6 +12,8 @@ import {
   roadCost,
   canBuild,
   canBuildRoad,
+  canPause,
+  setPaused,
   canUpgrade,
   canUpgradeRoad,
   demolish,
@@ -28,6 +30,10 @@ import { WAR } from '../data/war';
 import { WEAVE } from '../data/weave';
 import { buildingHarm, canClear, clearForest, forestNeighbours } from '../sim/weave';
 import { recipeAt } from '../sim/recipe';
+import { forecast, produce, type NetSeason } from '../sim/forecast';
+import { neighbors } from '../sim/hex';
+import { RESOURCES, RESOURCE_IDS } from '../data/resources';
+import type { BuildingId } from '../data/buildings';
 import type { GameState } from '../sim/state';
 import type { Ctx } from './context';
 import { h } from './dom';
@@ -41,10 +47,79 @@ export function buildingSummary(def: BuildingDef): string {
   const crew = def.crew ? `Crew ${def.crew} · ` : '';
   if (def.housing) return `Houses ${def.housing} colonists`;
   if (def.tradeCapacity) return `${crew}Trades up to ${def.tradeCapacity} goods per season`;
-  return `${crew}Needs ${amounts(def.inputs)} · makes ${amounts(def.outputs)}`;
+  return `${crew}Uses ${amounts(def.inputs)} per season · makes ${amounts(def.outputs)} per season`;
 }
 
-function optionButton(name: string, cost: string, detail: string, why: string | null, onclick: () => void) {
+/** The networks a building on this hex would join (several merge into one). */
+function joinedNets(state: GameState, index: number): NetSeason[] {
+  const f = forecast(state);
+  const found = new Set<NetSeason>();
+  for (const n of [index, ...neighbors(index, state.width, state.height)]) {
+    const t = state.tiles[n];
+    if (n !== index && t.building) {
+      const ns = f.netOf.get(n);
+      if (ns) found.add(ns);
+    } else if (t.road) {
+      const ns = f.nets.find((x) => x.net.tiles.has(n));
+      if (ns) found.add(ns);
+    }
+  }
+  return [...found];
+}
+
+const lower = (r: string) => RESOURCES[r as keyof typeof RESOURCES].name.toLowerCase();
+
+/**
+ * What a new building would need, against what is free where it would stand:
+ * "Crew 2 (3 free) · Uses 3 power (2 available!) per season · Makes 2 alloy
+ * per season", short figures in red. Also warns when it would not run, or
+ * would stop buildings that run now.
+ */
+function needsView(state: GameState, index: number, id: BuildingId): Node {
+  const def = BUILDINGS[id];
+  const f = forecast(state);
+  const nets = joinedNets(state, index);
+  const spare = (r: string) => nets.reduce((sum, ns) => sum + ns.flow.total(r as never), 0);
+  // The season as it would be with this building standing here.
+  const tiles = state.tiles.map((t, i) => (i === index ? { ...t, building: id, tier: 'manual' as const, stock: {} } : t));
+  const after = produce({ ...state, tiles });
+  const recipe = recipeAt({ ...state, tiles }, index);
+  const bits: (Node | string)[] = [];
+  const short = (text: string, bad: boolean) => h('span', { class: bad ? 'short' : '' }, text);
+  if (recipe.crew) bits.push(short(`Crew ${recipe.crew} (${f.idle} free${recipe.crew > f.idle ? '!' : ''})`, recipe.crew > f.idle));
+  if (def.housing) bits.push(`Houses ${def.housing} colonists`);
+  if (def.tradeCapacity) bits.push(`Trades up to ${recipe.tradeCapacity} goods per season`);
+  const inputs = RESOURCE_IDS.filter((r) => recipe.inputs[r]);
+  if (inputs.length) {
+    const list: (Node | string)[] = ['Uses '];
+    inputs.forEach((r, k) => {
+      const need = recipe.inputs[r]!;
+      const have = spare(r);
+      if (k) list.push(', ');
+      list.push(short(`${need} ${lower(r)} (${have} available${need > have ? '!' : ''})`, need > have));
+    });
+    list.push(' per season');
+    bits.push(h('span', null, ...list));
+  }
+  const outputs = RESOURCE_IDS.filter((r) => recipe.outputs[r]);
+  if (outputs.length) bits.push(`Makes ${amounts(recipe.outputs)} per season`);
+  const line: (Node | string)[] = [];
+  bits.forEach((b, k) => line.push(...(k ? [' · ', b] : [b])));
+  const self = after.status[index];
+  const broken = Object.entries(f.status)
+    .filter(([i, st]) => st.running && Number(i) !== index && after.status[Number(i)] && !after.status[Number(i)].running)
+    .map(([i]) => BUILDINGS[state.tiles[Number(i)].building!].name.toLowerCase());
+  const names = [...new Set(broken)];
+  return h(
+    'span',
+    null,
+    ...line,
+    self && !self.running && !def.housing ? h('span', { class: 'short block' }, `Wouldn't run this season: ${self.reason}.`) : null,
+    names.length ? h('span', { class: 'short block' }, `Would stop your ${names.join(', ')}.`) : null,
+  );
+}
+
+function optionButton(name: string, cost: string, detail: string | Node, why: string | null, onclick: () => void) {
   return h(
     'button',
     { class: 'option', disabled: !!why, onclick },
@@ -62,6 +137,26 @@ function networkSection(state: GameState, index: number) {
   }
   const stored = amounts(networkStock(state, net.buildings), 'nothing stored');
   const lines: Node[] = [h('h3', null, 'Network')];
+  // This season, as forecast: power and goods made and used here.
+  const f = forecast(state);
+  const ns = f.nets.find((x) => x.net.tiles.has(index));
+  if (ns) {
+    const powerShort = ns.net.buildings.some((i) => f.status[i]?.reason?.includes('power'));
+    const made = ns.made.power ?? 0;
+    const used = ns.used.power ?? 0;
+    lines.push(
+      h(
+        'p',
+        { class: 'power-line' },
+        h('b', { class: powerShort ? 'short' : 'amber' }, `Power ${made - used} spare`),
+        ` · ${made} made, ${used} used per season${powerShort ? ' · not enough for everything' : ''}`,
+      ),
+    );
+    const goods = RESOURCE_IDS.filter((r) => r !== 'power' && (ns.made[r] || ns.used[r]));
+    if (goods.length) {
+      lines.push(h('p', { class: 'muted' }, goods.map((r) => `${RESOURCES[r].name} ${ns.made[r] ?? 0} made, ${ns.used[r] ?? 0} used`).join(' · ') + ' per season'));
+    }
+  }
   if (net.sites.length > 1) {
     lines.push(
       h(
@@ -76,7 +171,7 @@ function networkSection(state: GameState, index: number) {
       lines.push(h('p', { class: full ? 'warn' : 'muted' }, `Freight last season: ${freight.used} of ${freight.capacity} goods${full ? ' (roads full)' : ''}.`));
     }
   } else {
-    lines.push(h('p', null, `${plural(net.buildings.length, 'connected building')} share goods and power.`));
+    lines.push(h('p', null, net.buildings.length === 1 ? 'Standing alone: build next to it, or link it by road, to share goods and power.' : `${net.buildings.length} connected buildings share goods and power.`));
   }
   lines.push(h('p', { class: 'muted' }, `Storage: ${stored} (max ${CONFIG.storageCap} of each per site)`));
   return h('div', null, ...lines);
@@ -86,7 +181,8 @@ function buildingView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
   const state = ctx.state();
   const tile = state.tiles[index];
   const def = BUILDINGS[tile.building!];
-  const st = state.status[index];
+  const st = forecast(state).status[index];
+  const isNew = !state.status[index];
   const recipe = recipeAt(state, index);
   const tier = TIERS[tile.tier];
   const parts: (Node | null)[] = [
@@ -97,18 +193,20 @@ function buildingView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
       def.upgradable ? `${tier.name} · ` : '',
       `On ${TERRAIN[tile.terrain].name.toLowerCase()} · ${def.description}`,
     ),
-    !st
-      ? h('div', { class: 'status new' }, 'New: starts working when the season ends.')
-      : st.running
-        ? h('div', { class: 'status ok' }, st.note ? `Running last season: ${st.note}.` : 'Running last season.')
-        : h('div', { class: 'status warn' }, `Stopped: ${st.reason}.`),
+    !st || def.housing
+      ? null
+      : st.paused
+        ? h('div', { class: 'status paused' }, 'Paused: no crew, no inputs, no output.')
+        : st.running
+          ? h('div', { class: isNew ? 'status new' : 'status ok' }, isNew ? 'New: works from the end of this season.' : 'Working this season.')
+          : h('div', { class: 'status warn' }, `Will stop this season: ${st.reason}.`),
   ];
   const facts: string[] = [];
   if (recipe.crew) facts.push(`Crew ${recipe.crew}`);
   if (def.housing) facts.push(`Houses ${def.housing} colonists`);
   if (def.tradeCapacity) facts.push(`Trades up to ${recipe.tradeCapacity} goods per season (see Market)`);
-  if (Object.keys(recipe.inputs).length) facts.push(`Needs ${amounts(recipe.inputs)}`);
-  if (Object.keys(recipe.outputs).length) facts.push(`Makes ${amounts(recipe.outputs)}`);
+  if (Object.keys(recipe.inputs).length) facts.push(`Uses ${amounts(recipe.inputs)} per season`);
+  if (Object.keys(recipe.outputs).length) facts.push(`Makes ${amounts(recipe.outputs)} per season`);
   parts.push(h('p', null, facts.join(' · ') || 'No upkeep.'));
   const harm = buildingHarm(state, index);
   if (harm > 0) parts.push(h('p', { class: 'teal' }, `Troubles the Weave: −${Math.round(harm * 100) / 100} attitude a season${forestNeighbours(state).includes(index) ? ' (it stands at the forest edge)' : ''}.`));
@@ -141,6 +239,7 @@ function buildingView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
     h(
       'div',
       { class: 'actions' },
+      canPause(state, index) ? null : h('button', { onclick: () => ctx.apply(setPaused(state, index, !tile.paused)) }, tile.paused ? 'Resume' : 'Pause'),
       h('button', { class: 'danger', onclick: () => ctx.apply(demolish(state, index)) }, `Demolish (+${demolishRefund(state, index)} cr)`),
     ),
   );
@@ -184,7 +283,7 @@ function emptyView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
     .map((id) => BUILDINGS[id])
     .filter((def) => def.terrain.includes(tile.terrain))
     .map((def) =>
-      optionButton(def.name, `${buildCost(state, def.id)} cr`, buildingSummary(def), canBuild(state, index, def.id), () =>
+      optionButton(def.name, `${buildCost(state, def.id)} cr`, needsView(state, index, def.id), canBuild(state, index, def.id), () =>
         ctx.apply(build(state, index, def.id)),
       ),
     );

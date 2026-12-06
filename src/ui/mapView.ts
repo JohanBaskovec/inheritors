@@ -2,7 +2,8 @@ import { HOUSE_BY_ID } from '../data/houses';
 import type { BuildingId } from '../data/buildings';
 import { TIER_LIST } from '../data/tiers';
 import { hexAt, hexCenter, inBounds, neighbors, toCoord, toIndex } from '../sim/hex';
-import type { GameState } from '../sim/state';
+import { forecast } from '../sim/forecast';
+import type { BuildingStatus, GameState } from '../sim/state';
 
 const R = 28; // hex radius in world units
 const MIN_SCALE = 0.45;
@@ -22,6 +23,18 @@ const COLORS = {
   village: '#f29bd0',
   teal: '#3fd0c9',
 };
+
+type Problem = 'power' | 'crew' | 'input' | 'paused' | 'other';
+
+/** Sorts a stop reason into the badge that shows it. */
+export function problemOf(st: BuildingStatus): Problem {
+  if (st.paused) return 'paused';
+  const why = st.reason ?? '';
+  if (why.includes('power')) return 'power';
+  if (why.includes('crew')) return 'crew';
+  if (why.startsWith('needs')) return 'input';
+  return 'other';
+}
 
 const ORGANS = new Set<string>(['heart', 'spore_tower', 'digester', 'den']);
 
@@ -502,16 +515,52 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
     ctx.restore();
   }
 
-  function drawWarning(cx: number, cy: number) {
+  /** A badge on a building that will stop this season, showing what it lacks. */
+  function drawWarning(cx: number, cy: number, kind: Problem) {
     const x = cx + R * 0.48;
     const y = cy - R * 0.48;
-    ctx.fillStyle = COLORS.warn;
+    ctx.fillStyle = kind === 'paused' ? '#5d6875' : COLORS.warn;
     ctx.beginPath();
     ctx.arc(x, y, 8, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#fff';
-    ctx.fillRect(x - 1.2, y - 5, 2.4, 6);
-    ctx.fillRect(x - 1.2, y + 2.5, 2.4, 2.4);
+    ctx.strokeStyle = '#fff';
+    switch (kind) {
+      case 'power':
+        ctx.beginPath();
+        ctx.moveTo(x + 1.5, y - 6);
+        ctx.lineTo(x - 3.5, y + 1);
+        ctx.lineTo(x - 0.2, y + 1);
+        ctx.lineTo(x - 1.5, y + 6);
+        ctx.lineTo(x + 3.5, y - 1);
+        ctx.lineTo(x + 0.2, y - 1);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      case 'crew':
+        ctx.beginPath();
+        ctx.arc(x, y - 2.6, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(x, y + 5.5, 4.4, Math.PI, 0);
+        ctx.fill();
+        break;
+      case 'input':
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(x - 3.5, y - 3, 7, 6.5);
+        ctx.beginPath();
+        ctx.moveTo(x - 3.5, y - 0.5);
+        ctx.lineTo(x + 3.5, y - 0.5);
+        ctx.stroke();
+        break;
+      case 'paused':
+        ctx.fillRect(x - 3.2, y - 4, 2.2, 8);
+        ctx.fillRect(x + 1, y - 4, 2.2, 8);
+        break;
+      default:
+        ctx.fillRect(x - 1.2, y - 5, 2.4, 6);
+        ctx.fillRect(x - 1.2, y + 2.5, 2.4, 2.4);
+    }
   }
 
   function draw() {
@@ -607,11 +656,15 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
       ctx.fill();
     }
 
+    // Problems show as soon as they exist: the forecast of the coming season.
+    const live = s.factionId === 'weave' ? null : forecast(s).status;
     for (let i = 0; i < s.tiles.length; i++) {
       const b = s.tiles[i].building;
       if (!b) continue;
       const { x, y } = center(i);
+      if (s.tiles[i].paused) ctx.globalAlpha = 0.4;
       drawGlyph(b, x, y, ORGANS.has(b) ? COLORS.teal : COLORS.amber);
+      ctx.globalAlpha = 1;
       const level = TIER_LIST.findIndex((t) => t.id === s.tiles[i].tier);
       for (let k = 0; k < level; k++) {
         ctx.fillStyle = COLORS.amber;
@@ -619,7 +672,8 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
         ctx.arc(x - (level - 1) * 4 + k * 8, y + R * 0.78, 2.6, 0, Math.PI * 2);
         ctx.fill();
       }
-      if (s.status[i] && !s.status[i].running) drawWarning(x, y);
+      const st = live?.[i];
+      if (st && !st.running) drawWarning(x, y, problemOf(st));
     }
 
     // Rival holdings, in each house's colours.

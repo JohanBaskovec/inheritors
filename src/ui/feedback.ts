@@ -1,3 +1,4 @@
+import { BUILDINGS } from '../data/buildings';
 import type { GameState } from '../sim/state';
 import type { BurstKind } from './mapView';
 import type { SoundId } from './sfx';
@@ -64,6 +65,9 @@ export function diffCues(prev: GameState, next: GameState, focus: number | null)
           sound('build');
           bursts.push({ index: i, kind: 'build' });
         }
+      } else if (!!a.paused !== !!b.paused) {
+        sound('choose');
+        bursts.push({ index: i, kind: 'pulse' });
       } else if (a.tier !== b.tier) {
         sound('upgrade');
         bursts.push({ index: i, kind: 'upgrade' });
@@ -170,4 +174,40 @@ export function diffCues(prev: GameState, next: GameState, focus: number | null)
   if (!sounds.length && (spent !== 0 || next.influence !== prev.influence)) sound('choose');
 
   return { sounds: sounds.slice(0, MAX_SOUNDS), bursts: bursts.slice(0, MAX_BURSTS), floats, heavy, light };
+}
+
+const nameOf = (id: string) => (BUILDINGS[id as keyof typeof BUILDINGS]?.name ?? id).toLowerCase();
+
+/** A few words on what an action did, for the Undo button: "build smelter". */
+export function describeAction(prev: GameState, next: GameState): string {
+  if (prev.tiles.length === next.tiles.length) {
+    for (let i = 0; i < next.tiles.length; i++) {
+      const a = prev.tiles[i];
+      const b = next.tiles[i];
+      if (a === b) continue;
+      if (!a.building && b.building) return `${next.factionId === 'weave' ? 'grow' : 'build'} ${nameOf(b.building)}`;
+      if (a.building && !b.building) return `demolish ${nameOf(a.building)}`;
+      if (a.building && a.tier !== b.tier) return `upgrade ${nameOf(a.building)}`;
+      if (a.building && !a.paused && b.paused) return `pause ${nameOf(a.building)}`;
+      if (a.building && a.paused && !b.paused) return `resume ${nameOf(a.building)}`;
+      if (a.road !== b.road) return b.road ? (a.road ? `upgrade ${b.road}` : `build ${b.road}`) : `remove ${a.road}`;
+      if (a.terrain === 'forest' && b.terrain !== 'forest') return next.pollution > prev.pollution ? 'burn forest' : 'clear forest';
+      if (a.terrain !== 'forest' && b.terrain === 'forest') return 'grow forest';
+    }
+  }
+  if (prev.market.orders !== next.market.orders && JSON.stringify(prev.market.orders) !== JSON.stringify(next.market.orders)) return 'market order';
+  if (next.contracts.length > prev.contracts.length) return 'accept contract';
+  if (next.offers.length < prev.offers.length) return 'decline offer';
+  if (prev.proposal !== next.proposal) return next.proposal ? 'council motion' : 'withdraw motion';
+  if (next.wars.length > prev.wars.length) return 'declare war';
+  if (next.wars.length < prev.wars.length) return 'make peace';
+  const army = (s: GameState) => s.army.troops + s.army.drones;
+  if (army(next) > army(prev)) return 'recruit';
+  if (army(next) < army(prev)) return 'disband';
+  if (prev.army.target !== next.army.target) return next.army.target === null ? 'recall army' : 'besiege';
+  if (prev.army.commanderId !== next.army.commanderId) return 'commander';
+  if (JSON.stringify(prev.clans) !== JSON.stringify(next.clans)) return 'clan dealings';
+  if (JSON.stringify(prev.spores) !== JSON.stringify(next.spores)) return 'masks';
+  if (JSON.stringify(prev.rivals) !== JSON.stringify(next.rivals)) return next.factionId === 'weave' ? 'spores' : 'dealings';
+  return 'last action';
 }

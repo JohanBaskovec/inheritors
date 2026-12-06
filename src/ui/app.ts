@@ -1,7 +1,8 @@
 import { COLONISTS } from '../data/colonists';
 import { CONFIG } from '../data/config';
 import { FACTIONS } from '../data/factions';
-import { clearGame, saveGame } from '../save/storage';
+import { clearGame, saveGame, saveTurnStart, type SavedTurnStart } from '../save/storage';
+import { canReset, canUndo, newLog, record, resetTurn, undo, type UndoLog } from '../sim/undo';
 import type { ActionResult } from '../sim/actions';
 import { newGame } from '../sim/mapgen';
 import { totalStock } from '../sim/network';
@@ -15,6 +16,8 @@ import { commune, setMasks } from '../sim/spores';
 import { buildDrones, declareWar, disband, makePeace, recall, recruit, setCommander } from '../sim/war';
 import { fullName, head } from '../sim/family';
 import { endTurn } from '../sim/turn';
+import { forecast } from '../sim/forecast';
+import { signed } from './format';
 import type { Ctx } from './context';
 import { h } from './dom';
 import { eventCard, gameOverCard } from './eventCard';
@@ -26,9 +29,9 @@ import { createMapView } from './mapView';
 import { marketView } from './market';
 import { reportCard } from './report';
 import { bodyView, newcomersView, weaveHexPanel, weaveReportCard } from './weave';
-import { answered, endWeaveTurn, isWeave, yearsPlayed } from '../sim/weavePlay';
+import { answered, endWeaveTurn, income, isWeave, yearsPlayed } from '../sim/weavePlay';
 import { WEAVE_PLAY } from '../data/weavePlay';
-import { diffCues } from './feedback';
+import { describeAction, diffCues } from './feedback';
 import { getSettings, play, saveSettings, unlockAudio, vibrate, type SoundId } from './sfx';
 
 type Tab = 'world' | 'family' | 'industry' | 'market' | 'houses' | 'newcomers' | 'body';
@@ -46,8 +49,14 @@ const WEAVE_TABS: { id: Tab; label: string }[] = [
 ];
 const home = (s: GameState) => (isWeave(s) && s.mystery.heart !== null ? s.mystery.heart : s.landingSite);
 
-export function startApp(root: HTMLElement, saved: GameState | null) {
+export function startApp(root: HTMLElement, saved: GameState | null, turnStart: SavedTurnStart | null = null) {
   let state: GameState = saved ?? newGame(randomSeed());
+  // Undo: everything done this turn can be taken back until the turn ends.
+  let log: UndoLog =
+    saved && turnStart && turnStart.turn === saved.turn && turnStart.start.seed === saved.seed
+      ? { turn: turnStart.turn, start: turnStart.start, steps: [], dirty: turnStart.dirty }
+      : newLog(state);
+  let seasonStart: GameState = (log.turn === state.turn && turnStart?.season) || log.start;
   let selected: number | null = null;
   let tab: Tab = 'world';
 
@@ -76,6 +85,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
 
   const ctx: Ctx = {
     state: () => state,
+    seasonStart: () => seasonStart,
     apply,
     jumpTo(index) {
       setTab('world');
@@ -130,14 +140,34 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
     state = next;
     map.setState(state);
     persist();
+    persistLog();
     renderAll();
+  }
+
+  /** A new turn or a new game: nothing before it can be undone. */
+  function commit(next: GameState) {
+    log = newLog(next);
+    seasonStart = next;
+    setState(next);
+  }
+
+  let savedLog: { start: GameState | null; dirty: boolean } = { start: null, dirty: false };
+  /** Keeps the start of the turn on the device, so a reset works after reopening the app. */
+  function persistLog() {
+    const dirty = log.steps.length > 0 || !!log.dirty;
+    if (savedLog.start === log.start && savedLog.dirty === dirty) return;
+    savedLog = { start: log.start, dirty };
+    saveTurnStart({ turn: log.turn, start: log.start, dirty, season: seasonStart === log.start ? undefined : seasonStart }).catch((err) => console.error('Could not keep the turn start', err));
   }
 
   function apply(result: ActionResult) {
     if (result.ok) {
       const prev = state;
+      const rec = record(log, prev, result.state, describeAction(prev, result.state));
+      log = rec.log;
       setState(result.state);
       feel(prev, state);
+      if (rec.locked) toast('Locked in: that revealed what happened, so earlier moves this season stay.');
     } else {
       play('error');
       vibrate([10, 30, 10]);
@@ -169,6 +199,43 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
     } else if (cues.light) vibrate(15);
   }
 
+  function undoLast() {
+    const u = undo(log);
+    if (!u) return;
+    log = u.log;
+    setState(u.state);
+    play('undo');
+    vibrate(10);
+    toast(`Undone: ${u.label}`);
+  }
+
+  function resetThisTurn() {
+    const r = resetTurn(log, state);
+    if (!r) return;
+    log = r.log;
+    closeOverlay();
+    setState(r.state);
+    play('undo');
+    vibrate([10, 30, 10]);
+    toast('Back to the start of the turn. Undo brings it all back.');
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !(e.target instanceof HTMLInputElement)) {
+      e.preventDefault();
+      undoLast();
+    }
+  });
+
+  function undoButton() {
+    const label = canUndo(log);
+    return h(
+      'button',
+      { class: 'undo-btn', 'aria-label': label ? `Undo ${label}` : 'Nothing to undo', title: label ? `Undo ${label}` : 'Nothing to undo', disabled: !label, onclick: undoLast },
+      '↶',
+    );
+  }
+
   function select(index: number | null) {
     if (index !== null && index !== selected) play('tap');
     selected = index;
@@ -190,12 +257,12 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
     if (state.gameOver || state.events.length) return showEvents();
     const prev = state;
     if (isWeave(state)) {
-      setState(endWeaveTurn(state));
+      commit(endWeaveTurn(state));
       turnFelt(prev);
       overlay(weaveReportCard(state, showEvents));
       return;
     }
-    setState(endTurn(state));
+    commit(endTurn(state));
     turnFelt(prev);
     overlay(
       reportCard(
@@ -272,7 +339,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
     closeOverlay();
     select(null);
     tab = 'world';
-    setState(newGame(randomSeed()));
+    commit(newGame(randomSeed()));
     map.centerOn(home(state));
     chooseSide();
   }
@@ -281,7 +348,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
   function chooseSide() {
     const pick = (factionId: string) => {
       tab = 'world';
-      setState(newGame(state.seed, factionId));
+      commit(newGame(state.seed, factionId));
       map.centerOn(home(state));
       if (factionId === 'weave') showWeaveIntro();
       else showIntro();
@@ -334,7 +401,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
   // ---------- Resource bar ----------
   /** Last shown value of each topbar figure, so changes can pulse. */
   const shown = new Map<string, number>();
-  function res(value: string | number, label: string, cls = '') {
+  function res(value: string | number, label: string, cls = '', extra: Node | null = null) {
     const n = typeof value === 'number' ? value : parseFloat(String(value).replace(/[^0-9.-]/g, ''));
     const was = shown.get(label);
     let tick = '';
@@ -342,7 +409,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
       if (was !== undefined && n !== was) tick = n > was ? ' tick-up' : ' tick-down';
       shown.set(label, n);
     }
-    return h('div', { class: `res ${cls}${tick}` }, h('b', null, value), h('span', null, label));
+    return h('div', { class: `res ${cls}${tick}` }, h('b', null, value), h('span', null, label), extra);
   }
 
   function renderWeaveTopbar() {
@@ -351,12 +418,13 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
     const a = answered(state);
     const years = yearsPlayed(state);
     const done = a.fled + a.absorbed + a.pacts;
+    const got = income(state);
     topbar.replaceChildren(
       h(
         'div',
         { class: 'row' },
-        res(state.credits.toLocaleString(), 'biomass'),
-        res(state.influence, 'spores'),
+        res(state.credits.toLocaleString(), 'biomass', '', h('em', { class: 'up' }, `(+${got.biomass})`)),
+        res(state.influence, 'spores', '', h('em', { class: 'up' }, `(+${got.spores})`)),
         res(`${Math.round(share * 100)}%`, 'forest', share < 0.4 ? 'warn' : ''),
         res(`${done}/${a.total}`, 'answered'),
       ),
@@ -371,6 +439,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
           h('div', { class: 'bar' }, h('i', { style: `width:${Math.min(1, done / Math.max(1, a.total)) * 100}%` })),
           h('small', null, state.goalReachedTurn !== null ? 'The newcomers are answered' : `Answer the newcomers · ${Math.max(0, WEAVE_PLAY.years - years)} years left`),
         ),
+        undoButton(),
         h('button', { class: 'menu-btn', 'aria-label': 'Menu', onclick: () => showMenu() }, '≡'),
       ),
     );
@@ -391,13 +460,16 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
           ? `Goal ${CONFIG.goalCredits.toLocaleString()} cr · ${left} seasons left`
           : `Goal ${CONFIG.goalCredits.toLocaleString()} cr · out of time`;
     const foodNeed = Math.ceil(state.population * COLONISTS.foodPerColonist);
+    const f = forecast(state);
+    const crewShort = Object.values(f.status).some((st) => st.reason?.includes('crew'));
+    const food = f.net.food ?? 0;
     topbar.replaceChildren(
       h(
         'div',
         { class: 'row' },
         res(state.credits.toLocaleString(), 'credits'),
-        res(`${state.population}/${homes}`, 'colonists', state.population > homes ? 'warn' : ''),
-        res(stock.food ?? 0, 'food', (stock.food ?? 0) < foodNeed ? 'warn' : ''),
+        res(`${state.population}/${homes}`, 'colonists', state.population > homes ? 'warn' : '', h('em', { class: f.idle ? 'up' : crewShort ? 'down' : 'flat' }, `(${f.idle})`)),
+        res(stock.food ?? 0, 'food', (stock.food ?? 0) < foodNeed ? 'warn' : '', h('em', { class: food > 0 ? 'up' : food < 0 ? 'down' : 'flat' }, `(${signed(food)})`)),
         res(state.mood, 'mood', state.mood < COLONISTS.strikeMood ? 'warn' : ''),
       ),
       h(
@@ -411,6 +483,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
           h('div', { class: 'bar' }, h('i', { style: `width:${progress * 100}%` })),
           h('small', null, goalText),
         ),
+        undoButton(),
         h('button', { class: 'menu-btn', 'aria-label': 'Menu', onclick: () => showMenu() }, '≡'),
       ),
     );
@@ -543,9 +616,15 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
           'div',
           { class: 'body' },
           h('h1', null, 'Menu'),
-          h('p', { class: 'muted' }, `${FACTIONS[state.factionId].name} · map seed ${state.seed} · version 0.6.0 (sound and feel)`),
+          h('p', { class: 'muted' }, `${FACTIONS[state.factionId].name} · map seed ${state.seed} · version 0.7.0 (forecast and undo)`),
           h('p', { class: 'muted' }, 'The game saves after every action.'),
           h('div', { class: 'toggles' }, toggle('Sound', 'sound'), toggle('Vibration', 'vibration')),
+          h(
+            'button',
+            { class: 'wide', disabled: !canReset(log, state), onclick: resetThisTurn },
+            isWeave(state) ? 'Reset this year' : 'Reset this season',
+          ),
+          h('p', { class: 'muted small' }, 'Undo (↶ at the top) takes back your last move. Only ending the turn commits them, except moves that reveal what chance decided, such as schemes, matches and event cards.'),
           confirming
             ? h('div', { class: 'status warn' }, 'Start a new campaign on a new map? The current one will be lost.')
             : null,

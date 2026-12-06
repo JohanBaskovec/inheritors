@@ -1,4 +1,3 @@
-import { BUILDING_LIST, BUILDINGS } from '../data/buildings';
 import { COLONISTS } from '../data/colonists';
 import { CONFIG } from '../data/config';
 import { CONTRACTS } from '../data/contracts';
@@ -9,22 +8,19 @@ import { LAW_EFFECTS } from '../data/laws';
 import { WAR } from '../data/war';
 import { councilSession } from './council';
 import { warSeason } from './war';
-import { harvestBlocked, weaveSeason } from './weave';
+import { weaveSeason } from './weave';
 import { sporeSeason, touchedMood } from './spores';
-import { clanSeason, hiredWorkers } from './clans';
+import { clanSeason } from './clans';
 import { mysterySeason } from './mystery';
 import { familySeason } from './dynasty';
 import { rivalSeason } from './rivals';
 import { rollRandomEvent } from './events';
 import { head, houseEffects } from './family';
-import { NetFlow } from './flow';
+import { produce } from './forecast';
 import { tradePrice, updatePrices } from './market';
-import { findNetworks } from './network';
-import { housing, recipeAt } from './recipe';
+import { housing } from './recipe';
 import { rngNext } from './rng';
-import type { BuildingStatus, ContractResult, GameState, SeasonReport, Stock } from './state';
-
-const ORDER = new Map(BUILDING_LIST.map((b, i) => [b.id, i]));
+import type { ContractResult, GameState, SeasonReport, Stock } from './state';
 
 function add(stock: Stock, res: ResourceId, n: number) {
   if (n) stock[res] = (stock[res] ?? 0) + n;
@@ -48,7 +44,6 @@ export function endTurn(state: GameState): GameState {
     next.rngState = s;
     return value;
   };
-  const status: Record<number, BuildingStatus> = {};
   const report: SeasonReport = {
     turn: state.turn,
     creditsBefore: state.credits,
@@ -86,92 +81,17 @@ export function endTurn(state: GameState): GameState {
     weave: [],
     clans: [],
   };
-  const stop = (i: number, reason: string) => {
-    status[i] = { running: false, reason };
-    report.stopped.push({ index: i, building: next.tiles[i].building!, reason });
-  };
-  const byOrder = (a: number, b: number) =>
-    ORDER.get(next.tiles[a].building!)! - ORDER.get(next.tiles[b].building!)! || a - b;
-
-  // 1. Crews. Unhappy colonists strike, so fewer of them work.
-  const striking = next.mood < COLONISTS.strikeMood;
-  // Hired Vael work too, and take the jobs first.
-  const hired = hiredWorkers(next);
-  const colonistWorkers = striking ? Math.floor(next.population * COLONISTS.strikeWorkforce) : next.population;
-  const workers = colonistWorkers + hired;
-  let employed = 0;
-  const staffed = new Set<number>();
-  const allBuildings = next.tiles.flatMap((t, i) => (t.building ? [i] : [])).sort(byOrder);
-  for (const i of allBuildings) {
-    const crew = recipeAt(next, i).crew;
-    if (employed + crew <= workers) {
-      employed += crew;
-      staffed.add(i);
-    } else if (crew > 0) {
-      stop(i, `needs ${crew} crew, ${workers - employed} free`);
-    }
-  }
-
-  // 2. Production, network by network.
-  const networks = findNetworks(next);
-  const flows = networks.map((net) => new NetFlow(net, (i) => next.tiles[i].stock));
+  // 1–4. Crews, production, meals and depot upkeep: the same code the forecast runs.
+  const p = produce(next);
+  const status = p.status;
+  report.stopped = p.stopped;
+  report.produced = p.produced;
+  report.consumed = p.consumed;
+  report.pollution = p.pollution;
+  const { striking, hired, colonistWorkers, workers, employed, foodNeeded, foodEaten, depots } = p;
+  const flows = p.nets.map((n) => n.flow);
   for (const t of next.tiles) t.stock = {};
-  for (const flow of flows) {
-    for (const i of [...flow.net.buildings].sort(byOrder)) {
-      if (!staffed.has(i)) continue;
-      const def = BUILDINGS[next.tiles[i].building!];
-      if (def.tradeCapacity || def.housing) continue; // depots trade later; habitats just house
-      const recipe = recipeAt(next, i);
-      const site = flow.site(i);
-      const reason = harvestBlocked(next, i) ?? flow.check(site, recipe.inputs);
-      if (reason) {
-        stop(i, reason);
-        continue;
-      }
-      for (const res of RESOURCE_IDS) {
-        const n = recipe.inputs[res] ?? 0;
-        if (n) {
-          flow.take(site, res, n);
-          add(report.consumed, res, n);
-        }
-        flow.put(site, res, recipe.outputs[res] ?? 0);
-        add(report.produced, res, recipe.outputs[res] ?? 0);
-      }
-      report.pollution += recipe.pollution;
-      status[i] = { running: true };
-    }
-  }
 
-  // 3. Colonists eat from wherever food is, fullest store first. They walk; no freight.
-  const foodNeeded = Math.ceil(next.population * COLONISTS.foodPerColonist);
-  let foodEaten = 0;
-  const foodPools = flows.flatMap((f) => f.pools).sort((a, b) => (b.food ?? 0) - (a.food ?? 0));
-  for (const pool of foodPools) {
-    const take = Math.min(pool.food ?? 0, foodNeeded - foodEaten);
-    if (take > 0) {
-      pool.food! -= take;
-      foodEaten += take;
-    }
-  }
-  add(report.consumed, 'food', foodEaten);
-
-  // 4. Trade depots: crews and upkeep, then contracts, then market orders.
-  const depots: { i: number; flow: NetFlow; capacity: number }[] = [];
-  for (const flow of flows) {
-    for (const i of flow.net.buildings) {
-      const def = BUILDINGS[next.tiles[i].building!];
-      if (!def.tradeCapacity || !staffed.has(i)) continue;
-      const recipe = recipeAt(next, i);
-      const reason = flow.check(flow.site(i), recipe.inputs);
-      if (reason) {
-        stop(i, reason);
-        continue;
-      }
-      for (const res of RESOURCE_IDS) if (recipe.inputs[res]) flow.take(flow.site(i), res, recipe.inputs[res]!);
-      report.pollution += recipe.pollution;
-      depots.push({ i, flow, capacity: recipe.tradeCapacity });
-    }
-  }
   const startCapacity = new Map(depots.map((d) => [d.i, d.capacity]));
 
   /** Moves up to `n` units out through depots (selling); returns how many. */

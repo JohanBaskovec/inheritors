@@ -132,6 +132,10 @@ function noise(o: NoiseOpts) {
 
 const SOUNDS = {
   tap: () => tone({ freq: 880, to: 660, dur: 0.05, gain: 0.06 }),
+  undo: () => {
+    tone({ freq: 740, to: 370, dur: 0.14, type: 'triangle', gain: 0.08 });
+    noise({ dur: 0.12, freq: 3000, to: 800, gain: 0.04 });
+  },
   choose: () => {
     tone({ freq: 520, dur: 0.08, gain: 0.12, type: 'triangle' });
     tone({ freq: 780, dur: 0.12, gain: 0.08, type: 'triangle', at: 0.05 });

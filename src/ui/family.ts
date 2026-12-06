@@ -192,6 +192,7 @@ export function characterCard(
         ...kids.map((k) => link(k, `${k.sex === 'f' ? 'Daughter' : 'Son'} · ${subtitle(state, k)}`)),
       ),
       showMatch && matchError ? h('p', { class: 'muted' }, matchError) : null,
+      showMatch && !matchError ? h('p', { class: 'muted small' }, "A match can't be undone.") : null,
     ),
     h(
       'div',

@@ -17,6 +17,8 @@ export interface Tile {
   road: RoadId | null;
   /** A rival house that holds this hex, or null. */
   owner: string | null;
+  /** Switched off by the player: no crew, no inputs, no output. */
+  paused?: boolean;
   /**
    * Goods stored on this tile. Each site (group of touching buildings) keeps
    * its leftovers on its first building.
@@ -26,6 +28,8 @@ export interface Tile {
 
 export interface BuildingStatus {
   running: boolean;
+  /** Switched off by the player. */
+  paused?: boolean;
   /** Why it stopped, e.g. "needs 3 power, has 1". */
   reason?: string;
   /** Extra information that isn't a problem, e.g. "nothing to trade". */

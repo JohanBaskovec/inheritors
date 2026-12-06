@@ -301,7 +301,7 @@ export function houseCard(state: GameState, houseId: string, actions: HouseActio
             { class: 'option', disabled: !!why, onclick: () => actions.onScheme(sc.id, houseId) },
             h('span', { class: 'name' }, sc.name),
             h('span', { class: 'cost' }, cost),
-            h('span', { class: 'detail' }, `${sc.description} ${chances}.`),
+            h('span', { class: 'detail' }, `${sc.description} ${chances}. Can't be undone.`),
             why ? h('span', { class: 'why' }, why) : null,
           );
         }),
@@ -353,7 +353,7 @@ function sporesSection(state: GameState, actions: HouseActions): HTMLElement[] {
       { class: 'actions' },
       h('button', { class: 'teal-btn', disabled: !!why, title: why ?? '', onclick: actions.onCommune }, 'Commune with the Weave'),
     ),
-    why ? h('p', { class: 'muted' }, why) : null,
+    why ? h('p', { class: 'muted' }, why) : h('p', { class: 'muted small' }, "Communing can't be undone."),
   ];
   return out.filter((x): x is HTMLElement => !!x);
 }

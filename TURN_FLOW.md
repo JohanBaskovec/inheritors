@@ -7,7 +7,7 @@ This file describes what the player sees and taps during a turn. It complements 
 Every turn follows the same loop:
 
 1. **Look** at the World screen (map + resource bar).
-2. **Act**: tap hexes to build or fix things, check tabs, answer offers.
+2. **Act**: tap hexes to build or fix things, check tabs, answer offers. Problems show on the map as you act, and any move can be undone (↶) until End turn, except ones that reveal what chance decided.
 3. **Handle event cards** that interrupt (0 to 2 per turn, usually).
 4. Tap **End turn**.
 5. Read the **Season report**, answer any choices in it.
@@ -22,7 +22,7 @@ A typical turn takes 30 seconds to 2 minutes. One turn = one season (spring, sum
 | Intro card | New campaign | Setting text, the house head, the family | Begin |
 | World | Default screen, World tab | Hex map, resource bar, End turn button | Tap hex, pan, zoom, End turn |
 | Hex panel | Tap a hex | Slides up from the bottom: terrain, building on it, build options with cost and output | Build, upgrade, demolish, close |
-| Building warning | Tap a red warning icon on a building | Why it stopped (e.g. "needs 3 power, has 1") | Close, jump to fix |
+| Building warning | Tap a red warning icon on a building | Why it will stop this season (e.g. "needs 3 power, has 1"), shown as soon as the problem exists | Close, pause, jump to fix |
 | Season report | After End turn | Scrollable summary: construction, production, prices, family news, plus inline choices | Pick choices, continue |
 | Event card | Interrupts during a turn or in the report | Situation text, 2 to 3 choices, each with its effects shown | Pick one choice |
 | Family tab | Bottom nav | Family tree, portraits, traits, ancestors (uploaded = hologram style) | Tap character for details, arrange marriage, set education |

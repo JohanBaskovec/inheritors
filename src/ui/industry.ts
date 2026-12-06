@@ -3,18 +3,28 @@ import { COLONISTS } from '../data/colonists';
 import { FACTIONS } from '../data/factions';
 import { RESOURCES, RESOURCE_IDS } from '../data/resources';
 import { TIERS } from '../data/tiers';
-import { totalStock } from '../sim/network';
+import { forecast } from '../sim/forecast';
+import { CONFIG } from '../data/config';
 import { housing, recipeAt } from '../sim/recipe';
 import type { Ctx } from './context';
 import { h } from './dom';
 import { plural } from './format';
 
+/** A figure that changed since the season began shows as "before → now". */
+function delta(before: number, now: number): Node | string {
+  if (before === now) return `${now}`;
+  return h('span', { class: 'delta' }, h('s', null, `${before}`), ' → ', h('b', null, `${now}`));
+}
+
 export function industryView(ctx: Ctx): HTMLElement {
   const state = ctx.state();
+  const was = ctx.seasonStart();
   const report = state.lastReport;
   const homes = housing(state, FACTIONS[state.factionId].baseHousing);
   const foodNeed = Math.ceil(state.population * COLONISTS.foodPerColonist);
   const c = report?.colonists;
+  const now = forecast(state);
+  const then = forecast(was);
 
   const colonists = h(
     'section',
@@ -24,40 +34,46 @@ export function industryView(ctx: Ctx): HTMLElement {
       'div',
       { class: 'stats' },
       stat(`${state.population}`, `of ${homes} homes`, state.population > homes ? 'warn' : ''),
-      stat(c ? `${c.employed}/${c.workers}` : '–', 'working'),
+      stat(delta(then.employed, now.employed), `working of ${now.workers}`),
+      stat(delta(then.idle, now.idle), 'free', now.idle ? 'ok' : ''),
       stat(`${state.mood}`, 'mood', state.mood < COLONISTS.strikeMood ? 'warn' : ''),
       stat(`${foodNeed}`, 'food a season'),
+      stat(delta(then.pollution, now.pollution), 'pollution a season'),
     ),
-    c?.striking ? h('div', { class: 'status warn' }, 'Some colonists are on strike: a quarter of them refuse to work until mood improves.') : null,
-    c ? h('p', { class: 'muted' }, `Mood last season: ${c.moodReasons.join(', ')}.`) : h('p', { class: 'muted' }, 'Mood and work figures appear after the first season.'),
+    now.striking ? h('div', { class: 'status warn' }, 'Some colonists are on strike: a quarter of them refuse to work until mood improves.') : null,
+    c ? h('p', { class: 'muted' }, `Mood last season: ${c.moodReasons.join(', ')}.`) : null,
     h('p', { class: 'muted' }, `Colonists grow when everyone is fed, mood is ${COLONISTS.growthMood}+ and there are free homes. Build habitats for more homes.`),
   );
 
-  const stock = totalStock(state);
   const goods = h(
     'section',
     { class: 'panel' },
-    h('h2', null, 'Goods last season'),
+    h('h2', null, 'This season'),
+    h('p', { class: 'muted' }, 'What happens when you end the turn, before market orders and contracts. Changes since the season began show as before → now.'),
     h(
       'table',
       { class: 'goods' },
-      h('thead', null, h('tr', null, h('th', null, 'Good'), h('th', null, 'Stored'), h('th', null, 'Made'), h('th', null, 'Used'))),
+      h('thead', null, h('tr', null, h('th', null, 'Good'), h('th', null, 'Stored'), h('th', null, 'Made'), h('th', null, 'Used'), h('th', null, 'Net'))),
       h(
         'tbody',
         null,
-        ...RESOURCE_IDS.map((r) =>
-          h(
+        ...RESOURCE_IDS.map((r) => {
+          const storable = RESOURCES[r].storable;
+          const net = (f: typeof now) => (storable ? f.net[r] ?? 0 : (f.produced[r] ?? 0) - (f.consumed[r] ?? 0));
+          const n = net(now);
+          return h(
             'tr',
             null,
             h('td', null, RESOURCES[r].name),
-            h('td', null, RESOURCES[r].storable ? stock[r] ?? 0 : '–'),
-            h('td', null, report?.produced[r] ?? 0),
-            h('td', null, report?.consumed[r] ?? 0),
-          ),
-        ),
+            h('td', null, storable ? now.stockNow[r] ?? 0 : '–'),
+            h('td', null, delta(then.produced[r] ?? 0, now.produced[r] ?? 0)),
+            h('td', null, delta(then.consumed[r] ?? 0, now.consumed[r] ?? 0)),
+            h('td', { class: n < 0 ? 'neg' : n > 0 ? 'pos' : '' }, delta(net(then), n)),
+          );
+        }),
       ),
     ),
-    h('p', { class: 'muted' }, `Pollution so far: ${state.pollution}. Mechanized and automated buildings pollute.`),
+    h('p', { class: 'muted' }, `Power can't be stored: its net is what's spare. Goods over ${CONFIG.storageCap} per site are lost. Pollution so far: ${state.pollution}.`),
   );
 
   const groups = BUILDING_LIST.map((def) => ({
@@ -75,13 +91,15 @@ export function industryView(ctx: Ctx): HTMLElement {
         { class: 'group' },
         h('h3', null, `${def.name} × ${tiles.length}`),
         ...tiles.map((i) => {
-          const st = state.status[i];
+          const st = now.status[i];
           const tier = BUILDINGS[def.id].upgradable ? TIERS[state.tiles[i].tier].name : '';
           const crew = recipeAt(state, i).crew;
-          const line = !st ? 'New' : st.running ? st.note ?? 'Running' : `Stopped: ${st.reason}`;
+          const fresh = !state.status[i];
+          const line = !st ? (fresh ? 'New' : 'Working') : st.paused ? 'Paused' : st.running ? (fresh ? 'New · works this season' : 'Working') : `Will stop: ${st.reason}`;
+          const bad = st && !st.running && !st.paused;
           return h(
             'button',
-            { class: `row-btn${st && !st.running ? ' warn' : ''}`, onclick: () => ctx.jumpTo(i) },
+            { class: `row-btn${bad ? ' warn' : ''}`, onclick: () => ctx.jumpTo(i) },
             h('span', null, line),
             h('span', { class: 'muted' }, [tier, crew ? plural(crew, 'crew', 'crew') : ''].filter(Boolean).join(' · ')),
           );
@@ -93,6 +111,6 @@ export function industryView(ctx: Ctx): HTMLElement {
   return h('div', { class: 'page' }, colonists, goods, buildings);
 }
 
-function stat(value: string, label: string, cls = '') {
+function stat(value: string | Node, label: string, cls = '') {
   return h('div', { class: `stat ${cls}` }, h('b', null, value), h('span', null, label));
 }

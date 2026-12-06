@@ -1,17 +1,19 @@
 import './ui/style.css';
 import { registerSW } from 'virtual:pwa-register';
-import { loadGame } from './save/storage';
+import { loadGame, loadTurnStart, type SavedTurnStart } from './save/storage';
 import { startApp } from './ui/app';
 
 async function boot() {
   const root = document.getElementById('app')!;
   let saved = null;
+  let turnStart: SavedTurnStart | null = null;
   try {
     saved = await loadGame();
+    turnStart = await loadTurnStart();
   } catch (err) {
     console.warn('Could not load save', err);
   }
-  startApp(root, saved);
+  startApp(root, saved, turnStart);
 }
 
 boot();

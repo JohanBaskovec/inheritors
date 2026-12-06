@@ -166,12 +166,32 @@ export function demolish(state: GameState, index: number): ActionResult {
     const k = next.builtThisTurn.indexOf(t.building);
     if (k >= 0) next.builtThisTurn.splice(k, 1);
     t.building = null;
+    delete t.paused;
     t.tier = 'manual';
     t.stock = {};
     delete next.status[index];
   } else {
     t.road = null;
   }
+  return { ok: true, state: next };
+}
+
+/** Whether a building can be switched off: anything with a crew or inputs. */
+export function canPause(state: GameState, index: number): string | null {
+  const b = state.tiles[index].building;
+  if (!b) return 'No building here';
+  const def = BUILDINGS[b];
+  if (def.housing || (!def.crew && !Object.keys(def.inputs).length)) return 'Nothing to switch off';
+  return null;
+}
+
+/** Switches a building off or back on. A paused building needs no crew and makes nothing. */
+export function setPaused(state: GameState, index: number, paused: boolean): ActionResult {
+  const error = canPause(state, index);
+  if (error) return { ok: false, error };
+  const next = clone(state);
+  if (paused) next.tiles[index].paused = true;
+  else delete next.tiles[index].paused;
   return { ok: true, state: next };
 }
 

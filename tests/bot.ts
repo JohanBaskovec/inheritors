@@ -84,7 +84,8 @@ function decide(s: GameState): BuildingId | null {
   return 'smelter';
 }
 
-export function playBot(seed: number, seasons: number, start: GameState): GameState {
+/** `beforeSeason` sees the state just before each season ends. */
+export function playBot(seed: number, seasons: number, start: GameState, beforeSeason?: (s: GameState) => void): GameState {
   let s = start;
   const r = setOrder(s, 'alloy', { mode: 'sell', amount: 0 });
   if (r.ok) s = r.state;
@@ -119,6 +120,7 @@ export function playBot(seed: number, seasons: number, start: GameState): GameSt
     const { made } = plan(s);
     const capacity = s.tiles.reduce((sum, t, i) => sum + (t.building === 'depot' ? recipeAt(s, i).tradeCapacity : 0), 0);
     if ((made.alloy ?? 0) > capacity) s = place(s, 'depot') ?? s;
+    beforeSeason?.(s);
     s = endTurn(s);
   }
   void seed;

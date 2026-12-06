@@ -80,7 +80,7 @@ export function weaveHexPanel(ctx: Ctx, index: number, close: HTMLElement): HTML
       option(
         'Overgrow it',
         `${W.overgrowCost} biomass`,
-        `Roots and creatures (strength ${overgrowStrength(state, index)}, more from dens within ${W.denRadius}) against ${holdingDefence(state, index)} defenders: ${overgrowOdds(state, index)}% chance. Taken, it becomes forest.${hold?.kind === 'hall' ? ` A frightened house (fear ${W.fleeFear}+) that loses its hall flees.` : ''}`,
+        `Roots and creatures (strength ${overgrowStrength(state, index)}, more from dens within ${W.denRadius}) against ${holdingDefence(state, index)} defenders: ${overgrowOdds(state, index)}% chance. Taken, it becomes forest.${hold?.kind === 'hall' ? ` A frightened house (fear ${W.fleeFear}+) that loses its hall flees.` : ''} Can't be undone.`,
         canOvergrow(state, index),
         () => ctx.apply(overgrow(state, index)),
         true,
