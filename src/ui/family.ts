@@ -1,3 +1,4 @@
+import { ROBOTS } from '../data/undying';
 import { DYNASTY } from '../data/dynasty';
 import { EDUCATION } from '../data/events';
 import { HOUSE_BY_ID } from '../data/houses';
@@ -45,7 +46,7 @@ function traitChips(c: Character) {
 function subtitle(state: GameState, c: Character): string {
   const age = ageOf(c, c.died ?? state.turn);
   if (c.died !== null) return `${c.fate === 'uploaded' ? 'Uploaded mind' : 'Died'} at ${age}`;
-  const bits = [`${age}`];
+  const bits = [c.fate === 'robot' ? `${age}, in a robot body` : `${age}`];
   if (c.id === state.headId) bits.push('head of the house');
   const spouse = charById(state, c.spouse);
   if (spouse) bits.push(spouse.died === null ? `married to ${spouse.name}` : `widowed by ${spouse.name}`);
@@ -178,7 +179,10 @@ export function characterCard(
       h('h3', null, 'Skills'),
       skillBars(effectiveSkills(c)),
       c.fate === 'uploaded' ? h('p', { class: 'teal' }, 'Advises the head of the house with half of these skills.') : null,
-      c.family && c.died === null && !c.traits.includes('touched') ? h('p', { class: 'muted' }, `Spore exposure: ${Math.round(c.exposure ?? 0)}%. At 100% they become Touched.`) : null,
+      c.fate === 'robot' && c.died === null
+        ? h('p', { class: 'muted' }, `Robot body, ${c.wear ?? 0}% worn. It takes ${ROBOTS.partsPerSeason} machine part a season; without parts it wears out ${ROBOTS.wearUnfed} times as fast, and fails at ${ROBOTS.failAt}%.`)
+        : null,
+      c.family && c.died === null && c.fate !== 'robot' && !c.traits.includes('touched') ? h('p', { class: 'muted' }, `Spore exposure: ${Math.round(c.exposure ?? 0)}%. At 100% they become Touched.`) : null,
       parents.length || spouse || kids.length ? h('h3', null, 'Family') : null,
       h(
         'div',

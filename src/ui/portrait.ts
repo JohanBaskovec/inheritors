@@ -69,15 +69,18 @@ export function portraitSvg(state: GameState, c: Character): string {
   const age = ageOf(c, c.died ?? state.turn);
   const g = c.genes;
   const holo = c.fate === 'uploaded';
-  const skin = holo ? 'none' : SKIN[g.skin % SKIN.length];
+  // The undying: a metal version of their old face.
+  const metal = c.fate === 'robot';
+  const skin = holo ? 'none' : metal ? '#8794a1' : SKIN[g.skin % SKIN.length];
   const grey = age >= 70 ? 0.85 : age >= 55 ? 0.45 : 0;
-  const hairColor = holo ? 'none' : mix(HAIR[g.hair % HAIR.length], '#cfcfcf', grey);
+  const hairColor = holo ? 'none' : metal ? '#55606b' : mix(HAIR[g.hair % HAIR.length], '#cfcfcf', grey);
   const cloth = holo ? 'none' : c.house === playerHouseId(state) ? '#a8732f' : (HOUSE_COLOR[c.house] ?? '#5d6670');
-  const ink = holo ? '#3fd0c9' : '#1a1410';
+  const ink = holo ? '#3fd0c9' : metal ? '#ffb347' : '#1a1410';
   const stroke = holo ? ' stroke="#3fd0c9" stroke-width="1.4"' : '';
   const { back, front } = hair(g.style % 5, c.sex, hairColor);
-  const lines =
-    age >= 45
+  const lines = metal
+    ? '<path d="M50 24 V44 M33 50 h6 M61 50 h6" stroke="#5b6670" stroke-width="1" fill="none"/>'
+    : age >= 45
       ? `<path d="M36 52 q2 3 0 6 M64 52 q-2 3 0 6${age >= 65 ? ' M40 31 h20' : ''}" stroke="${holo ? '#3fd0c9' : 'rgba(0,0,0,0.25)'}" stroke-width="1" fill="none"/>`
       : '';
   // Children are drawn smaller, lower in the frame.
@@ -103,7 +106,7 @@ export function portraitSvg(state: GameState, c: Character): string {
 
 export function portrait(state: GameState, c: Character, size = 56): HTMLElement {
   const el = document.createElement('span');
-  el.className = `portrait${c.fate === 'uploaded' ? ' holo' : c.died !== null ? ' gone' : ''}`;
+  el.className = `portrait${c.fate === 'uploaded' ? ' holo' : c.fate === 'robot' && c.died === null ? ' robot' : c.died !== null ? ' gone' : ''}`;
   el.style.width = el.style.height = `${size}px`;
   el.innerHTML = portraitSvg(state, c);
   return el;

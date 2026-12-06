@@ -1,3 +1,4 @@
+import { isRobot, robotSeason } from './undying';
 import { DYNASTY } from '../data/dynasty';
 import { SKILLS, TRAITS } from '../data/traits';
 import { handleDeath, queueEvent } from './events';
@@ -47,8 +48,15 @@ export function familySeason(state: GameState, rand: () => number): string[] {
   const news: string[] = [];
   if (state.headId === null) return news;
 
+  // Robot bodies wear out; the undying do not die of age.
+  for (const c of robotSeason(state, news)) {
+    handleDeath(state, c, news);
+    if (state.gameOver) return news;
+  }
+
   // Deaths.
   for (const c of livingFamily(state)) {
+    if (isRobot(c)) continue;
     const age = ageOf(c, state.turn);
     if (rand() < yearlyDeathChance(c, age) / 4) {
       c.died = state.turn;

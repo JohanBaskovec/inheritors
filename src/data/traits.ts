@@ -51,6 +51,23 @@ export const TRAIT_LIST: TraitDef[] = [
     inherit: 0.15,
     acquired: true,
   },
+  {
+    id: 'resentful',
+    name: 'Resentful',
+    description: 'Was made to wait for what was theirs.',
+    skills: { diplomacy: -1 },
+    mood: -2,
+    inherit: 0,
+    acquired: true,
+  },
+  {
+    id: 'diverged',
+    name: 'Diverged',
+    description: 'A mind that has drifted from the person it was copied from.',
+    skills: { diplomacy: -1, science: 1 },
+    inherit: 0,
+    acquired: true,
+  },
 ];
 
 /** Traits that can be handed out at random to new people. */

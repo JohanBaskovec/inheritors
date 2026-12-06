@@ -6,7 +6,7 @@ import type { SkillId } from '../data/traits';
 import type { Effect } from './effects';
 import type { TierId } from '../data/tiers';
 
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 11;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -113,8 +113,10 @@ export interface Character {
   /** Turn of birth (negative for people born before landing). */
   born: number;
   died: number | null;
-  /** After death: let go, or uploaded as an AI advisor. */
-  fate: 'gone' | 'uploaded' | null;
+  /** After death: let go, uploaded as an AI advisor, or back in a robot body (alive again, `died` cleared). */
+  fate: 'gone' | 'uploaded' | 'robot' | null;
+  /** Robot bodies only: 0 to 100, failing at 100. */
+  wear?: number;
   traits: string[];
   skills: Record<SkillId, number>;
   parents: number[];

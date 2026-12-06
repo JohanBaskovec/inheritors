@@ -107,5 +107,10 @@ export function migrate(save: any): GameState | null {
     save.lastReport = null;
     save.version = 10;
   }
+  if (save.version === 10) {
+    // Robot bodies and the rights of the undying.
+    save.laws.undying = 'full';
+    save.version = 11;
+  }
   return save as GameState;
 }

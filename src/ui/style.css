@@ -477,3 +477,4 @@ button.teal-btn { border-color: var(--teal); color: var(--teal); font-weight: 60
 .clan-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; }
 .clan-head b { color: #f29bd0; font-size: 16px; }
 .clan-card p { margin: 0 0 8px; }
+.portrait.robot { border-color: #8794a1; box-shadow: 0 0 8px rgba(255, 179, 71, 0.3); }

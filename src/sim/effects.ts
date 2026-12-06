@@ -1,3 +1,4 @@
+import { enforceUndying, mayLead, partsInStore, robotBlocked, takeParts } from './undying';
 import { changeClanOpinion } from './clans';
 import { BUILDINGS } from '../data/buildings';
 import { HOUSE_BY_ID } from '../data/houses';
@@ -25,7 +26,11 @@ export type Effect =
   | { kind: 'skill'; who: number; skill: SkillId; amount: number }
   | { kind: 'trait'; who: number; trait: string }
   | { kind: 'educate'; who: number; path: string }
-  | { kind: 'fate'; who: number; fate: 'gone' | 'uploaded' }
+  | { kind: 'fate'; who: number; fate: 'gone' | 'uploaded' | 'robot'; lead?: boolean }
+  /** Wear on a robot body. */
+  | { kind: 'wear'; who: number; amount: number }
+  /** Hands the house to someone (the heir, from an undying head). */
+  | { kind: 'head'; who: number }
   | { kind: 'die'; who: number }
   | { kind: 'marry'; who: number; spouse: Omit<Character, 'id'> }
   | { kind: 'chance'; percent: number; roll: number; success: Effect[]; failure: Effect[]; successText: string; failureText: string }
@@ -75,7 +80,12 @@ export function describe(state: GameState, e: Effect): string | null {
     case 'educate':
       return null;
     case 'fate':
+      if (e.fate === 'robot') return `${who(e.who)} lives on in a robot body${e.lead ? ' and keeps leading the house' : ''}`;
       return e.fate === 'uploaded' ? `${who(e.who)} lives on as an AI advisor` : null;
+    case 'head':
+      return `${who(e.who)} leads the house`;
+    case 'wear':
+      return null;
     case 'die':
       return `${who(e.who)} dies`;
     case 'marry':
@@ -131,6 +141,15 @@ export function blocked(state: GameState, effects: Effect[]): string | null {
   const troops = effects.reduce((sum, e) => sum + (e.kind === 'troops' && e.amount < 0 ? -e.amount : 0), 0);
   if (troops > state.army.troops) return `Needs ${troops} troops, you have ${state.army.troops}`;
   if (state.laws.ai === 'banned' && effects.some((e) => e.kind === 'fate' && e.fate === 'uploaded')) return 'The council has banned uploads';
+  if (effects.some((e) => e.kind === 'fate' && e.fate === 'robot')) {
+    const why = robotBlocked(state);
+    if (why) return why;
+  }
+  for (const e of effects) {
+    if (e.kind !== 'goods' || e.amount >= 0 || e.resource !== 'parts') continue;
+    const have = partsInStore(state);
+    if (have < -e.amount) return `Needs ${-e.amount} machine parts in store, you have ${have}`;
+  }
   return null;
 }
 
@@ -156,7 +175,8 @@ export function applyEffects(state: GameState, effects: Effect[]) {
         state.population = Math.max(0, state.population + e.amount);
         break;
       case 'goods':
-        addGoods(state, e.resource, e.amount);
+        if (e.resource === 'parts' && e.amount < 0) takeParts(state, -e.amount);
+        else addGoods(state, e.resource, e.amount);
         break;
       case 'opinion':
         changeOpinion(state, e.houseId, e.amount);
@@ -181,6 +201,24 @@ export function applyEffects(state: GameState, effects: Effect[]) {
         if (c) {
           c.fate = e.fate;
           if (e.fate === 'uploaded') chronicle(state, `The mind of ${fullName(state, c)} was uploaded. They advise the house still.`);
+          if (e.fate === 'robot') {
+            c.died = null;
+            c.wear = 0;
+            chronicle(state, `${fullName(state, c)} returned in a robot body.`);
+            if (e.lead && mayLead(state)) {
+              state.headId = c.id;
+              chronicle(state, `${fullName(state, c)} kept the leadership of the house.`);
+            }
+          }
+        }
+        break;
+      case 'wear':
+        if (c && c.fate === 'robot') c.wear = Math.max(0, Math.min(100, (c.wear ?? 0) + e.amount));
+        break;
+      case 'head':
+        if (c && c.died === null && c.family) {
+          state.headId = c.id;
+          chronicle(state, `${fullName(state, c)} now leads the house.`);
         }
         break;
       case 'die':
@@ -269,6 +307,7 @@ export function applyEffects(state: GameState, effects: Effect[]) {
       case 'law':
         state.laws[e.lawId] = e.option;
         chronicle(state, `The council voted: ${LAW_BY_ID[e.lawId].name.toLowerCase()} is now ${LAW_BY_ID[e.lawId].options.find((o) => o.id === e.option)!.name.toLowerCase()}.`);
+        enforceUndying(state);
         break;
     }
   }

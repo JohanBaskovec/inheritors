@@ -156,7 +156,7 @@ describe('save migration', () => {
     const tiles = v1.tiles as Record<string, unknown>[];
     for (const t of tiles) delete t.tier;
     const m = migrate(v1)!;
-    expect(m.version).toBe(10);
+    expect(m.version).toBe(11);
     expect(m.population).toBe(8);
     expect(m.tiles.every((t) => t.tier === 'manual')).toBe(true);
     expect(() => endTurn(m)).not.toThrow();

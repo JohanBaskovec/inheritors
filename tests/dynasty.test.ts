@@ -45,8 +45,9 @@ describe('the family', () => {
     expect(head(s)!.name).toBe('Tomas');
     const e = s.events.find((x) => x.defId === 'fate')!;
     expect(e.succession!.heirId).toBe(head(s)!.id);
-    expect(e.choices[2].locked).toBeTruthy();
-    expect(choiceBlocked(s, e.id, 2)).toBeTruthy();
+    // A robot body is too dear at the start: it needs credits and machine parts.
+    expect(e.choices[2].label).toMatch(/robot body, and keep/);
+    expect(choiceBlocked(s, e.id, 2)).toMatch(/credits|parts/);
     // Houses react to the new head.
     const changed = Object.keys(before).some((h) => before[h].opinion !== s.houses[h].opinion);
     expect(changed || e.succession!.reactions.every((r) => r.delta === 0)).toBe(true);
@@ -133,7 +134,7 @@ describe('the family', () => {
     v3.version = 3;
     for (const k of ['characters', 'headId', 'nextCharId', 'events', 'nextEventId', 'chronicle', 'gameOver'] as const) delete v3[k];
     const m = migrate(v3)!;
-    expect(m.version).toBe(10);
+    expect(m.version).toBe(11);
     expect(head(m)!.name).toBe('Mara');
     expect(m.events).toEqual([]);
   });

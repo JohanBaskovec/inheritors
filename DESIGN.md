@@ -307,7 +307,7 @@ Start with the smallest playable version and add one system per phase, playing t
 - **Coming of age:** at 16 a child picks a teacher (engineer, merchant, diplomat, soldier, scholar): +4 in that skill and a 25% chance of a matching trait.
 - **Marriage:** proposals from the four houses arrive as events (+15 opinion if accepted), or the player pays a matchmaker (20 credits) from a character's sheet; the best-disposed house answers.
 - **Succession:** eldest child's line first (a dead child's claim passes to their children), then siblings' lines, then anyone of the blood. The houses react to the new head by their diplomacy and traits. No heir ends the game.
-- **Fate of the dead:** let go (free), upload the mind (250 credits; the ancestor advises with half their skills, added to the head's), or a robot body (shown, locked until Phase 4).
+- **Fate of the dead:** let go (free), upload the mind (250 credits; the ancestor advises with half their skills, added to the head's), or a robot body (Phase 4, below).
 - **Event cards:** about one random event every three seasons (illness, proposals, strikes, festivals, gifts, insults, prodigies, inventors, ancestors' advice), plus scheduled ones (coming of age, deaths). Every choice lists its effects before you pick, including the odds of any gamble; outcomes are rolled when the card is drawn, so a seed always plays out the same. Cards stop the game until answered.
 - **Screens:** a Family tab with the head (skills, effects on the colony, heir), family, ancestors (uploaded minds as flickering holograms) and the chronicle; character sheets with traits, skills and relatives; the succession screen; family news in the season report.
 - **Saves:** version 4. Older saves gain the founding family.
@@ -353,7 +353,14 @@ Start with the smallest playable version and add one system per phase, playing t
   - **Displacement** needs 6 troops at home. The village is cut down to plains, you take 20 biomass and 6 medicine, the Weave loses 20 (remembered), every other clan loses 30, Lindqvist −25, Okafor +10.
   - **Events:** hostile clans (−40 or worse) raid your food stores. Clans that aren't hostile ask for help against beasts. Friendly clans (30+) send healers or offer to teach a young family member.
   - **Screens:** a Native clans panel on the Factions tab, a village panel when you tap its hex, pink domed huts on the map (ringed when protected), and a report section.
-- **Saves:** version 10. Version 8 adds forests on free ground and the two new goods; version 9 adds spores, the pact and the communion clock; version 10 places the clans.
+- **Robot bodies:** the third fate of the dead. Numbers live in `src/data/undying.ts`.
+  - **Cost:** 1,200 credits (1,800 under licensed robotics) and 12 machine parts. They are forbidden when robotics is banned, or when the undying have no rights.
+  - **Life again:** the character is alive again (portrait: a metal version of the old face). They don't die of age or breathe spores, and they can command, marry and have children with a fertile spouse. Matchmakers find them young suitors.
+  - **Upkeep:** each body takes 1 machine part a season and wears 1%. Without parts it wears 8% a season, and at 100% it fails: the character dies again, and the fate card returns.
+  - **Keeping the house:** a dead head may take a robot body and keep the house while the undying have full rights; the heir must wait. Once the heir is 30, the heir asks for the house. The head can step down, buy their patience (150 credits) or refuse. Refusing makes the heir Resentful (−1 diplomacy, −2 mood); refusing a Resentful heir costs 5 influence and 4 opinion with every house.
+  - **Mind glitches,** for uploads and robots (worn bodies more often): restore from a backup (80 credits; robots also lose 15 wear), let it run (50%: the mind becomes Diverged, −1 diplomacy +1 science), or shut it down.
+- **The law of the undying** (rights of the undying): full rights; limited (they may not lead a house, so a robot head hands power to the heir at once); none (no new bodies, and they may not lead or command). The undying inherit only under full rights. The houses bring it to the council only once your family has a robot body: the Technocrats defend the undying, the Stewards and Militarists want them limited.
+- **Saves:** version 11. Version 8 adds forests on free ground and the two new goods; version 9 adds spores, the pact and the communion clock; version 10 places the clans; version 11 adds the law of the undying.
 
 **Open question, orbital port:** the Trade section has an orbital port shipping goods "to the homeworld", but the backstory says the expedition lost contact with its home galaxy. Options: drop the port, make it trade with the orbiting expedition ships instead, or keep it for the orbital visitors who arrive mid-campaign. Not built until decided.
 

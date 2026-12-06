@@ -42,6 +42,15 @@ export const LAWS: LawDef[] = [
     ],
   },
   {
+    id: 'undying',
+    name: 'Rights of the undying',
+    options: [
+      { id: 'full', name: 'Full rights', effect: 'Robot-bodied ancestors may lead a house, command armies and marry.' },
+      { id: 'limited', name: 'Limited', effect: 'The undying may not lead a house: a robot head hands power to the heir.' },
+      { id: 'none', name: 'None', effect: 'No new robot bodies; the undying may not lead a house or command armies.' },
+    ],
+  },
+  {
     id: 'war',
     name: 'Right of war',
     options: [

@@ -9,7 +9,8 @@ import { livingClans } from '../sim/clans';
 // deterministic for a seed.
 
 import { HOUSES, HOUSE_BY_ID } from './houses';
-import { ageOf, advisors, effectiveSkills, fullName, livingFamily } from '../sim/family';
+import { ageOf, advisors, effectiveSkills, findHeir, fullName, livingFamily } from '../sim/family';
+import { ROBOTS } from './undying';
 import type { Effect } from '../sim/effects';
 import { makeSuitor } from '../sim/people';
 import type { EventChoice, GameState } from '../sim/state';
@@ -481,6 +482,87 @@ export const EVENT_DEFS: EventDef[] = [
         choices: [
           { label: 'Let them listen', effects: [{ kind: 'weave', amount: 4 }, { kind: 'skill', who: c.id, skill: 'science', amount: 1 }] },
           { label: 'Keep them from the forest', effects: [{ kind: 'credits', amount: -40 }, { kind: 'weave', amount: -2 }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'heir_impatient',
+    weight: 4,
+    pick(state) {
+      const lead = state.characters.find((x) => x.id === state.headId);
+      if (!lead || lead.fate !== 'robot') return null;
+      const heir = findHeir(state, lead.id);
+      return heir && ageOf(heir, state.turn) >= ROBOTS.impatientAge ? { subjectId: heir.id } : null;
+    },
+    make(state, ctx) {
+      const heir = state.characters.find((x) => x.id === ctx.subjectId)!;
+      const lead = state.characters.find((x) => x.id === state.headId)!;
+      const again = heir.traits.includes('resentful');
+      return {
+        title: 'The heir waits',
+        text: again
+          ? `${heir.name} is ${ageOf(heir, state.turn)} and no longer hides it: "You died. The house is mine." The other houses are watching.`
+          : `${heir.name}, ${ageOf(heir, state.turn)}, asks ${lead.name} when the house will pass on. ${lead.name}'s metal face shows nothing.`,
+        choices: [
+          { label: `${lead.name} steps down`, effects: [{ kind: 'head', who: heir.id }] },
+          { label: 'Buy their patience', effects: [{ kind: 'credits', amount: -150 }] },
+          {
+            label: 'Refuse',
+            effects: again
+              ? [{ kind: 'influence', amount: -5 }, ...HOUSES.map((h): Effect => ({ kind: 'opinion', houseId: h.id, amount: -4 }))]
+              : [{ kind: 'trait', who: heir.id, trait: 'resentful' }],
+          },
+        ],
+      };
+    },
+  },
+  {
+    id: 'mind_glitch',
+    weight: 2,
+    pick(state, rand) {
+      // Old uploads and worn robot bodies glitch more often.
+      const minds = state.characters.filter((x) => x.family && ((x.fate === 'uploaded' && state.laws.ai !== 'banned') || (x.fate === 'robot' && x.died === null)));
+      const weighted = minds.flatMap((x) => Array(1 + Math.floor((x.wear ?? 0) / 25)).fill(x));
+      const c = pickOne(weighted, rand);
+      return c ? { subjectId: c.id } : null;
+    },
+    make(state, ctx, rand) {
+      const c = state.characters.find((x) => x.id === ctx.subjectId)!;
+      const robot = c.fate === 'robot';
+      const r = roll(rand);
+      return {
+        title: `${c.name} glitches`,
+        text: robot
+          ? `${c.name}'s body froze mid-sentence for an hour. When it moved again, ${c.sex === 'f' ? 'she' : 'he'} called the servants by the names of people long dead.`
+          : `The uploaded mind of ${c.name} gave advice no one could follow, then insisted it was a different year.`,
+        choices: [
+          {
+            label: 'Restore from a backup',
+            effects: [
+              { kind: 'credits', amount: -ROBOTS.restoreCost },
+              { kind: 'note', text: robot ? `The body is serviced too: wear −${ROBOTS.restoreWear}` : 'Some recent memories are lost' },
+              ...(robot ? [{ kind: 'wear' as const, who: c.id, amount: -ROBOTS.restoreWear }] : []),
+            ],
+          },
+          {
+            label: 'Let it run',
+            effects: [
+              {
+                kind: 'chance',
+                percent: 50,
+                roll: r,
+                success: [],
+                failure: [{ kind: 'trait', who: c.id, trait: 'diverged' }],
+                successText: 'it settles',
+                failureText: `${c.name} diverges from who ${c.sex === 'f' ? 'she' : 'he'} was`,
+              },
+            ],
+          },
+          {
+            label: 'Shut it down',
+            effects: robot ? [{ kind: 'die', who: c.id }] : [{ kind: 'fate', who: c.id, fate: 'gone' }, { kind: 'note', text: 'The advisor falls silent for good' }],
+          },
         ],
       };
     },

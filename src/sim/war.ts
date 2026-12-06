@@ -91,7 +91,7 @@ export function disband(state: GameState, kind: 'troops' | 'drones', n: number):
 
 /** Adults of the family who can lead the army. */
 export function commanders(state: GameState) {
-  return livingFamily(state).filter((c) => ageOf(c, state.turn) >= DYNASTY.adultAge);
+  return livingFamily(state).filter((c) => ageOf(c, state.turn) >= DYNASTY.adultAge && (c.fate !== 'robot' || state.laws.undying !== 'none'));
 }
 
 export function setCommander(state: GameState, id: number | null): ActionResult {

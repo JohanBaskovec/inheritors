@@ -63,7 +63,9 @@ export function makeChild(state: GameState, a: Character, b: Character, house: s
 /** A possible spouse for `forChar`, from a rival house or the colony. */
 export function makeSuitor(state: GameState, forChar: Character, house: string, rand: () => number): Omit<Character, 'id'> {
   const sex = rand() < 0.5 ? 'f' : 'm';
-  const age = Math.max(DYNASTY.adultAge, Math.floor((state.turn - forChar.born) / 4) - 4 + int(9, rand));
+  // The undying court the young.
+  const own = forChar.fate === 'robot' ? 28 : Math.floor((state.turn - forChar.born) / 4);
+  const age = Math.max(DYNASTY.adultAge, own - 4 + int(9, rand));
   const traits: string[] = [];
   const picks = 1 + int(2, rand);
   for (let k = 0; k < picks; k++) addTrait(traits, RANDOM_TRAITS[int(RANDOM_TRAITS.length, rand)].id);

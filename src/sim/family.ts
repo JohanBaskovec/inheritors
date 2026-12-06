@@ -103,7 +103,8 @@ export function houseEffects(state: GameState): HouseEffects {
  */
 export function findHeir(state: GameState, deceasedId: number): Character | null {
   const blood = playerHouseId(state);
-  const alive = (c: Character) => c.died === null && c.family;
+  // The undying inherit only where the law gives them full rights.
+  const alive = (c: Character) => c.died === null && c.family && (c.fate !== 'robot' || state.laws.undying === 'full');
   const line = (id: number, seen: Set<number>): Character | null => {
     for (const child of childrenOf(state, id)) {
       if (seen.has(child.id)) continue;

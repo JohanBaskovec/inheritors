@@ -75,7 +75,8 @@ export function sporeSeason(state: GameState, rand: () => number): string[] {
 
   const familyGain = s.familyMasks ? 0 : raw * SPORES.familyShare + (s.colony >= SPORES.whispersAt ? 1 : 0);
   for (const c of livingFamily(state)) {
-    if (c.traits.includes('touched')) continue;
+    // Robot bodies don't breathe.
+    if (c.traits.includes('touched') || c.fate === 'robot') continue;
     c.exposure = Math.max(0, Math.min(SPORES.personTouchedAt, Math.round(((c.exposure ?? 0) + familyGain - (s.familyMasks ? SPORES.decay : 0)) * 10) / 10));
     if (c.exposure >= SPORES.personTouchedAt) {
       c.traits.push('touched');

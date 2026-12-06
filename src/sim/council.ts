@@ -105,6 +105,8 @@ function wish(state: GameState, houseId: string): { lawId: string; option: strin
   const h = HOUSE_BY_ID[houseId];
   let best: { lawId: string; option: string; gain: number } | null = null;
   for (const law of LAWS) {
+    // The undying trouble the council only once someone has a robot body.
+    if (law.id === 'undying' && !state.characters.some((c) => c.family && c.fate === 'robot' && c.died === null)) continue;
     const current = lawPreference(h, law.id, state.laws[law.id]);
     for (const o of law.options) {
       const gain = lawPreference(h, law.id, o.id) - current;

@@ -1,3 +1,5 @@
+import { ROBOTS } from '../data/undying';
+import { mayLead, robotBlocked, robotCost } from './undying';
 import { DYNASTY } from '../data/dynasty';
 import { EVENTS, EVENT_DEFS, RANDOM_EVENT_CHANCE, type EventContext } from '../data/events';
 import { HOUSES } from '../data/houses';
@@ -70,11 +72,34 @@ function fateEvent(state: GameState, c: Character, succession?: PendingEvent['su
           { kind: 'note', text: `Advises the house with half of ${c.sex === 'f' ? 'her' : 'his'} skills` },
         ],
       },
-      { label: 'A robot body', effects: [], locked: 'Robot bodies need technology the colony does not have yet.' },
+      ...robotChoices(state, c, !!heir),
     ],
   };
   state.events.push(event);
   return event;
+}
+
+function robotChoices(state: GameState, c: Character, wasHead: boolean): PendingEvent['choices'] {
+  const cost = robotCost(state);
+  const base = [
+    { kind: 'credits' as const, amount: -cost.credits },
+    { kind: 'goods' as const, resource: 'parts' as const, amount: -cost.parts },
+  ];
+  const locked = robotBlocked(state) ?? undefined;
+  const choices: PendingEvent['choices'] = [];
+  if (wasHead && mayLead(state)) {
+    choices.push({
+      label: 'A robot body, and keep the house',
+      effects: [...base, { kind: 'fate', who: c.id, fate: 'robot', lead: true }, { kind: 'note', text: 'The heir must wait. Heirs resent the undying' }],
+      locked,
+    });
+  }
+  choices.push({
+    label: wasHead ? 'A robot body; the heir leads' : 'A robot body',
+    effects: [...base, { kind: 'fate', who: c.id, fate: 'robot' }, { kind: 'note', text: `Needs ${ROBOTS.partsPerSeason} machine part a season, or the body wears out` }],
+    locked,
+  });
+  return choices;
 }
 
 /** Announces a family death, settles succession and asks what becomes of an adult. */
@@ -130,7 +155,7 @@ export function canSeekMatch(state: GameState, charId: number): string | null {
   if (c.spouse !== null && charById(state, c.spouse)?.died === null) return 'Already married';
   const age = ageOf(c, state.turn);
   if (age < 18) return 'Too young to marry';
-  if (age > 60) return 'Past the age of matches';
+  if (age > 60 && c.fate !== 'robot') return 'Past the age of matches';
   if (state.events.some((e) => e.defId === 'proposal')) return 'A proposal is already waiting for an answer';
   if (state.credits < MATCHMAKER_FEE) return `The matchmaker charges ${MATCHMAKER_FEE} credits`;
   return null;
