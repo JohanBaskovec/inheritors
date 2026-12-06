@@ -1,6 +1,7 @@
 import { BUILDINGS } from '../data/buildings';
 import { CLANS } from '../data/clans';
 import { hiredWorkers } from './clans';
+import { weaveDead } from './mystery';
 import { SPORES, weaveMood } from '../data/weave';
 import type { ActionResult } from './actions';
 import { ageOf, chronicle, fullName, livingFamily } from './family';
@@ -12,6 +13,7 @@ import { forestNeighbours, weaveHealth } from './weave';
 
 /** Exposure the colony would gain this season, before masks. */
 export function exposureGain(state: GameState): number {
+  if (weaveDead(state)) return 0;
   let gain = 0;
   state.tiles.forEach((t, i) => {
     if (!t.building) return;
@@ -94,6 +96,7 @@ export function touchedMood(state: GameState): number {
 }
 
 export function canCommune(state: GameState): string | null {
+  if (weaveDead(state)) return 'The Weave is silent';
   if (!voices(state).length) return 'Needs a Touched member of the family';
   if (state.turn - state.weave.communedTurn < SPORES.communeEvery) return 'The Weave thinks slowly: once a year';
   if (state.events.some((e) => e.defId === 'commune')) return 'A communion is already under way';

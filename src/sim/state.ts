@@ -6,7 +6,7 @@ import type { SkillId } from '../data/traits';
 import type { Effect } from './effects';
 import type { TierId } from '../data/tiers';
 
-export const SAVE_VERSION = 11;
+export const SAVE_VERSION = 12;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -221,6 +221,20 @@ export interface Clan {
   giftTurn: number;
 }
 
+/** The mystery of the Weave. */
+export interface MysteryState {
+  /** 0 before it begins; 1 dreams, 2 the voice, 3 the heart, 4 the choice. */
+  chapter: number;
+  /** Turn the current chapter began. */
+  since: number;
+  /** What the Weave asks, decided when its heart is found. */
+  path: 'partnership' | 'atonement' | 'reckoning' | null;
+  /** Tile index of the Weave's heart, once found. */
+  heart: number | null;
+  ending: string | null;
+  endingTurn: number | null;
+}
+
 export interface SporeState {
   /** 0 to 100: how deep the spores have got into the colony. */
   colony: number;
@@ -342,6 +356,7 @@ export interface GameState {
   weave: WeaveState;
   spores: SporeState;
   clans: Clan[];
+  mystery: MysteryState;
   width: number;
   height: number;
   tiles: Tile[];

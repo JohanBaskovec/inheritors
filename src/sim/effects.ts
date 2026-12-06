@@ -1,3 +1,5 @@
+import { ENDINGS } from '../data/mystery';
+import { applyEnding } from './mystery';
 import { enforceUndying, mayLead, partsInStore, robotBlocked, takeParts } from './undying';
 import { changeClanOpinion } from './clans';
 import { BUILDINGS } from '../data/buildings';
@@ -27,6 +29,8 @@ export type Effect =
   | { kind: 'trait'; who: number; trait: string }
   | { kind: 'educate'; who: number; path: string }
   | { kind: 'fate'; who: number; fate: 'gone' | 'uploaded' | 'robot'; lead?: boolean }
+  /** An ending of the mystery of the Weave. */
+  | { kind: 'ending'; id: string }
   /** Wear on a robot body. */
   | { kind: 'wear'; who: number; amount: number }
   /** Hands the house to someone (the heir, from an undying head). */
@@ -86,6 +90,8 @@ export function describe(state: GameState, e: Effect): string | null {
       return `${who(e.who)} leads the house`;
     case 'wear':
       return null;
+    case 'ending':
+      return `Ending: ${ENDINGS[e.id]?.name ?? e.id}`;
     case 'die':
       return `${who(e.who)} dies`;
     case 'marry':
@@ -211,6 +217,9 @@ export function applyEffects(state: GameState, effects: Effect[]) {
             }
           }
         }
+        break;
+      case 'ending':
+        applyEnding(state, e.id);
         break;
       case 'wear':
         if (c && c.fate === 'robot') c.wear = Math.max(0, Math.min(100, (c.wear ?? 0) + e.amount));

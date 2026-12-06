@@ -393,6 +393,23 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
       }
     }
 
+    // The heart of the Weave, once found.
+    const m = s.mystery;
+    if (m && m.heart !== null && m.chapter >= 3 && !m.ending) {
+      const { x, y } = center(m.heart);
+      ctx.save();
+      ctx.shadowColor = '#3fd0c9';
+      ctx.shadowBlur = 16;
+      ctx.strokeStyle = '#7ff3ec';
+      ctx.lineWidth = 2;
+      for (const r of [R * 0.35, R * 0.6]) {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Native villages: domed huts, ringed when under your protection.
     for (const clan of s.clans ?? []) {
       if (clan.gone) continue;

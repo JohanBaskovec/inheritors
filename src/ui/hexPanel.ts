@@ -155,6 +155,9 @@ function emptyView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
     h('header', null, h('h2', null, tile.road ? `${ROADS[tile.road].name} on ${terrain.name.toLowerCase()}` : terrain.name), close),
     h('p', { class: 'muted' }, terrain.description),
   ];
+  if (state.mystery?.heart === index && state.mystery.chapter >= 3 && !state.mystery.ending) {
+    parts.push(h('div', { class: 'status ok' }, 'The heart of the Weave lies under this forest, glowing with slow thought.'));
+  }
   if (tile.road) {
     const road = ROADS[tile.road];
     const to = road.upgradesTo ? ROADS[road.upgradesTo] : null;

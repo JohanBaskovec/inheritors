@@ -12,6 +12,7 @@ import { warSeason } from './war';
 import { harvestBlocked, weaveSeason } from './weave';
 import { sporeSeason, touchedMood } from './spores';
 import { clanSeason, hiredWorkers } from './clans';
+import { mysterySeason } from './mystery';
 import { familySeason } from './dynasty';
 import { rivalSeason } from './rivals';
 import { rollRandomEvent } from './events';
@@ -380,6 +381,7 @@ export function endTurn(state: GameState): GameState {
   if (!next.gameOver) report.war = warSeason(next, rand);
   report.weave = [...weaveSeason(next, report.pollution, rand), ...sporeSeason(next, rand)];
   report.clans = clanSeason(next);
+  if (!next.gameOver) report.weave.push(...mysterySeason(next, rand));
   report.creditsAfter = next.credits;
   if (!next.gameOver) rollRandomEvent(next, rand);
   next.builtThisTurn = [];

@@ -332,7 +332,7 @@ Start with the smallest playable version and add one system per phase, playing t
 
 **Phase 3, still to do:** wars between rival houses; rival traders acting on the market; embargo and monopoly laws; succession law as a choice (chosen heir, council vote); army stacks moving across the map instead of a single field army.
 
-**Phase 4 spec (in progress):** numbers live in `src/data/weave.ts`.
+**Phase 4 spec (built, first pass):** numbers live in `src/data/weave.ts`, `clans.ts`, `undying.ts` and `mystery.ts`.
 
 - **Forests:** the Weave's glowing forests cover open plains away from your landing site (about a sixth of the map). Only harvesters stand in them; roads need them cleared. A healthy Weave (40%+ of its forest left) creeps into empty plains, about one hex every few seasons.
 - **Attitude** toward your house runs from −100 to 100 and is shown only as a mood word (furious, hostile, restless, watchful, calm, welcoming, kindred). Each season it eases by 0.8, up to 40, and is hurt by 0.15 per point of pollution and 0.25 per building at the forest's edge (harvesters and bio-labs excepted). Below 30% health, the dying Weave grows harsher. Clearing a hex costs 40 credits and 8 attitude; burning costs 5 credits, 15 attitude and 3 pollution. **Memory** adds up every harm, forever, for the mystery arc. One region for now: the design's per-region Weave waits for bigger maps.
@@ -360,7 +360,19 @@ Start with the smallest playable version and add one system per phase, playing t
   - **Keeping the house:** a dead head may take a robot body and keep the house while the undying have full rights; the heir must wait. Once the heir is 30, the heir asks for the house. The head can step down, buy their patience (150 credits) or refuse. Refusing makes the heir Resentful (−1 diplomacy, −2 mood); refusing a Resentful heir costs 5 influence and 4 opinion with every house.
   - **Mind glitches,** for uploads and robots (worn bodies more often): restore from a backup (80 credits; robots also lose 15 wear), let it run (50%: the mind becomes Diverged, −1 diplomacy +1 science), or shut it down.
 - **The law of the undying** (rights of the undying): full rights; limited (they may not lead a house, so a robot head hands power to the heir at once); none (no new bodies, and they may not lead or command). The undying inherit only under full rights. The houses bring it to the council only once your family has a robot body: the Technocrats defend the undying, the Stewards and Militarists want them limited.
-- **Saves:** version 11. Version 8 adds forests on free ground and the two new goods; version 9 adds spores, the pact and the communion clock; version 10 places the clans; version 11 adds the law of the undying.
+- **The mystery arc:** four chapters, each opening with a card, then an ending. Endings don't end the campaign; they change it, and they are written into the chronicle.
+  1. **Dreams:** every colonist dreams the same dream, singing or burning depending on what the Weave remembers. It begins when the colony reaches strange dreams (25% spores), when a family member becomes Touched, or by year 6.
+  2. **The voice:** the Weave speaks in words through the Touched. It needs a communion or 3 Touched colonists, at least a year after the dreams.
+  3. **The heart:** from year 10, two years after the voice. The Touched find its heart under the forest farthest from your landing site. The heart is marked on the map and can't be cleared. What the Weave remembers decides what it asks: a partnership (memory under 60), atonement (under 150) or a reckoning, which costs 0.5 attitude a season until the end.
+  4. **The choice:** two years later, it asks. Walking away means it asks again a year later.
+- **Endings:**
+  - **The covenant** needs attitude 40+ (60+ after a reckoning) and a Touched family member. The Weave's attitude rises to at least 60, and a lasting pact holds (clearing forest breaks it).
+  - **The last fire** costs 12 troops and 400 credits. It burns the heart, and the Weave dies: no more attitude, spores, communion or harvests. Two forest hexes crumble each season. Clans lose 50 opinion and the Stewards 30.
+  - **The green dream** needs the colony at 50%+ spores. The whole family becomes Touched (robots excepted), a third of the colony with them, masks come off, the Weave gains 40, and every house loses 20 opinion.
+  - The Weave panel shows the chapter, what it asks and, from the heart on, what each ending needs.
+- **Saves:** version 12. Version 8 adds forests on free ground and the two new goods; version 9 adds spores, the pact and the communion clock; version 10 places the clans; version 11 adds the law of the undying; version 12 the mystery.
+
+**Phase 4, still to do:** a Weave per region on bigger maps; native marriages and Vael characters; robot bodies for rival houses; more chapters and endings once the Weave is playable (Phase 5).
 
 **Open question, orbital port:** the Trade section has an orbital port shipping goods "to the homeworld", but the backstory says the expedition lost contact with its home galaxy. Options: drop the port, make it trade with the orbiting expedition ships instead, or keep it for the orbital visitors who arrive mid-campaign. Not built until decided.
 
@@ -378,7 +390,7 @@ Start with the smallest playable version and add one system per phase, playing t
 - [x] Names: the fungus is called the Weave.
 - [ ] Title: keep "Inheritors"?
 - [ ] Map size for the full game: how many regions and hexes keep turns fast on a phone?
-- [ ] What does the Weave ultimately want, and how many endings does the mystery have? Current idea: it simply wants to spread, so it needs forests and clean water.
+- [ ] What does the Weave ultimately want, and how many endings does the mystery have? Current idea: it simply wants to spread, so it needs forests and clean water. Built for now: three endings (covenant, last fire, green dream), with what it asks depending on its memory of your house.
 - [ ] Natives: what do they look like, how do they live, and what is their relationship with the Weave? Working answer in the game: the Vael, tall and slow, with lichen-patterned skin and spore-lit eyes, living in villages grown from living stalks, all of them Touched and reverent of the Weave. Replace freely.
 
 Decided:

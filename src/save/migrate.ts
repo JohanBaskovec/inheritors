@@ -3,6 +3,7 @@ import { defaultLaws } from '../data/laws';
 import { POLITICS } from '../data/politics';
 import { newRivals } from '../sim/rivals';
 import { newClans } from '../sim/clans';
+import { newMystery } from '../sim/mystery';
 import { FACTIONS } from '../data/factions';
 import { newFamily } from '../sim/dynasty';
 import { chronicle, fullName, head } from '../sim/family';
@@ -111,6 +112,11 @@ export function migrate(save: any): GameState | null {
     // Robot bodies and the rights of the undying.
     save.laws.undying = 'full';
     save.version = 11;
+  }
+  if (save.version === 11) {
+    // The mystery of the Weave.
+    save.mystery = newMystery();
+    save.version = 12;
   }
   return save as GameState;
 }

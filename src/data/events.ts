@@ -11,6 +11,8 @@ import { livingClans } from '../sim/clans';
 import { HOUSES, HOUSE_BY_ID } from './houses';
 import { ageOf, advisors, effectiveSkills, findHeir, fullName, livingFamily } from '../sim/family';
 import { ROBOTS } from './undying';
+import { MYSTERY } from './mystery';
+import { covenantBlocked, dreamBlocked } from '../sim/mystery';
 import type { Effect } from '../sim/effects';
 import { makeSuitor } from '../sim/people';
 import type { EventChoice, GameState } from '../sim/state';
@@ -482,6 +484,83 @@ export const EVENT_DEFS: EventDef[] = [
         choices: [
           { label: 'Let them listen', effects: [{ kind: 'weave', amount: 4 }, { kind: 'skill', who: c.id, skill: 'science', amount: 1 }] },
           { label: 'Keep them from the forest', effects: [{ kind: 'credits', amount: -40 }, { kind: 'weave', amount: -2 }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'mystery_dreams',
+    make(state) {
+      const kind = state.weave.memory < 30;
+      const lead = state.characters.find((x) => x.id === state.headId);
+      return {
+        title: 'Dreams',
+        text: kind
+          ? 'Every colonist woke from the same dream: a forest singing in a language with no words, and a slow, enormous attention turning toward the landing site.'
+          : 'Every colonist woke from the same dream: the forest burning, and something vast counting each stalk that fell. In the dream, it knew the name of your house.',
+        choices: [
+          {
+            label: 'Record the dreams',
+            effects: [...(lead ? [{ kind: 'skill' as const, who: lead.id, skill: 'science' as const, amount: 1 }] : []), { kind: 'note', text: 'Your scholars begin a dream archive' }],
+          },
+          { label: 'Hand out sedatives', effects: [{ kind: 'credits', amount: -40 }, { kind: 'mood', amount: 3 }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'mystery_voice',
+    make(state) {
+      const voice = livingFamily(state).find((x) => x.traits.includes('touched'));
+      return {
+        title: 'The voice',
+        text: `Through ${voice ? voice.name : 'a Touched colonist'}, the Weave speaks in words for the first time. It is one mind, under the whole continent. It remembers your ship coming down: "a burning seed". It asks what your house is.`,
+        choices: [
+          { label: '"We are here to stay"', effects: [{ kind: 'weave', amount: -3 }] },
+          { label: '"We came to learn"', effects: [{ kind: 'weave', amount: 3 }] },
+          { label: 'Say nothing', effects: [{ kind: 'note', text: 'It waits' }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'mystery_heart',
+    make(state) {
+      const m = state.mystery;
+      const wants =
+        m.path === 'partnership'
+          ? 'It wants a partner: a house that speaks with a Touched voice and keeps its trust.'
+          : m.path === 'atonement'
+            ? `It remembers every cut. It wants amends: earn back its trust (attitude ${MYSTERY.covenantAttitude}) before it binds itself to you.`
+            : 'It remembers your house as a fire that walks. It means to overgrow you, and each season its patience thins.';
+      return {
+        title: 'The heart',
+        text: `${m.heart === null ? 'Under the ash of the forests you cleared' : 'Deep under the farthest forest'}, the Touched have found the heart of the Weave: a root mass the size of a mountain, glowing with slow thought. ${wants} In two years it will ask for your answer.`,
+        choices: [
+          { label: 'Promise to answer', effects: [{ kind: 'weave', amount: 2 }] },
+          { label: 'Mark it on the map', effects: [{ kind: 'note', text: 'Your surveyors chart the way to the heart' }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'mystery_choice',
+    make(state) {
+      const m = state.mystery;
+      const heart = m.heart !== null;
+      return {
+        title: 'The choice',
+        text: `The Weave is asking. ${m.path === 'reckoning' ? 'It has all but run out of patience.' : 'It has waited a long time for this.'} What will your house be to it?`,
+        choices: [
+          { label: 'Make the covenant', effects: [{ kind: 'ending', id: 'covenant' }], locked: covenantBlocked(state) ?? undefined },
+          {
+            label: heart ? 'Burn the heart' : 'Let it die',
+            effects: heart
+              ? [{ kind: 'troops', amount: -MYSTERY.fireTroops }, { kind: 'credits', amount: -MYSTERY.fireCredits }, { kind: 'ending', id: 'last_fire' }]
+              : [{ kind: 'ending', id: 'last_fire' }],
+          },
+          { label: 'Breathe with it', effects: [{ kind: 'ending', id: 'green_dream' }], locked: dreamBlocked(state) ?? undefined },
+          { label: 'Not yet', effects: [{ kind: 'note', text: 'It will ask again in a year' }] },
         ],
       };
     },

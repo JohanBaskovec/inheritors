@@ -1,3 +1,4 @@
+import { CHAPTERS, ENDINGS, MYSTERY } from '../data/mystery';
 import type { ActionResult } from '../sim/actions';
 import { clansPanel } from './clans';
 import { HOUSES, HOUSE_BY_ID, lawPreference } from '../data/houses';
@@ -357,6 +358,29 @@ function sporesSection(state: GameState, actions: HouseActions): HTMLElement[] {
   return out.filter((x): x is HTMLElement => !!x);
 }
 
+function mysterySection(state: GameState): HTMLElement[] {
+  const m = state.mystery;
+  if (!m || m.chapter === 0) return [];
+  const path =
+    m.path === 'partnership'
+      ? 'It wants a partner with a Touched voice.'
+      : m.path === 'atonement'
+        ? 'It wants amends before it will trust you.'
+        : m.path === 'reckoning'
+          ? 'It means to overgrow you; its patience thins each season.'
+          : null;
+  const out: (HTMLElement | null)[] = [
+    h('h3', null, 'The mystery'),
+    m.ending
+      ? h('div', { class: 'status ok' }, `${ENDINGS[m.ending].name}. ${ENDINGS[m.ending].text}`)
+      : h('p', null, `Chapter ${m.chapter} of 4: ${CHAPTERS[m.chapter].toLowerCase()}.${path ? ` ${path}` : ''}`),
+    !m.ending && m.chapter >= 3
+      ? h('p', { class: 'muted' }, `Endings: the covenant (attitude ${m.path === 'reckoning' ? MYSTERY.covenantAttitudeReckoning : MYSTERY.covenantAttitude}+ and a Touched voice), the last fire (${MYSTERY.fireTroops} troops and ${MYSTERY.fireCredits} cr to burn its heart), or the green dream (colony spores ${MYSTERY.dreamSpores}%+).`)
+      : null,
+  ];
+  return out.filter((x): x is HTMLElement => !!x);
+}
+
 function weavePanel(state: GameState, actions: HouseActions): HTMLElement {
   const w = state.weave;
   const edge = forestNeighbours(state).length;
@@ -389,5 +413,6 @@ function weavePanel(state: GameState, actions: HouseActions): HTMLElement {
         : 'It is one mind, and it never forgets what your house has done. Without the Touched, you read its mood only from the outside.',
     ),
     ...sporesSection(state, actions),
+    ...mysterySection(state),
   );
 }

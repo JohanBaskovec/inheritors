@@ -3,6 +3,7 @@ import type { ActionResult } from './actions';
 import { chronicle } from './family';
 import { breakPact } from './spores';
 import { clansHearClearing, villageBlock } from './clans';
+import { weaveDead } from './mystery';
 import { distance, neighbors, toCoord } from './hex';
 import { createRng } from './rng';
 import { recipeAt } from './recipe';
@@ -84,6 +85,7 @@ export function canClear(state: GameState, index: number, burn: boolean): string
   if (t.building) return 'Remove the building first';
   const village = villageBlock(state, index);
   if (village) return village;
+  if (state.mystery?.heart === index && !state.mystery.ending) return 'The heart of the Weave is not cut down with axes';
   const cost = burn ? WEAVE.burnCost : WEAVE.clearCost;
   if (state.credits < cost) return `Costs ${cost} credits, you have ${state.credits}`;
   return null;
@@ -111,6 +113,7 @@ export function clearForest(state: GameState, index: number, burn: boolean): Act
  */
 export function weaveSeason(state: GameState, pollution: number, rand: () => number): string[] {
   const news: string[] = [];
+  if (weaveDead(state)) return news;
   const w = state.weave;
   const before = w.attitude;
   const harm = pollution * WEAVE.harmPerPollution + forestNeighbours(state).length * WEAVE.harmPerNeighbour;
@@ -141,6 +144,7 @@ export function weaveSeason(state: GameState, pollution: number, rand: () => num
 /** Harvesters gather only while the Weave tolerates you. */
 export function harvestBlocked(state: GameState, index: number): string | null {
   if (state.tiles[index].building !== 'harvester') return null;
+  if (weaveDead(state)) return 'the Weave is dead; nothing grows';
   return state.weave.attitude < WEAVE.harvestMin ? 'the Weave withholds its growth' : null;
 }
 

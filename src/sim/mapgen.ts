@@ -3,6 +3,7 @@ import { defaultLaws } from '../data/laws';
 import { POLITICS } from '../data/politics';
 import { newRivals } from './rivals';
 import { newClans } from './clans';
+import { newMystery } from './mystery';
 import { newFamily } from './dynasty';
 import { chronicle, fullName, head } from './family';
 import { stateRand } from './rng';
@@ -153,6 +154,7 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     weave: { attitude: 0, memory: 0, initialForests: 1, lastChange: 0, pactUntil: 0, communedTurn: -99 },
     spores: { colony: 0, touched: 0, masks: false, familyMasks: false },
     clans: [],
+    mystery: newMystery(),
   };
   const rand = stateRand(state);
   newWeave(state);
