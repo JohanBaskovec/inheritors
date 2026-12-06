@@ -2,6 +2,7 @@ import { CONFIG } from '../data/config';
 import { FACTIONS } from '../data/factions';
 import type { TerrainId } from '../data/terrain';
 import { distance, neighbors, toCoord, toIndex } from './hex';
+import { newMarket } from './market';
 import { createRng } from './rng';
 import { SAVE_VERSION, type GameState, type Tile } from './state';
 
@@ -44,18 +45,17 @@ export function generateTerrain(seed: number, width: number, height: number): Te
   });
 }
 
-/** Picks a plains hex near the center and makes sure rock is close by. */
+/** Picks a plains hex near the center and makes sure rock and ice are close by. */
 function placeLanding(terrain: TerrainId[], width: number, height: number): number {
   const center = { col: Math.floor(width / 2), row: Math.floor(height / 2) };
+  const countNear = (at: number, t: TerrainId, radius: number) =>
+    terrain.filter((t2, j) => t2 === t && distance(toCoord(at, width), toCoord(j, width)) <= radius).length;
   let best = -1;
   let bestScore = Infinity;
   terrain.forEach((t, i) => {
     if (t !== 'plains') return;
-    const c = toCoord(i, width);
-    const nearRock = terrain.filter(
-      (t2, j) => t2 === 'rock' && distance(c, toCoord(j, width)) <= CONFIG.landingRockRadius,
-    ).length;
-    const score = distance(c, center) * 2 - Math.min(nearRock, CONFIG.landingRockMin);
+    let score = distance(toCoord(i, width), center) * 2;
+    for (const need of CONFIG.landingNear) score -= Math.min(countNear(i, need.terrain, need.radius), need.min);
     if (score < bestScore) {
       bestScore = score;
       best = i;
@@ -65,20 +65,20 @@ function placeLanding(terrain: TerrainId[], width: number, height: number): numb
     best = toIndex(center, width);
     terrain[best] = 'plains';
   }
-  // Guarantee a few rock hexes within reach, at distance 2 so there's room to build.
+  // Keep the landing site's neighbours buildable plains.
+  for (const n of neighbors(best, width, height)) terrain[n] = 'plains';
+  // Guarantee nearby rock and ice, at distance 2 or more so there's room to build.
   const landing = toCoord(best, width);
-  let rockCount = terrain.filter(
-    (t, j) => t === 'rock' && distance(landing, toCoord(j, width)) <= CONFIG.landingRockRadius,
-  ).length;
-  for (let j = 0; j < terrain.length && rockCount < CONFIG.landingRockMin; j++) {
-    if (terrain[j] === 'plains' && distance(landing, toCoord(j, width)) === 2) {
-      terrain[j] = 'rock';
-      rockCount++;
+  for (const need of CONFIG.landingNear) {
+    let count = countNear(best, need.terrain, need.radius);
+    for (let d = 2; d <= need.radius && count < need.min; d++) {
+      for (let j = 0; j < terrain.length && count < need.min; j++) {
+        if (terrain[j] === 'plains' && distance(landing, toCoord(j, width)) === d) {
+          terrain[j] = need.terrain;
+          count++;
+        }
+      }
     }
-  }
-  // Keep the landing site's neighbours buildable.
-  for (const n of neighbors(best, width, height)) {
-    if (terrain[n] === 'ice') terrain[n] = 'plains';
   }
   return best;
 }
@@ -88,19 +88,29 @@ export function newGame(seed: number, factionId = 'house'): GameState {
   const { mapWidth: width, mapHeight: height } = CONFIG;
   const terrain = generateTerrain(seed, width, height);
   const landingSite = placeLanding(terrain, width, height);
-  const tiles: Tile[] = terrain.map((t) => ({ terrain: t, building: null, road: false, stock: {} }));
-  const start = [landingSite, ...neighbors(landingSite, width, height)].filter(
-    (i) => tiles[i].terrain === 'plains',
-  );
+  const tiles: Tile[] = terrain.map((t) => ({
+    terrain: t,
+    building: null,
+    tier: 'manual',
+    road: false,
+    stock: {},
+  }));
+  const start = [landingSite, ...neighbors(landingSite, width, height)];
   faction.startingBuildings.forEach((b, k) => {
     if (start[k] !== undefined) tiles[start[k]].building = b;
   });
+  tiles[landingSite].stock = { ...faction.startingStock };
   return {
     version: SAVE_VERSION,
     seed,
+    rngState: seed ^ 0x9e3779b9,
     factionId,
     turn: 0,
     credits: faction.startingCredits,
+    population: faction.startingPopulation,
+    mood: 60,
+    pollution: 0,
+    market: newMarket(),
     width,
     height,
     tiles,

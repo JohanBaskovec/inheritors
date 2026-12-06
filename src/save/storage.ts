@@ -1,4 +1,5 @@
-import { SAVE_VERSION, type GameState } from '../sim/state';
+import type { GameState } from '../sim/state';
+import { migrate } from './migrate';
 
 const DB_NAME = 'inheritors';
 const STORE = 'saves';
@@ -15,15 +16,6 @@ function openDb(): Promise<IDBDatabase> {
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 const db = () => (dbPromise ??= openDb());
-
-/**
- * Brings an old save up to the current version. Add a step here whenever
- * GameState changes shape, so saves from earlier builds keep working.
- */
-export function migrate(save: GameState): GameState | null {
-  if (typeof save?.version !== 'number' || save.version > SAVE_VERSION) return null;
-  return save;
-}
 
 export async function saveGame(state: GameState): Promise<void> {
   const d = await db();

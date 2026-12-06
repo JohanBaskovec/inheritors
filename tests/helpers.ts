@@ -1,23 +1,37 @@
 import { CONFIG } from '../src/data/config';
+import { build, buildRoad, demolish, setOrder, upgrade } from '../src/sim/actions';
+import { toIndex } from '../src/sim/hex';
+import { newMarket } from '../src/sim/market';
 import type { GameState, Tile } from '../src/sim/state';
 import { SAVE_VERSION } from '../src/sim/state';
 
-/** An all-plains test map with the given rock tiles and no buildings. */
-export function blankState(rock: number[] = [], credits = 1000): GameState {
+export const at = (col: number, row: number) => toIndex({ col, row }, CONFIG.mapWidth);
+
+/** An all-plains test map with the given rock and ice tiles and no buildings. */
+export function blankState(
+  opts: { rock?: number[]; ice?: number[]; credits?: number; population?: number } = {},
+): GameState {
+  const { rock = [], ice = [], credits = 1000, population = 20 } = opts;
   const width = CONFIG.mapWidth;
   const height = CONFIG.mapHeight;
   const tiles: Tile[] = Array.from({ length: width * height }, (_, i) => ({
-    terrain: rock.includes(i) ? 'rock' : 'plains',
+    terrain: rock.includes(i) ? 'rock' : ice.includes(i) ? 'ice' : 'plains',
     building: null,
+    tier: 'manual',
     road: false,
     stock: {},
   }));
   return {
     version: SAVE_VERSION,
     seed: 1,
+    rngState: 1,
     factionId: 'house',
     turn: 0,
     credits,
+    population,
+    mood: 60,
+    pollution: 0,
+    market: newMarket(),
     width,
     height,
     tiles,
@@ -28,3 +42,16 @@ export function blankState(rock: number[] = [], credits = 1000): GameState {
     goalReachedTurn: null,
   };
 }
+
+type Step = (s: GameState) => ReturnType<typeof build>;
+
+export function apply(state: GameState, ...steps: Step[]): GameState {
+  for (const step of steps) {
+    const r = step(state);
+    if (!r.ok) throw new Error(r.error);
+    state = r.state;
+  }
+  return state;
+}
+
+export { build, buildRoad, demolish, setOrder, upgrade };

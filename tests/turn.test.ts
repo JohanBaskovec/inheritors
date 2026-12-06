@@ -1,26 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { build, buildRoad, demolish } from '../src/sim/actions';
-import { toIndex } from '../src/sim/hex';
 import type { GameState } from '../src/sim/state';
 import { endTurn } from '../src/sim/turn';
-import { blankState } from './helpers';
-
-const at = (col: number, row: number) => toIndex({ col, row }, 20);
-
-function apply(state: GameState, ...steps: ((s: GameState) => ReturnType<typeof build>)[]) {
-  for (const step of steps) {
-    const r = step(state);
-    if (!r.ok) throw new Error(r.error);
-    state = r.state;
-  }
-  return state;
-}
+import { apply, at, blankState, build, buildRoad, demolish } from './helpers';
 
 /** Generator, mine, smelter and depot in a tight cluster: one network. */
-function chain(): GameState {
+function chain(population = 20): GameState {
   const mine = at(5, 5);
   return apply(
-    blankState([mine]),
+    blankState({ rock: [mine], population }),
     (s) => build(s, at(4, 5), 'generator'),
     (s) => build(s, mine, 'mine'),
     (s) => build(s, at(6, 5), 'smelter'),
@@ -30,9 +17,10 @@ function chain(): GameState {
 
 describe('building', () => {
   it('charges the cost and checks terrain and credits', () => {
-    const s = blankState([at(1, 1)], 100);
+    const s = blankState({ rock: [at(1, 1)], ice: [at(3, 3)], credits: 100 });
     expect(build(s, at(2, 2), 'mine')).toEqual({ ok: false, error: 'Needs rock' });
     expect(build(s, at(1, 1), 'generator')).toEqual({ ok: false, error: 'Needs plains' });
+    expect(build(s, at(2, 2), 'purifier')).toEqual({ ok: false, error: 'Needs ice' });
     expect(build(s, at(2, 2), 'smelter').ok).toBe(false);
     const r = build(s, at(1, 1), 'mine');
     expect(r.ok && r.state.credits).toBe(50);
@@ -45,10 +33,13 @@ describe('building', () => {
     expect(s.credits).toBe(1000);
   });
 
-  it('demolish refunds half', () => {
-    const s = apply(blankState(), (s) => build(s, at(2, 2), 'smelter'), (s) => demolish(s, at(2, 2)));
-    expect(s.credits).toBe(1000 - 120 + 60);
+  it('demolish refunds half and keeps stored goods in the network', () => {
+    let s = apply(blankState(), (s) => build(s, at(2, 2), 'smelter'), (s) => build(s, at(3, 2), 'generator'));
+    s.tiles[at(2, 2)].stock = { ore: 7 };
+    s = apply(s, (s) => demolish(s, at(2, 2)));
+    expect(s.credits).toBe(1000 - 200 + 60);
     expect(s.tiles[at(2, 2)].building).toBeNull();
+    expect(s.tiles[at(3, 2)].stock).toEqual({ ore: 7 });
   });
 });
 
@@ -57,12 +48,22 @@ describe('a season', () => {
     const s = endTurn(chain());
     const r = s.lastReport!;
     expect(r.produced).toEqual({ power: 6, ore: 4, alloy: 2 });
-    expect(r.sold).toEqual([{ resource: 'alloy', amount: 2, price: 40, earned: 80 }]);
+    expect(r.trades).toEqual([{ resource: 'alloy', amount: 2, price: 40 }]);
     expect(s.credits).toBe(1000 - 310 + 80);
     expect(r.finished).toEqual(['generator', 'mine', 'smelter', 'depot']);
     expect(r.stopped).toEqual([]);
     expect(s.turn).toBe(1);
     expect(s.builtThisTurn).toEqual([]);
+  });
+
+  it('is deterministic', () => {
+    let a = chain();
+    let b = chain();
+    for (let k = 0; k < 20; k++) {
+      a = endTurn(a);
+      b = endTurn(b);
+    }
+    expect(a).toEqual(b);
   });
 
   it('stops a building with a reason when power is short', () => {
@@ -75,7 +76,7 @@ describe('a season', () => {
   it('does not share goods between unconnected buildings', () => {
     const mine = at(2, 2);
     const s = apply(
-      blankState([mine]),
+      blankState({ rock: [mine] }),
       (s) => build(s, at(3, 2), 'generator'),
       (s) => build(s, mine, 'mine'),
       (s) => build(s, at(10, 2), 'generator'),
@@ -88,7 +89,7 @@ describe('a season', () => {
   it('connects distant buildings with roads', () => {
     const mine = at(2, 2);
     let s = apply(
-      blankState([mine]),
+      blankState({ rock: [mine] }),
       (s) => build(s, at(3, 2), 'generator'),
       (s) => build(s, mine, 'mine'),
       (s) => build(s, at(8, 2), 'generator'),
@@ -101,18 +102,15 @@ describe('a season', () => {
 
   it('stores leftovers up to the cap and wastes the rest', () => {
     const mine = at(5, 5);
-    let s = apply(blankState([mine]), (s) => build(s, at(4, 5), 'generator'), (s) => build(s, mine, 'mine'));
+    let s = apply(
+      blankState({ rock: [mine], population: 3 }),
+      (s) => build(s, at(4, 5), 'generator'),
+      (s) => build(s, mine, 'mine'),
+    );
+    s.tiles[at(4, 5)].stock = { food: 50 };
     for (let k = 0; k < 13; k++) s = endTurn(s);
-    expect(s.tiles[at(4, 5)].stock).toEqual({ ore: 50 });
+    expect(s.tiles[at(4, 5)].stock.ore).toBe(50);
     expect(s.lastReport!.wasted).toEqual({ ore: 2 });
-  });
-
-  it('keeps stored ore for the next season', () => {
-    const mine = at(5, 5);
-    let s = apply(blankState([mine]), (s) => build(s, at(4, 5), 'generator'), (s) => build(s, mine, 'mine'));
-    s = endTurn(s);
-    expect(s.tiles[at(4, 5)].stock).toEqual({ ore: 4 });
-    // Power is not storable.
     expect(s.tiles[at(4, 5)].stock.power).toBeUndefined();
   });
 

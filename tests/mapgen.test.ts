@@ -9,16 +9,20 @@ describe('map generation', () => {
     expect(newGame(42).tiles).not.toEqual(newGame(43).tiles);
   });
 
-  it('starts with a generator, credits and rock near the landing site', () => {
+  it('starts with a generator, food, colonists and rock and ice near the landing site', () => {
     for (let seed = 1; seed <= 50; seed++) {
       const g = newGame(seed);
-      expect(g.credits).toBe(500);
+      expect(g.credits).toBe(600);
+      expect(g.population).toBe(8);
       expect(g.tiles[g.landingSite].building).toBe('generator');
+      expect(g.tiles[g.landingSite].stock.food).toBe(30);
       const here = toCoord(g.landingSite, g.width);
-      const rock = g.tiles.filter(
-        (t, i) => t.terrain === 'rock' && distance(here, toCoord(i, g.width)) <= CONFIG.landingRockRadius,
-      );
-      expect(rock.length).toBeGreaterThanOrEqual(CONFIG.landingRockMin);
+      for (const need of CONFIG.landingNear) {
+        const near = g.tiles.filter(
+          (t, i) => t.terrain === need.terrain && distance(here, toCoord(i, g.width)) <= need.radius,
+        );
+        expect(near.length, `seed ${seed} ${need.terrain}`).toBeGreaterThanOrEqual(need.min);
+      }
     }
   });
 

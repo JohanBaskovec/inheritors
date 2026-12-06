@@ -1,0 +1,27 @@
+import { FACTIONS } from '../data/factions';
+import { newMarket } from '../sim/market';
+import { SAVE_VERSION, type GameState } from '../sim/state';
+
+/**
+ * Brings an old save up to the current version, one step at a time. Add a
+ * step whenever GameState changes shape, so saves from earlier builds keep working.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function migrate(save: any): GameState | null {
+  if (typeof save?.version !== 'number' || save.version > SAVE_VERSION) return null;
+  if (save.version === 1) {
+    // Phase 1: colonists, automation tiers and the dynamic market.
+    const faction = FACTIONS[save.factionId] ?? FACTIONS.house;
+    for (const t of save.tiles) t.tier = 'manual';
+    save.rngState = (save.seed ^ 0x9e3779b9) >>> 0;
+    save.population = faction.startingPopulation;
+    save.mood = 60;
+    save.pollution = 0;
+    save.market = newMarket();
+    const food = save.tiles[save.landingSite].stock;
+    food.food = (food.food ?? 0) + (faction.startingStock.food ?? 0);
+    save.lastReport = null;
+    save.version = 2;
+  }
+  return save as GameState;
+}

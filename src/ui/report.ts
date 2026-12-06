@@ -1,0 +1,103 @@
+import { BUILDINGS, type BuildingId } from '../data/buildings';
+import { CONFIG } from '../data/config';
+import { FACTIONS } from '../data/factions';
+import { RESOURCES, RESOURCE_IDS } from '../data/resources';
+import { dateLabel, seasonName, type GameState, type SeasonReport } from '../sim/state';
+import { h } from './dom';
+import { plural, signed } from './format';
+
+/** The season report card. `onShow` jumps to a building; `onClose` continues. */
+export function reportCard(state: GameState, r: SeasonReport, onShow: (index: number) => void, onClose: () => void) {
+  const items: Node[] = [];
+  const section = (title: string, lis: (Node | null)[]) => {
+    const real = lis.filter((x): x is Node => x !== null);
+    if (real.length) items.push(h('h3', null, title), h('ul', null, ...real));
+  };
+  const lower = (res: keyof typeof RESOURCES) => RESOURCES[res].name.toLowerCase();
+
+  const counts = new Map<BuildingId, number>();
+  r.finished.forEach((b) => counts.set(b, (counts.get(b) ?? 0) + 1));
+  section(
+    'Construction',
+    [...counts].map(([b, n]) => h('li', null, `${n > 1 ? `${n} × ` : ''}${BUILDINGS[b].name} finished.`)),
+  );
+
+  section(
+    'Production',
+    RESOURCE_IDS.filter((res) => r.produced[res] || r.consumed[res]).map((res) =>
+      h(
+        'li',
+        null,
+        `${RESOURCES[res].name} ${signed(r.produced[res] ?? 0)}`,
+        r.consumed[res] ? h('span', { class: 'muted' }, ` · used ${r.consumed[res]}`) : null,
+      ),
+    ),
+  );
+
+  const c = r.colonists;
+  section('Colonists', [
+    h('li', null, `Ate ${c.foodEaten} of ${c.foodNeeded} food needed.`),
+    c.born ? h('li', null, `${plural(c.born, 'child', 'children')} born.`) : null,
+    c.arrived ? h('li', { class: 'teal' }, `A survivor pod from the lost expedition landed: ${plural(c.arrived, 'colonist')} joined.`) : null,
+    c.left ? h('li', { class: 'warn' }, `${plural(c.left, 'colonist')} left the colony or died.`) : null,
+    c.striking ? h('li', { class: 'warn' }, 'Colonists are striking: only three quarters work.') : null,
+    h('li', null, `Mood ${c.mood} (${c.moodReasons.join(', ')}). Colonists: ${c.before} → ${c.after}.`),
+  ]);
+
+  section('Market', [
+    ...r.trades.map((t) =>
+      t.amount > 0
+        ? h('li', null, `Sold ${t.amount} ${lower(t.resource)} at ${t.price}: `, h('span', { class: 'amber' }, `+${t.amount * t.price} credits`))
+        : h('li', null, `Bought ${-t.amount} ${lower(t.resource)} at ${t.price}: −${-t.amount * t.price} credits`),
+    ),
+    h(
+      'li',
+      { class: 'muted' },
+      'Next season: ',
+      r.prices.map((p) => `${lower(p.resource)} ${p.price}${p.change ? ` (${signed(p.change)})` : ''}`).join(', '),
+      '.',
+    ),
+  ]);
+
+  const problems: Node[] = r.stopped.map((s) =>
+    h(
+      'li',
+      { class: 'warn' },
+      `${BUILDINGS[s.building].name} stopped: ${s.reason}.`,
+      h('button', { onclick: () => onShow(s.index) }, 'Show'),
+    ),
+  );
+  for (const res of RESOURCE_IDS) {
+    if (r.wasted[res]) {
+      problems.push(h('li', { class: 'warn' }, `${r.wasted[res]} ${lower(res)} wasted: storage full (max ${CONFIG.storageCap}).`));
+    }
+  }
+  section('Problems', problems);
+
+  const delta = r.creditsAfter - r.creditsBefore;
+  items.push(
+    h('h3', null, 'Credits'),
+    h(
+      'p',
+      { class: 'big' },
+      `${r.creditsBefore.toLocaleString()} → ${r.creditsAfter.toLocaleString()} `,
+      h('span', { class: delta >= 0 ? 'amber' : 'muted' }, `(${signed(delta)})`),
+    ),
+  );
+  if (r.goalReachedThisSeason) {
+    items.push(
+      h(
+        'div',
+        { class: 'status ok' },
+        `Goal reached: ${CONFIG.goalCredits.toLocaleString()} credits in ${state.goalReachedTurn} seasons. The colony will remember ${FACTIONS[state.factionId].name}.`,
+      ),
+    );
+  }
+
+  return h(
+    'div',
+    { class: 'card' },
+    h('div', { class: 'body' }, h('h1', null, `${dateLabel(r.turn)} report`), ...items),
+    h('div', { class: 'foot' }, h('button', { class: 'primary', onclick: onClose }, `Continue to ${seasonName(r.turn + 1).toLowerCase()}`)),
+  );
+}

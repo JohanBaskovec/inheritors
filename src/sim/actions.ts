@@ -1,7 +1,10 @@
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { CONFIG } from '../data/config';
 import { FACTIONS } from '../data/factions';
-import type { GameState } from './state';
+import type { ResourceId } from '../data/resources';
+import { nextTier } from '../data/tiers';
+import { networkOf, networkStock } from './network';
+import type { GameState, MarketOrder } from './state';
 
 export type ActionResult = { ok: true; state: GameState } | { ok: false; error: string };
 
@@ -28,6 +31,7 @@ export function build(state: GameState, index: number, id: BuildingId): ActionRe
   const next = clone(state);
   const tile = next.tiles[index];
   tile.building = id;
+  tile.tier = 'manual';
   tile.road = false;
   next.credits -= BUILDINGS[id].cost;
   next.builtThisTurn.push(id);
@@ -54,13 +58,57 @@ export function buildRoad(state: GameState, index: number): ActionResult {
   return { ok: true, state: next };
 }
 
+/** Cost of the next automation tier for the building on a tile, or null if none. */
+export function upgradeCost(state: GameState, index: number): { credits: number; parts: number } | null {
+  const tile = state.tiles[index];
+  if (!tile.building || !BUILDINGS[tile.building].upgradable) return null;
+  const tier = nextTier(tile.tier);
+  if (!tier?.upgrade) return null;
+  return {
+    credits: Math.round(BUILDINGS[tile.building].cost * tier.upgrade.costFactor),
+    parts: tier.upgrade.parts,
+  };
+}
+
+export function canUpgrade(state: GameState, index: number): string | null {
+  const cost = upgradeCost(state, index);
+  if (!cost) return 'Cannot be upgraded further';
+  if (state.credits < cost.credits) return `Costs ${cost.credits} credits, you have ${state.credits}`;
+  const net = networkOf(state, index);
+  const parts = net ? (networkStock(state, net.buildings).parts ?? 0) : 0;
+  if (parts < cost.parts) return `Needs ${cost.parts} machine parts in this network, has ${parts}`;
+  return null;
+}
+
+/** Moves a building up one automation tier, paying credits and machine parts from its network. */
+export function upgrade(state: GameState, index: number): ActionResult {
+  const error = canUpgrade(state, index);
+  if (error) return { ok: false, error };
+  const cost = upgradeCost(state, index)!;
+  const next = clone(state);
+  const tile = next.tiles[index];
+  tile.tier = nextTier(tile.tier)!.id;
+  next.credits -= cost.credits;
+  let parts = cost.parts;
+  for (const i of networkOf(next, index)!.buildings) {
+    const have = next.tiles[i].stock.parts ?? 0;
+    const take = Math.min(have, parts);
+    if (take) next.tiles[i].stock.parts = have - take;
+    parts -= take;
+  }
+  return { ok: true, state: next };
+}
+
 export function demolishRefund(state: GameState, index: number): number {
   const tile = state.tiles[index];
   const cost = tile.building ? BUILDINGS[tile.building].cost : tile.road ? CONFIG.roadCost : 0;
   return Math.floor(cost * CONFIG.demolishRefund);
 }
 
-/** Removes the building or road on a tile. Goods stored there are lost. */
+/**
+ * Removes the building or road on a tile. Goods stored on a demolished
+ * building move to another building in its network, if there is one.
+ */
 export function demolish(state: GameState, index: number): ActionResult {
   const tile = state.tiles[index];
   if (!tile.building && !tile.road) return { ok: false, error: 'Nothing to demolish' };
@@ -68,13 +116,25 @@ export function demolish(state: GameState, index: number): ActionResult {
   const t = next.tiles[index];
   next.credits += demolishRefund(state, index);
   if (t.building) {
+    const heir = networkOf(state, index)?.buildings.find((i) => i !== index);
+    if (heir !== undefined) {
+      const dest = next.tiles[heir].stock;
+      for (const [r, n] of Object.entries(t.stock)) dest[r as ResourceId] = (dest[r as ResourceId] ?? 0) + n;
+    }
     const k = next.builtThisTurn.indexOf(t.building);
     if (k >= 0) next.builtThisTurn.splice(k, 1);
     t.building = null;
+    t.tier = 'manual';
     t.stock = {};
     delete next.status[index];
   } else {
     t.road = false;
   }
+  return { ok: true, state: next };
+}
+
+export function setOrder(state: GameState, resource: ResourceId, order: MarketOrder): ActionResult {
+  const next = clone(state);
+  next.market.orders[resource] = { mode: order.mode, amount: Math.max(0, Math.round(order.amount)) };
   return { ok: true, state: next };
 }

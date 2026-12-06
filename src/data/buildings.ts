@@ -1,7 +1,15 @@
 import type { ResourceId } from './resources';
 import type { TerrainId } from './terrain';
 
-export type BuildingId = 'generator' | 'mine' | 'smelter' | 'depot';
+export type BuildingId =
+  | 'generator'
+  | 'purifier'
+  | 'hydroponics'
+  | 'mine'
+  | 'smelter'
+  | 'fabricator'
+  | 'habitat'
+  | 'depot';
 
 export type Amounts = Partial<Record<ResourceId, number>>;
 
@@ -10,18 +18,27 @@ export interface BuildingDef {
   name: string;
   cost: number;
   terrain: TerrainId[];
+  /** Colonists needed to run it at the manual tier. */
+  crew: number;
   /** Consumed per season to run. */
   inputs: Amounts;
   /** Produced per season when running. */
   outputs: Amounts;
-  /** Sells up to `max` units of a good per season at its price. */
-  sells?: { resource: ResourceId; max: number };
+  /** Colonists it houses. */
+  housing?: number;
+  /** Goods a trade depot can buy or sell per season, in total. */
+  tradeCapacity?: number;
+  /** Extra output per neighbouring building of a kind, up to a maximum. */
+  bonus?: { neighbor: BuildingId; perNeighbor: Amounts; max: number };
+  /** Whether automation tiers apply. */
+  upgradable: boolean;
   description: string;
 }
 
 /**
- * The order of this list is the order buildings run each season, so goods
- * made earlier in the chain can be used later in the same season.
+ * The order of this list is the order buildings get crews and run each
+ * season: power and food first, then each chain from raw goods to finished
+ * ones, so goods made earlier can be used later in the same season.
  */
 export const BUILDING_LIST: BuildingDef[] = [
   {
@@ -29,37 +46,92 @@ export const BUILDING_LIST: BuildingDef[] = [
     name: 'Generator',
     cost: 80,
     terrain: ['plains'],
+    crew: 1,
     inputs: {},
     outputs: { power: 6 },
+    upgradable: true,
     description: 'Burns reactor fuel from the landing ships.',
+  },
+  {
+    id: 'purifier',
+    name: 'Purifier',
+    cost: 70,
+    terrain: ['ice'],
+    crew: 1,
+    inputs: { power: 2 },
+    outputs: { water: 4 },
+    upgradable: true,
+    description: 'Melts and filters ice into water.',
+  },
+  {
+    id: 'hydroponics',
+    name: 'Hydroponics',
+    cost: 100,
+    terrain: ['plains'],
+    crew: 1,
+    inputs: { power: 2, water: 2 },
+    outputs: { food: 4 },
+    bonus: { neighbor: 'purifier', perNeighbor: { food: 1 }, max: 1 },
+    upgradable: true,
+    description: 'Grows food under lamps. +1 food next to a purifier.',
   },
   {
     id: 'mine',
     name: 'Mine',
     cost: 50,
     terrain: ['rock'],
+    crew: 2,
     inputs: { power: 2 },
     outputs: { ore: 4 },
-    description: 'Digs ore out of rock deposits.',
+    bonus: { neighbor: 'mine', perNeighbor: { ore: 1 }, max: 2 },
+    upgradable: true,
+    description: 'Digs ore out of rock. +1 ore per neighbouring mine, up to +2.',
   },
   {
     id: 'smelter',
     name: 'Smelter',
     cost: 120,
     terrain: ['plains'],
+    crew: 2,
     inputs: { power: 3, ore: 4 },
     outputs: { alloy: 2 },
+    upgradable: true,
     description: 'Turns ore into alloy.',
+  },
+  {
+    id: 'fabricator',
+    name: 'Fabricator',
+    cost: 200,
+    terrain: ['plains'],
+    crew: 3,
+    inputs: { power: 3, alloy: 2 },
+    outputs: { parts: 1 },
+    upgradable: true,
+    description: 'Machines alloy into parts, needed for automation.',
+  },
+  {
+    id: 'habitat',
+    name: 'Habitat',
+    cost: 60,
+    terrain: ['plains'],
+    crew: 0,
+    inputs: {},
+    outputs: {},
+    housing: 6,
+    upgradable: false,
+    description: 'Homes for 6 colonists.',
   },
   {
     id: 'depot',
     name: 'Trade depot',
     cost: 60,
     terrain: ['plains'],
+    crew: 1,
     inputs: {},
     outputs: {},
-    sells: { resource: 'alloy', max: 6 },
-    description: 'Sells alloy to the colony market.',
+    tradeCapacity: 10,
+    upgradable: true,
+    description: 'Buys and sells goods on the colony market, following your market orders.',
   },
 ];
 

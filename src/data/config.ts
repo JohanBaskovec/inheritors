@@ -1,4 +1,4 @@
-// Global balance and setup numbers for the Phase 0 prototype.
+// Global balance and setup numbers.
 
 export const CONFIG = {
   mapWidth: 20,
@@ -10,7 +10,9 @@ export const CONFIG = {
   demolishRefund: 0.5,
   goalCredits: 5000,
   goalSeasons: 40,
-  /** Minimum rock hexes guaranteed within `landingRockRadius` of the landing site. */
-  landingRockMin: 3,
-  landingRockRadius: 3,
+  /** Terrain guaranteed near the landing site: at least `min` hexes within `radius`. */
+  landingNear: [
+    { terrain: 'rock', min: 3, radius: 3 },
+    { terrain: 'ice', min: 2, radius: 4 },
+  ] as const,
 };

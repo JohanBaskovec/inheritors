@@ -1,0 +1,163 @@
+import { BUILDINGS, type BuildingDef } from '../data/buildings';
+import { CONFIG } from '../data/config';
+import { FACTIONS } from '../data/factions';
+import { TERRAIN } from '../data/terrain';
+import { TIERS, nextTier } from '../data/tiers';
+import {
+  build,
+  buildRoad,
+  canBuild,
+  canBuildRoad,
+  canUpgrade,
+  demolish,
+  demolishRefund,
+  upgrade,
+  upgradeCost,
+} from '../sim/actions';
+import { networkOf, networkStock } from '../sim/network';
+import { recipeAt } from '../sim/recipe';
+import type { GameState } from '../sim/state';
+import type { Ctx } from './context';
+import { h } from './dom';
+import { amounts, plural } from './format';
+
+/** One line on what a building type needs and makes, at the manual tier. */
+export function buildingSummary(def: BuildingDef): string {
+  const crew = def.crew ? `Crew ${def.crew} · ` : '';
+  if (def.housing) return `Houses ${def.housing} colonists`;
+  if (def.tradeCapacity) return `${crew}Trades up to ${def.tradeCapacity} goods per season`;
+  return `${crew}Needs ${amounts(def.inputs)} · makes ${amounts(def.outputs)}`;
+}
+
+function optionButton(name: string, cost: string, detail: string, why: string | null, onclick: () => void) {
+  return h(
+    'button',
+    { class: 'option', disabled: !!why, onclick },
+    h('span', { class: 'name' }, name),
+    h('span', { class: 'cost' }, cost),
+    h('span', { class: 'detail' }, detail),
+    why ? h('span', { class: 'why' }, why) : null,
+  );
+}
+
+function networkSection(state: GameState, index: number) {
+  const net = networkOf(state, index);
+  if (!net) {
+    return h('p', { class: 'muted' }, 'Not connected to any building. Roads must touch a building to carry goods.');
+  }
+  const stored = amounts(networkStock(state, net.buildings), 'nothing stored');
+  return h(
+    'div',
+    null,
+    h('h3', null, 'Network'),
+    h('p', null, `${plural(net.buildings.length, 'connected building')} share goods and power.`),
+    h('p', { class: 'muted' }, `Storage: ${stored} (max ${CONFIG.storageCap} each)`),
+  );
+}
+
+function buildingView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
+  const state = ctx.state();
+  const tile = state.tiles[index];
+  const def = BUILDINGS[tile.building!];
+  const st = state.status[index];
+  const recipe = recipeAt(state, index);
+  const tier = TIERS[tile.tier];
+  const parts: (Node | null)[] = [
+    h('header', null, h('h2', null, def.name), close),
+    h(
+      'p',
+      { class: 'muted' },
+      def.upgradable ? `${tier.name} · ` : '',
+      `On ${TERRAIN[tile.terrain].name.toLowerCase()} · ${def.description}`,
+    ),
+    !st
+      ? h('div', { class: 'status new' }, 'New: starts working when the season ends.')
+      : st.running
+        ? h('div', { class: 'status ok' }, st.note ? `Running last season: ${st.note}.` : 'Running last season.')
+        : h('div', { class: 'status warn' }, `Stopped: ${st.reason}.`),
+  ];
+  const facts: string[] = [];
+  if (recipe.crew) facts.push(`Crew ${recipe.crew}`);
+  if (def.housing) facts.push(`Houses ${def.housing} colonists`);
+  if (def.tradeCapacity) facts.push(`Trades up to ${recipe.tradeCapacity} goods per season (see Market)`);
+  if (Object.keys(recipe.inputs).length) facts.push(`Needs ${amounts(recipe.inputs)}`);
+  if (Object.keys(recipe.outputs).length) facts.push(`Makes ${amounts(recipe.outputs)}`);
+  parts.push(h('p', null, facts.join(' · ') || 'No upkeep.'));
+  if (Object.keys(recipe.bonus).length) {
+    parts.push(h('p', { class: 'amber' }, `Includes +${amounts(recipe.bonus)} from neighbours.`));
+  } else if (def.bonus) {
+    parts.push(h('p', { class: 'muted' }, `Tip: +${amounts(def.bonus.perNeighbor)} next to a ${BUILDINGS[def.bonus.neighbor].name.toLowerCase()}.`));
+  }
+
+  if (def.upgradable) {
+    const next = nextTier(tile.tier);
+    const cost = upgradeCost(state, index);
+    if (next && cost) {
+      parts.push(
+        h('h3', null, 'Automation'),
+        optionButton(
+          `Upgrade to ${next.name}`,
+          `${cost.credits} cr + ${cost.parts} parts`,
+          next.description,
+          canUpgrade(state, index),
+          () => ctx.apply(upgrade(state, index)),
+        ),
+      );
+    } else {
+      parts.push(h('p', { class: 'muted' }, 'Fully automated.'));
+    }
+  }
+  parts.push(
+    networkSection(state, index),
+    h(
+      'div',
+      { class: 'actions' },
+      h('button', { class: 'danger', onclick: () => ctx.apply(demolish(state, index)) }, `Demolish (+${demolishRefund(state, index)} cr)`),
+    ),
+  );
+  return parts.filter((p): p is Node => p !== null);
+}
+
+function emptyView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
+  const state = ctx.state();
+  const tile = state.tiles[index];
+  const terrain = TERRAIN[tile.terrain];
+  const parts: Node[] = [
+    h('header', null, h('h2', null, tile.road ? `Road on ${terrain.name.toLowerCase()}` : terrain.name), close),
+    h('p', { class: 'muted' }, terrain.description),
+  ];
+  if (tile.road) {
+    parts.push(
+      networkSection(state, index),
+      h(
+        'div',
+        { class: 'actions' },
+        h('button', { class: 'danger', onclick: () => ctx.apply(demolish(state, index)) }, `Remove road (+${demolishRefund(state, index)} cr)`),
+      ),
+    );
+  }
+  const faction = FACTIONS[state.factionId];
+  const options = faction.buildable
+    .map((id) => BUILDINGS[id])
+    .filter((def) => def.terrain.includes(tile.terrain))
+    .map((def) =>
+      optionButton(def.name, `${def.cost} cr`, buildingSummary(def), canBuild(state, index, def.id), () =>
+        ctx.apply(build(state, index, def.id)),
+      ),
+    );
+  if (!tile.road && faction.canBuildRoads) {
+    options.push(
+      optionButton('Road', `${CONFIG.roadCost} cr`, 'Links buildings that are not next to each other', canBuildRoad(state, index), () =>
+        ctx.apply(buildRoad(state, index)),
+      ),
+    );
+  }
+  if (options.length) parts.push(h('h3', null, 'Build'), h('div', { class: 'options' }, ...options));
+  return parts;
+}
+
+export function hexPanel(ctx: Ctx, index: number, onClose: () => void): HTMLElement {
+  const close = h('button', { class: 'close', 'aria-label': 'Close', onclick: onClose }, '×');
+  const tile = ctx.state().tiles[index];
+  return h('div', { class: 'sheet' }, ...(tile.building ? buildingView(ctx, index, close) : emptyView(ctx, index, close)));
+}

@@ -1,5 +1,6 @@
 import { neighbors } from './hex';
-import type { GameState } from './state';
+import type { ResourceId } from '../data/resources';
+import type { GameState, Stock } from './state';
 
 export interface Network {
   /** Building tile indices, sorted. */
@@ -43,4 +44,22 @@ export function findNetworks(state: GameState): Network[] {
 /** The network containing a tile, if any. */
 export function networkOf(state: GameState, index: number): Network | null {
   return findNetworks(state).find((net) => net.tiles.has(index)) ?? null;
+}
+
+function addStock(total: Stock, s: Stock) {
+  for (const [r, n] of Object.entries(s)) total[r as ResourceId] = (total[r as ResourceId] ?? 0) + n;
+}
+
+/** Total stored goods across all networks, for the resource bar. */
+export function totalStock(state: GameState): Stock {
+  const total: Stock = {};
+  for (const t of state.tiles) addStock(total, t.stock);
+  return total;
+}
+
+/** Goods stored in a network, given its building tiles. */
+export function networkStock(state: GameState, buildings: number[]): Stock {
+  const total: Stock = {};
+  for (const i of buildings) addStock(total, state.tiles[i].stock);
+  return total;
 }

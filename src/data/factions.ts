@@ -1,4 +1,4 @@
-import type { BuildingId } from './buildings';
+import type { Amounts, BuildingId } from './buildings';
 
 /**
  * Factions are rule sets, not hardcoded families, so that later the Weave
@@ -13,6 +13,11 @@ export interface FactionRules {
   startingCredits: number;
   /** Placed free at the landing site. */
   startingBuildings: BuildingId[];
+  /** Goods stored at the landing site at the start. */
+  startingStock: Amounts;
+  startingPopulation: number;
+  /** Homes in the landed ships, before any habitat is built. */
+  baseHousing: number;
   buildable: BuildingId[];
   canBuildRoads: boolean;
 }
@@ -23,9 +28,12 @@ export const FACTIONS: Record<string, FactionRules> = {
     name: 'House Varga',
     kind: 'house',
     turnUnit: 'season',
-    startingCredits: 500,
+    startingCredits: 600,
     startingBuildings: ['generator'],
-    buildable: ['generator', 'mine', 'smelter', 'depot'],
+    startingStock: { food: 30 },
+    startingPopulation: 8,
+    baseHousing: 10,
+    buildable: ['generator', 'purifier', 'hydroponics', 'mine', 'smelter', 'fabricator', 'habitat', 'depot'],
     canBuildRoads: true,
   },
 };

@@ -1,4 +1,5 @@
 import type { BuildingId } from '../data/buildings';
+import { TIER_LIST } from '../data/tiers';
 import { hexAt, hexCenter, inBounds, neighbors, toCoord, toIndex } from '../sim/hex';
 import type { GameState } from '../sim/state';
 
@@ -193,6 +194,46 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
         ctx.lineTo(-8, 8);
         ctx.stroke();
         break;
+      case 'purifier': // water drop
+        ctx.moveTo(0, -11);
+        ctx.bezierCurveTo(5, -4, 8, 0, 8, 3);
+        ctx.arc(0, 3, 8, 0, Math.PI);
+        ctx.bezierCurveTo(-8, 0, -5, -4, 0, -11);
+        ctx.fill();
+        break;
+      case 'hydroponics': // sprout
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = 'round';
+        ctx.moveTo(0, 10);
+        ctx.lineTo(0, -2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(-5, -4, 6, 3, -0.6, 0, Math.PI * 2);
+        ctx.ellipse(5, -6, 6, 3, 0.6, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      case 'fabricator': // gear
+        for (let k = 0; k < 8; k++) {
+          const a = (k * Math.PI) / 4;
+          ctx.save();
+          ctx.rotate(a);
+          ctx.fillRect(-2.5, -11, 5, 5);
+          ctx.restore();
+        }
+        ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#1d150b';
+        ctx.beginPath();
+        ctx.arc(0, 0, 3, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      case 'habitat': // dome
+        ctx.arc(0, 6, 10, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#1d150b';
+        ctx.fillRect(-2.5, 0, 5, 6);
+        break;
     }
     ctx.restore();
   }
@@ -268,6 +309,13 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
       if (!b) continue;
       const { x, y } = center(i);
       drawGlyph(b, x, y);
+      const level = TIER_LIST.findIndex((t) => t.id === s.tiles[i].tier);
+      for (let k = 0; k < level; k++) {
+        ctx.fillStyle = COLORS.amber;
+        ctx.beginPath();
+        ctx.arc(x - (level - 1) * 4 + k * 8, y + R * 0.78, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
       if (s.status[i] && !s.status[i].running) drawWarning(x, y);
     }
 
