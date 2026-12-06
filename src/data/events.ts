@@ -1,3 +1,6 @@
+import { BUILDINGS } from './buildings';
+import { WEAVE } from './weave';
+import { neighbors } from '../sim/hex';
 // Event cards. Each event says when it can happen and builds its card:
 // title, text and choices whose effects are shown before the player picks.
 // Random outcomes are rolled when the card is made, so the game stays
@@ -15,6 +18,8 @@ import { TRAITS, type SkillId } from './traits';
 export interface EventContext {
   subjectId?: number;
   houseId?: string;
+  /** A hex the event is about. */
+  index?: number;
 }
 
 export interface EventDef {
@@ -332,7 +337,140 @@ export const EVENT_DEFS: EventDef[] = [
       };
     },
   },
+  // ---------- The Weave ----------
+  {
+    id: 'spore_storm',
+    weight: 3,
+    pick: (state) => (state.weave.attitude <= WEAVE.hostileAt ? {} : null),
+    make() {
+      return {
+        title: 'A spore storm',
+        text: 'The forest exhales. A glittering fog rolls over the colony, and the colonists cough and dream strange dreams.',
+        choices: [
+          { label: 'Seal the habitats', effects: [{ kind: 'credits', amount: -60 }] },
+          { label: 'Ride it out', effects: [{ kind: 'mood', amount: -8 }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'toxic_bloom',
+    weight: 2,
+    pick(state, rand) {
+      if (state.weave.attitude > WEAVE.hostileAt) return null;
+      const i = pickOne(edgeBuildings(state), rand);
+      return i === undefined ? null : { index: i };
+    },
+    make(state, ctx) {
+      const name = BUILDINGS[state.tiles[ctx.index!].building!].name.toLowerCase();
+      const forest = neighbors(ctx.index!, state.width, state.height).find((n) => state.tiles[n].terrain === 'forest')!;
+      return {
+        title: 'A toxic bloom',
+        text: `Caps the size of doors have burst from the forest beside your ${name}, weeping something that eats metal.`,
+        choices: [
+          { label: 'Burn back the bloom', effects: [{ kind: 'credits', amount: -20 }, { kind: 'clear', index: forest, harm: WEAVE.burnHarm }] },
+          { label: `Abandon the ${name}`, effects: [{ kind: 'destroy', index: ctx.index! }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'creatures',
+    weight: 2,
+    pick(state, rand) {
+      if (state.weave.attitude > WEAVE.dangerousAt) return null;
+      const i = pickOne(edgeBuildings(state), rand);
+      return i === undefined ? null : { index: i };
+    },
+    make(state, ctx) {
+      const name = BUILDINGS[state.tiles[ctx.index!].building!].name.toLowerCase();
+      return {
+        title: 'Grown beasts',
+        text: `Things the forest grew in a single night, all claws and glowing gills, are tearing at your ${name}.`,
+        choices: [
+          { label: 'Send the troops', effects: [{ kind: 'troops', amount: -2 }, { kind: 'weave', amount: -3 }] },
+          { label: 'Hire hunters', effects: [{ kind: 'credits', amount: -150 }, { kind: 'weave', amount: -3 }] },
+          { label: 'Let it fall', effects: [{ kind: 'destroy', index: ctx.index! }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'blight',
+    weight: 2,
+    pick(state) {
+      const food = state.tiles.reduce((sum, t) => sum + (t.stock.food ?? 0), 0);
+      return state.weave.attitude <= WEAVE.hostileAt && food >= 10 && state.tiles.some((t) => t.building === 'hydroponics') ? {} : null;
+    },
+    make(state) {
+      const food = state.tiles.reduce((sum, t) => sum + (t.stock.food ?? 0), 0);
+      const lost = Math.round(food / 2);
+      return {
+        title: 'Blight in the vats',
+        text: 'Grey threads are spreading through the hydroponic racks. The spores got in.',
+        choices: [
+          { label: 'Burn the infected stock', effects: [{ kind: 'goods', resource: 'food', amount: -lost }] },
+          { label: 'Buy fungicide', effects: [{ kind: 'credits', amount: -80 }, { kind: 'weave', amount: -2 }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'weave_gift',
+    weight: 2,
+    pick: (state) => (state.weave.attitude >= WEAVE.friendlyAt ? {} : null),
+    make() {
+      return {
+        title: 'Gifts at the forest edge',
+        text: 'At dawn the harvest crews find bundles of soft, glowing flesh laid out in rows where the forest meets your land.',
+        choices: [
+          { label: 'Take them', effects: [{ kind: 'goods', resource: 'biomass', amount: 12 }] },
+          { label: 'Leave them where they lie', effects: [{ kind: 'weave', amount: 4 }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'healing_spores',
+    weight: 2,
+    pick: (state) => (state.weave.attitude >= WEAVE.friendlyAt ? {} : null),
+    make() {
+      return {
+        title: 'A gentle bloom',
+        text: 'A warm wind carries a sweet-smelling dust over the colony. Old aches fade; people sleep well.',
+        choices: [{ label: 'Breathe deep', effects: [{ kind: 'mood', amount: 6 }] }],
+      };
+    },
+  },
+  {
+    id: 'forest_recedes',
+    weight: 1,
+    pick(state, rand) {
+      if (state.weave.attitude < WEAVE.friendlyAt) return null;
+      const near = edgeBuildings(state, true).flatMap((i) => neighbors(i, state.width, state.height).filter((n) => state.tiles[n].terrain === 'forest'));
+      const i = pickOne(near, rand);
+      return i === undefined ? null : { index: i };
+    },
+    make(_state, ctx) {
+      return {
+        title: 'The forest draws back',
+        text: 'Overnight, the stalks beside your buildings have withered back into the soil, leaving clean ground. An offering?',
+        choices: [
+          { label: 'Build on it', effects: [{ kind: 'clear', index: ctx.index!, harm: 0 }] },
+          { label: 'Let it grow back', effects: [{ kind: 'weave', amount: 3 }] },
+        ],
+      };
+    },
+  },
 ];
+
+/** Buildings next to the forest; by default only those that hurt it. */
+function edgeBuildings(state: GameState, all = false): number[] {
+  return state.tiles.flatMap((t, i) => {
+    if (!t.building || (!all && WEAVE.gentle.includes(t.building))) return [];
+    return neighbors(i, state.width, state.height).some((n) => state.tiles[n].terrain === 'forest') ? [i] : [];
+  });
+}
 
 /** A house that dislikes you and is cunning enough to act on it. */
 function hostileSchemer(state: GameState, rand: () => number): EventContext | null {

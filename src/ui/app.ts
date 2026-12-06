@@ -31,7 +31,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'family', label: 'Family' },
   { id: 'industry', label: 'Industry' },
   { id: 'market', label: 'Market' },
-  { id: 'houses', label: 'Houses' },
+  { id: 'houses', label: 'Factions' },
 ];
 
 export function startApp(root: HTMLElement, saved: GameState | null) {
@@ -310,7 +310,8 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
             h('li', null, 'Buildings that touch share goods and power. Roads link distant ones. Every building needs a crew.'),
             h('li', null, 'Later: fabricators make machine parts to automate buildings, and habitats house more colonists.'),
             h('li', null, `You are ${fullName(state, head(state)!)}. Your skills and traits shape the colony; when you die, your heir takes over. Meet the family in the Family tab.`),
-            h('li', null, 'Four other houses share the planet and the council. The Houses tab holds the laws, your army and your schemes.'),
+            h('li', null, 'The glowing forests are one living thing, the Weave. Pollution and buildings at its edge anger it; clearing or burning it wounds it, and it remembers.'),
+            h('li', null, 'Four other houses share the planet and the council. The Factions tab holds the laws, your army, your schemes and the Weave.'),
             h('li', null, `Goal: ${CONFIG.goalCredits.toLocaleString()} credits within ${CONFIG.goalSeasons / 4} years.`),
           ),
         ),

@@ -64,6 +64,7 @@ export function blankState(
     army: { troops: 0, drones: 0, commanderId: null, target: null, siege: 0 },
     wars: [],
     truces: {},
+    weave: { attitude: 0, memory: 0, initialForests: 0, lastChange: 0 },
   };
 }
 

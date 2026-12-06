@@ -40,7 +40,7 @@ function place(s: GameState, id: BuildingId): GameState | null {
     const i = queue.shift()!;
     for (const n of neighbors(i, s.width, s.height)) {
       const t = s.tiles[n];
-      if (seen.has(n) || t.building || t.road) continue;
+      if (seen.has(n) || t.building || t.road || t.owner || t.terrain === 'forest') continue;
       seen.add(n);
       prev.set(n, i);
       if (t.terrain === terrain) {

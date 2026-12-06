@@ -9,6 +9,7 @@ import { LAW_EFFECTS } from '../data/laws';
 import { WAR } from '../data/war';
 import { councilSession } from './council';
 import { warSeason } from './war';
+import { harvestBlocked, weaveSeason } from './weave';
 import { familySeason } from './dynasty';
 import { rivalSeason } from './rivals';
 import { rollRandomEvent } from './events';
@@ -79,6 +80,7 @@ export function endTurn(state: GameState): GameState {
     politics: [],
     influence: 0,
     war: [],
+    weave: [],
   };
   const stop = (i: number, reason: string) => {
     status[i] = { running: false, reason };
@@ -114,7 +116,7 @@ export function endTurn(state: GameState): GameState {
       if (def.tradeCapacity || def.housing) continue; // depots trade later; habitats just house
       const recipe = recipeAt(next, i);
       const site = flow.site(i);
-      const reason = flow.check(site, recipe.inputs);
+      const reason = harvestBlocked(next, i) ?? flow.check(site, recipe.inputs);
       if (reason) {
         stop(i, reason);
         continue;
@@ -365,6 +367,7 @@ export function endTurn(state: GameState): GameState {
   councilSession(next, rand, report.politics);
   report.influence = next.influence - influenceBefore;
   if (!next.gameOver) report.war = warSeason(next, rand);
+  report.weave = weaveSeason(next, report.pollution, rand);
   report.creditsAfter = next.credits;
   if (!next.gameOver) rollRandomEvent(next, rand);
   next.builtThisTurn = [];

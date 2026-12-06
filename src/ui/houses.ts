@@ -8,6 +8,8 @@ import { canScheme, schemeOdds } from '../sim/schemes';
 import { canBuildDrones, canDeclareWar, canRecruit, commanders, fieldStrength, peaceTerms, warWith } from '../sim/war';
 import { BUILDINGS } from '../data/buildings';
 import { WAR } from '../data/war';
+import { WEAVE, weaveMood } from '../data/weave';
+import { forestCount, forestNeighbours, weaveHealth } from '../sim/weave';
 import { ageOf, charById, effectiveSkills, fullName } from '../sim/family';
 import { influenceIncome, playerSeats, rivalHead, rivalSeats } from '../sim/rivals';
 import { dateLabel, type GameState } from '../sim/state';
@@ -204,7 +206,7 @@ export function housesView(state: GameState, actions: HouseActions): HTMLElement
       }),
     ),
   );
-  return h('div', { class: 'page' }, warsPanel(state, actions), armyPanel(state, actions), council, houses);
+  return h('div', { class: 'page' }, warsPanel(state, actions), weavePanel(state), armyPanel(state, actions), council, houses);
 }
 
 const plural = (n: number, w: string) => `${n} ${n === 1 ? w : `${w}s`}`;
@@ -305,5 +307,33 @@ export function houseCard(state: GameState, houseId: string, actions: HouseActio
       h('button', { onclick: actions.onClose }, 'Close'),
       r.holdings.length ? h('button', { onclick: () => actions.onShowOnMap(r.holdings[0].index) }, 'Show on map') : null,
     ),
+  );
+}
+
+function weavePanel(state: GameState): HTMLElement {
+  const w = state.weave;
+  const edge = forestNeighbours(state).length;
+  const pollution = state.lastReport?.pollution ?? 0;
+  const trend = w.lastChange > 0.3 ? 'warming to you' : w.lastChange < -0.3 ? 'turning against you' : 'unchanged';
+  const harvesters = state.tiles.filter((t) => t.building === 'harvester').length;
+  return h(
+    'section',
+    { class: 'panel weave' },
+    h('h2', null, 'The Weave'),
+    h(
+      'div',
+      { class: 'stats' },
+      stat(weaveMood(w.attitude), trend),
+      stat(`${weaveHealth(state)}%`, `health · ${forestCount(state)} forest hexes`),
+    ),
+    h(
+      'ul',
+      { class: 'plain' },
+      h('li', null, `Pollution last season: ${pollution}. Automation pollutes; the Weave feels it.`),
+      h('li', null, `${edge ? `${edge} of your buildings stand` : 'None of your buildings stand'} at the forest's edge${edge ? ', a constant irritation' : ''}. Harvesters and bio-labs don't count.`),
+      h('li', null, `Left alone, it calms a little each season, up to ${weaveMood(WEAVE.calmCap)}. Clearing a hex costs ${WEAVE.clearCost} credits and hurts it; burning costs ${WEAVE.burnCost} and hurts it more.`),
+      harvesters ? h('li', null, w.attitude < WEAVE.harvestMin ? 'Your harvesters stand idle: the Weave withholds its growth.' : `Your ${harvesters} harvester${harvesters > 1 ? 's' : ''} gather while it tolerates you.`) : null,
+    ),
+    h('p', { class: 'muted' }, 'It is one mind, and it never forgets what your house has done. You read its mood only from the outside.'),
   );
 }

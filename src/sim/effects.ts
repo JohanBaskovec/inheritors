@@ -1,3 +1,4 @@
+import { BUILDINGS } from '../data/buildings';
 import { HOUSE_BY_ID } from '../data/houses';
 import { LAW_BY_ID } from '../data/laws';
 import { RESOURCES, type ResourceId } from '../data/resources';
@@ -33,7 +34,14 @@ export type Effect =
   | { kind: 'rival'; houseId: string; wealth?: number; troopsShare?: number; scandal?: number; killHead?: boolean }
   | { kind: 'claim'; houseId: string; on: 'them' | 'you' }
   /** Ends a war. Positive credits are tribute paid to you; negative, what you paid (charged by a credits effect). */
-  | { kind: 'peace'; houseId: string; credits: number };
+  | { kind: 'peace'; houseId: string; credits: number }
+  /** The Weave's attitude toward you. Negative amounts are remembered. */
+  | { kind: 'weave'; amount: number }
+  /** A forest hex becomes plains; `harm` hurts the Weave. */
+  | { kind: 'clear'; index: number; harm: number }
+  /** A building is destroyed. */
+  | { kind: 'destroy'; index: number }
+  | { kind: 'troops'; amount: number };
 
 export function describe(state: GameState, e: Effect): string | null {
   const who = (id: number) => {
@@ -81,6 +89,16 @@ export function describe(state: GameState, e: Effect): string | null {
       if (e.troopsShare) bits.push(`${signed(-Math.round(e.troopsShare * 100))}% troops`);
       return `${name}: ${bits.join(', ')}`;
     }
+    case 'weave':
+      return `The Weave ${e.amount > 0 ? 'warms' : 'cools'} toward you`;
+    case 'clear':
+      return e.harm ? 'A forest hex burns (the Weave remembers)' : 'A forest hex opens to plains';
+    case 'destroy': {
+      const b = state.tiles[e.index]?.building;
+      return b ? `Lose the ${BUILDINGS[b].name.toLowerCase()}` : null;
+    }
+    case 'troops':
+      return `${signed(e.amount)} troops`;
     case 'peace':
       return e.credits > 0 ? `Peace with ${HOUSE_BY_ID[e.houseId]?.name}, +${e.credits} credits` : `Peace with ${HOUSE_BY_ID[e.houseId]?.name}`;
     case 'claim':
@@ -96,6 +114,8 @@ export function blocked(state: GameState, effects: Effect[]): string | null {
   if (cost > state.credits) return `Costs ${cost} credits, you have ${state.credits}`;
   const influence = effects.reduce((sum, e) => sum + (e.kind === 'influence' && e.amount < 0 ? -e.amount : 0), 0);
   if (influence > state.influence) return `Needs ${influence} influence, you have ${state.influence}`;
+  const troops = effects.reduce((sum, e) => sum + (e.kind === 'troops' && e.amount < 0 ? -e.amount : 0), 0);
+  if (troops > state.army.troops) return `Needs ${troops} troops, you have ${state.army.troops}`;
   if (state.laws.ai === 'banned' && effects.some((e) => e.kind === 'fate' && e.fate === 'uploaded')) return 'The council has banned uploads';
   return null;
 }
@@ -183,6 +203,30 @@ export function applyEffects(state: GameState, effects: Effect[]) {
         if (e.killHead) killRivalHead(state, e.houseId, stateRand(state));
         break;
       }
+      case 'weave':
+        state.weave.attitude = Math.max(-100, Math.min(100, state.weave.attitude + e.amount));
+        if (e.amount < 0) state.weave.memory -= e.amount;
+        break;
+      case 'clear':
+        if (state.tiles[e.index]?.terrain === 'forest') {
+          state.tiles[e.index].terrain = 'plains';
+          state.weave.attitude = Math.max(-100, state.weave.attitude - e.harm);
+          state.weave.memory += e.harm;
+        }
+        break;
+      case 'destroy': {
+        const t = state.tiles[e.index];
+        if (t?.building) {
+          chronicle(state, `Your ${BUILDINGS[t.building].name.toLowerCase()} was lost.`);
+          t.building = null;
+          t.tier = 'manual';
+          t.stock = {};
+        }
+        break;
+      }
+      case 'troops':
+        state.army.troops = Math.max(0, state.army.troops + e.amount);
+        break;
       case 'peace': {
         const r = state.rivals[e.houseId];
         if (!r || !state.wars.some((w) => w.houseId === e.houseId)) break;

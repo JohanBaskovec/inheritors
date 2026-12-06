@@ -1,3 +1,4 @@
+import { newWeave } from '../sim/weave';
 import { defaultLaws } from '../data/laws';
 import { POLITICS } from '../data/politics';
 import { newRivals } from '../sim/rivals';
@@ -77,6 +78,20 @@ export function migrate(save: any): GameState | null {
     save.wars = [];
     save.truces = {};
     save.version = 7;
+  }
+  if (save.version === 7) {
+    // The Weave: forests on free ground, and two new goods on the market.
+    newWeave(save);
+    const fresh = newMarket();
+    for (const r of ['biomass', 'medicine'] as const) {
+      save.market.prices[r] = fresh.prices[r];
+      save.market.history[r] = fresh.history[r];
+      save.market.supply[r] = 1;
+      save.market.demand[r] = 1;
+      save.market.orders[r] = { mode: 'hold', amount: 0 };
+    }
+    save.lastReport = null;
+    save.version = 8;
   }
   return save as GameState;
 }

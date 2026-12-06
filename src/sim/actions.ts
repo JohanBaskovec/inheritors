@@ -59,6 +59,7 @@ export function canBuildRoad(state: GameState, index: number): string | null {
   if (tile.owner) return `Held by ${HOUSE_BY_ID[tile.owner]?.name ?? 'another house'}`;
   if (tile.building) return 'Hex already has a building';
   if (tile.road) return 'Hex already has a road';
+  if (tile.terrain === 'forest') return 'Clear the forest first';
   if (state.credits < roadCost(state, 'road')) {
     return `Costs ${roadCost(state, 'road')} credits, you have ${state.credits}`;
   }

@@ -332,6 +332,15 @@ Start with the smallest playable version and add one system per phase, playing t
 
 **Phase 3, still to do:** wars between rival houses; rival traders acting on the market; embargo and monopoly laws; succession law as a choice (chosen heir, council vote); army stacks moving across the map instead of a single field army.
 
+**Phase 4 spec (in progress):** numbers live in `src/data/weave.ts`.
+
+- **Forests:** the Weave's glowing forests cover open plains away from your landing site (about a sixth of the map). Only harvesters stand in them; roads need them cleared. A healthy Weave (40%+ of its forest left) creeps into empty plains, about one hex every few seasons.
+- **Attitude** toward your house runs from −100 to 100 and is shown only as a mood word (furious, hostile, restless, watchful, calm, welcoming, kindred). Each season it eases by 0.8, up to 40, and is hurt by 0.15 per point of pollution and 0.25 per building at the forest's edge (harvesters and bio-labs excepted). Below 30% health, the dying Weave grows harsher. Clearing a hex costs 40 credits and 8 attitude; burning costs 5 credits, 15 attitude and 3 pollution. **Memory** adds up every harm, forever, for the mystery arc. One region for now: the design's per-region Weave waits for bigger maps.
+- **Biomass chain:** harvesters (60 credits, on forest, 1 crew) gather 3 biomass a season while the Weave's attitude stays above −20. Bio-labs (150 credits, 2 crew) turn 4 biomass and 2 power into 2 medicine. Both trade on the market.
+- **Responses:** when hostile (−25 or worse): spore storms, toxic blooms that wreck a building at its edge unless you burn them back, blight in the hydroponics, and, below −50, grown beasts. When friendly (25+): gifts of biomass, healing spores, and the forest drawing back to give you land.
+- **Screens:** the fifth tab is now Factions: the Weave panel (mood, health, what angers it), then the army, the council and the houses. Forest hexes offer clear and burn; building panels say how much a building troubles the Weave.
+- **Saves:** version 8. Older saves gain forests on free ground and the two new goods.
+
 **Open question, orbital port:** the Trade section has an orbital port shipping goods "to the homeworld", but the backstory says the expedition lost contact with its home galaxy. Options: drop the port, make it trade with the orbiting expedition ships instead, or keep it for the orbital visitors who arrive mid-campaign. Not built until decided.
 
 **Working with Claude Code:**

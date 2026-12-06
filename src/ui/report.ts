@@ -1,3 +1,4 @@
+import { weaveMood } from '../data/weave';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { CONFIG } from '../data/config';
 import { FACTIONS } from '../data/factions';
@@ -20,6 +21,10 @@ export function reportCard(state: GameState, r: SeasonReport, onShow: (index: nu
   r.finished.forEach((b) => counts.set(b, (counts.get(b) ?? 0) + 1));
   section('Family', r.family.map((line) => h('li', null, line)));
   section('War', (r.war ?? []).map((line) => h('li', null, line)));
+  section('The Weave', [
+    ...(r.weave ?? []).map((line) => h('li', null, line)),
+    r.weave ? h('li', null, `It seems ${weaveMood(state.weave.attitude)}${state.weave.lastChange < -0.3 ? ', and angrier than last season' : state.weave.lastChange > 0.3 ? ', and calmer than last season' : ''}.`) : null,
+  ]);
   section('Houses and council', [
     ...(r.politics ?? []).map((line) => h('li', null, line)),
     r.influence ? h('li', null, `Influence +${r.influence}.`) : null,

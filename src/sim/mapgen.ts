@@ -1,3 +1,4 @@
+import { newWeave } from './weave';
 import { defaultLaws } from '../data/laws';
 import { POLITICS } from '../data/politics';
 import { newRivals } from './rivals';
@@ -148,8 +149,10 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     army: { troops: 0, drones: 0, commanderId: null, target: null, siege: 0 },
     wars: [],
     truces: {},
+    weave: { attitude: 0, memory: 0, initialForests: 1, lastChange: 0 },
   };
   const rand = stateRand(state);
+  newWeave(state);
   newFamily(state, rand);
   newRivals(state, rand);
   chronicle(state, `${fullName(state, head(state)!)} brought the house down to the surface.`);

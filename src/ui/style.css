@@ -466,3 +466,6 @@ ol.chronicle li:last-child { border-bottom: none; }
 .war h3 { text-transform: none; letter-spacing: 0; font-size: 15px; color: var(--text); }
 .war .score { position: relative; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--warn), var(--line) 50%, var(--ok)); margin: 8px 0; }
 .war .score i { position: absolute; top: -4px; width: 4px; height: 16px; margin-left: -2px; background: var(--text); border-radius: 2px; }
+.panel.weave { border-color: rgba(63, 208, 201, 0.35); }
+.panel.weave h2, .panel.weave .stat b { color: var(--teal); }
+.panel.weave .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }

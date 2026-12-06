@@ -25,6 +25,8 @@ import { networkOf, networkStock } from '../sim/network';
 import { rivalHead } from '../sim/rivals';
 import { besiege, canBesiege, fieldStrength, warWith } from '../sim/war';
 import { WAR } from '../data/war';
+import { WEAVE } from '../data/weave';
+import { buildingHarm, canClear, clearForest, forestNeighbours } from '../sim/weave';
 import { recipeAt } from '../sim/recipe';
 import type { GameState } from '../sim/state';
 import type { Ctx } from './context';
@@ -106,6 +108,8 @@ function buildingView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
   if (Object.keys(recipe.inputs).length) facts.push(`Needs ${amounts(recipe.inputs)}`);
   if (Object.keys(recipe.outputs).length) facts.push(`Makes ${amounts(recipe.outputs)}`);
   parts.push(h('p', null, facts.join(' · ') || 'No upkeep.'));
+  const harm = buildingHarm(state, index);
+  if (harm > 0) parts.push(h('p', { class: 'teal' }, `Troubles the Weave: −${Math.round(harm * 100) / 100} attitude a season${forestNeighbours(state).includes(index) ? ' (it stands at the forest edge)' : ''}.`));
   if (Object.keys(recipe.bonus).length) {
     parts.push(h('p', { class: 'amber' }, `Includes +${amounts(recipe.bonus)} from neighbours.`));
   } else if (def.bonus) {
@@ -179,10 +183,20 @@ function emptyView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
         ctx.apply(build(state, index, def.id)),
       ),
     );
-  if (!tile.road && faction.canBuildRoads) {
+  if (!tile.road && faction.canBuildRoads && tile.terrain !== 'forest') {
     options.push(
       optionButton('Road', `${roadCost(state, 'road')} cr`, ROADS.road.description, canBuildRoad(state, index), () =>
         ctx.apply(buildRoad(state, index)),
+      ),
+    );
+  }
+  if (tile.terrain === 'forest') {
+    options.push(
+      optionButton('Clear the forest', `${WEAVE.clearCost} cr`, 'Cut it down to plains. The Weave feels it.', canClear(state, index, false), () =>
+        ctx.apply(clearForest(state, index, false)),
+      ),
+      optionButton('Burn the forest', `${WEAVE.burnCost} cr`, 'Cheap and quick. The Weave feels it far more, and remembers.', canClear(state, index, true), () =>
+        ctx.apply(clearForest(state, index, true)),
       ),
     );
   }

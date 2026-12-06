@@ -1,6 +1,6 @@
 // Goods and their properties. Balance numbers live here, not in code.
 
-export type ResourceId = 'power' | 'ore' | 'alloy' | 'parts' | 'water' | 'food';
+export type ResourceId = 'power' | 'ore' | 'alloy' | 'parts' | 'water' | 'food' | 'biomass' | 'medicine';
 
 export interface ResourceDef {
   id: ResourceId;
@@ -22,6 +22,8 @@ export const RESOURCES: Record<ResourceId, ResourceDef> = {
   parts: { id: 'parts', name: 'Machine parts', storable: true, market: { basePrice: 110, volume: 10 } },
   water: { id: 'water', name: 'Water', storable: true, market: { basePrice: 4, volume: 50 } },
   food: { id: 'food', name: 'Food', storable: true, market: { basePrice: 12, volume: 40 } },
+  biomass: { id: 'biomass', name: 'Biomass', storable: true, market: { basePrice: 14, volume: 20 } },
+  medicine: { id: 'medicine', name: 'Medicine', storable: true, market: { basePrice: 70, volume: 12 } },
 };
 
 export const RESOURCE_IDS = Object.keys(RESOURCES) as ResourceId[];

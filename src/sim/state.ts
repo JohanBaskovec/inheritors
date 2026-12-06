@@ -6,7 +6,7 @@ import type { SkillId } from '../data/traits';
 import type { Effect } from './effects';
 import type { TierId } from '../data/tiers';
 
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -182,6 +182,17 @@ export interface Army {
   siege: number;
 }
 
+export interface WeaveState {
+  /** −100 to 100: how the Weave regards your house. */
+  attitude: number;
+  /** Everything your house has ever done to it. It never forgets. */
+  memory: number;
+  /** Forest hexes at the start, for its health. */
+  initialForests: number;
+  /** Harm done last season, and what eased it. */
+  lastChange: number;
+}
+
 export interface War {
   houseId: string;
   since: number;
@@ -242,6 +253,7 @@ export interface SeasonReport {
   politics: string[];
   influence: number;
   war: string[];
+  weave: string[];
   goalReachedThisSeason: boolean;
 }
 
@@ -288,6 +300,7 @@ export interface GameState {
   wars: War[];
   /** House id → the turn a truce with it ends. */
   truces: Record<string, number>;
+  weave: WeaveState;
   width: number;
   height: number;
   tiles: Tile[];

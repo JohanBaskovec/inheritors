@@ -26,8 +26,8 @@ describe('map generation', () => {
     }
   });
 
-  it('uses all three terrain types', () => {
+  it('uses all four terrain types, Weave forest included', () => {
     const terrains = new Set(newGame(7).tiles.map((t) => t.terrain));
-    expect(terrains).toEqual(new Set(['plains', 'rock', 'ice']));
+    expect(terrains).toEqual(new Set(['plains', 'rock', 'ice', 'forest']));
   });
 });

@@ -14,6 +14,7 @@ const COLORS = {
   plains: ['#161d24', '#26313b'],
   rock: ['#2a2420', '#4b4037'],
   ice: ['#16283a', '#3b5d78'],
+  forest: ['#0c2624', '#1f5a55'],
   amber: '#ffb347',
   amberDim: 'rgba(255, 179, 71, 0.55)',
   warn: '#ff5a4f',
@@ -113,6 +114,26 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
         ctx.closePath();
         ctx.fill();
       }
+    } else if (t === 'forest') {
+      // Glowing stalks and caps.
+      ctx.save();
+      ctx.shadowColor = '#3fd0c9';
+      ctx.shadowBlur = 6;
+      for (let k = 0; k < 3; k++) {
+        const x = cx + (jitter(i, k) - 0.5) * R * 1.0;
+        const y = cy + (jitter(i, k + 7) - 0.5) * R * 0.8;
+        ctx.strokeStyle = 'rgba(63, 208, 201, 0.55)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(x, y + 6);
+        ctx.lineTo(x, y - 2);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(63, 208, 201, 0.75)';
+        ctx.beginPath();
+        ctx.ellipse(x, y - 3, 4, 2.5, 0, Math.PI, 0);
+        ctx.fill();
+      }
+      ctx.restore();
     } else if (t === 'ice') {
       ctx.strokeStyle = 'rgba(160, 210, 240, 0.35)';
       ctx.lineWidth = 1.5;

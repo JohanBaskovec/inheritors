@@ -33,7 +33,7 @@ export const FACTIONS: Record<string, FactionRules> = {
     startingStock: { food: 30 },
     startingPopulation: 8,
     baseHousing: 10,
-    buildable: ['generator', 'purifier', 'hydroponics', 'mine', 'smelter', 'fabricator', 'habitat', 'depot'],
+    buildable: ['generator', 'purifier', 'hydroponics', 'harvester', 'mine', 'smelter', 'fabricator', 'biolab', 'habitat', 'depot'],
     canBuildRoads: true,
   },
 };

@@ -10,7 +10,9 @@ export type BuildingId =
   | 'fabricator'
   | 'habitat'
   | 'depot'
-  | 'hall';
+  | 'hall'
+  | 'harvester'
+  | 'biolab';
 
 export type Amounts = Partial<Record<ResourceId, number>>;
 
@@ -77,6 +79,17 @@ export const BUILDING_LIST: BuildingDef[] = [
     description: 'Grows food under lamps. +1 food next to a purifier.',
   },
   {
+    id: 'harvester',
+    name: 'Harvester',
+    cost: 60,
+    terrain: ['forest'],
+    crew: 1,
+    inputs: {},
+    outputs: { biomass: 3 },
+    upgradable: false,
+    description: 'Gathers fallen caps and spore-flesh without cutting. Works only while the Weave tolerates you.',
+  },
+  {
     id: 'mine',
     name: 'Mine',
     cost: 50,
@@ -109,6 +122,17 @@ export const BUILDING_LIST: BuildingDef[] = [
     outputs: { parts: 1 },
     upgradable: true,
     description: 'Machines alloy into parts, needed for automation.',
+  },
+  {
+    id: 'biolab',
+    name: 'Bio-lab',
+    cost: 150,
+    terrain: ['plains'],
+    crew: 2,
+    inputs: { power: 2, biomass: 4 },
+    outputs: { medicine: 2 },
+    upgradable: true,
+    description: 'Distils medicines from Weave biomass.',
   },
   {
     id: 'habitat',
