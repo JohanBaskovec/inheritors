@@ -448,3 +448,21 @@ ol.chronicle li:last-child { border-bottom: none; }
 .person .traits.up { color: var(--ok); }
 .person .traits.down { color: var(--warn); }
 .res.small b { font-size: 14px; }
+.actions.wrap { flex-wrap: wrap; }
+.actions.wrap button { flex: 1 1 40%; font-size: 13px; padding: 0 8px; }
+.field { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
+.field span { color: var(--muted); font-size: 13px; }
+.field select {
+  flex: 1;
+  min-height: 44px;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0 10px;
+  font: inherit;
+}
+.war + .war { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 4px; }
+.war h3 { text-transform: none; letter-spacing: 0; font-size: 15px; color: var(--text); }
+.war .score { position: relative; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--warn), var(--line) 50%, var(--ok)); margin: 8px 0; }
+.war .score i { position: absolute; top: -4px; width: 4px; height: 16px; margin-left: -2px; background: var(--text); border-radius: 2px; }

@@ -11,6 +11,7 @@ import { dateLabel, seasonName, type GameState } from '../sim/state';
 import { propose } from '../sim/council';
 import { resolveEvent, seekMatch } from '../sim/events';
 import { planScheme } from '../sim/schemes';
+import { buildDrones, declareWar, disband, makePeace, recall, recruit, setCommander } from '../sim/war';
 import { fullName, head } from '../sim/family';
 import { endTurn } from '../sim/turn';
 import type { Ctx } from './context';
@@ -84,6 +85,16 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
       apply(planScheme(state, schemeId, houseId));
       showEvents();
     },
+    onRecruit: (n) => apply(recruit(state, n)),
+    onDrones: (n) => apply(buildDrones(state, n)),
+    onDisband: (kind, n) => apply(disband(state, kind, n)),
+    onCommander: (id) => apply(setCommander(state, id)),
+    onRecall: () => apply(recall(state)),
+    onDeclareWar: (houseId) => {
+      apply(declareWar(state, houseId));
+      openHouse(houseId);
+    },
+    onPeace: (houseId, terms) => apply(makePeace(state, houseId, terms)),
   };
 
   function openHouse(houseId: string) {
@@ -299,6 +310,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
             h('li', null, 'Buildings that touch share goods and power. Roads link distant ones. Every building needs a crew.'),
             h('li', null, 'Later: fabricators make machine parts to automate buildings, and habitats house more colonists.'),
             h('li', null, `You are ${fullName(state, head(state)!)}. Your skills and traits shape the colony; when you die, your heir takes over. Meet the family in the Family tab.`),
+            h('li', null, 'Four other houses share the planet and the council. The Houses tab holds the laws, your army and your schemes.'),
             h('li', null, `Goal: ${CONFIG.goalCredits.toLocaleString()} credits within ${CONFIG.goalSeasons / 4} years.`),
           ),
         ),
@@ -316,7 +328,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
           'div',
           { class: 'body' },
           h('h1', null, 'Menu'),
-          h('p', { class: 'muted' }, `${FACTIONS[state.factionId].name} · map seed ${state.seed} · version 0.2.0 (Phase 2)`),
+          h('p', { class: 'muted' }, `${FACTIONS[state.factionId].name} · map seed ${state.seed} · version 0.3.0 (Phase 3)`),
           h('p', { class: 'muted' }, 'The game saves after every action.'),
           confirming
             ? h('div', { class: 'status warn' }, 'Start a new campaign on a new map? The current one will be lost.')

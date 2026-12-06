@@ -371,6 +371,28 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
       }
     }
 
+    // Your army at its siege: crossed swords over the hex.
+    if (s.army && s.army.target !== null) {
+      const { x, y } = center(s.army.target);
+      ctx.save();
+      ctx.translate(x + R * 0.5, y - R * 0.55);
+      ctx.fillStyle = '#1d150b';
+      ctx.strokeStyle = COLORS.amber;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-5, -5);
+      ctx.lineTo(5, 5);
+      ctx.moveTo(5, -5);
+      ctx.lineTo(-5, 5);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     if (selected !== null) {
       const { x, y } = center(selected);
       hexPath(x, y, R - 1.5);

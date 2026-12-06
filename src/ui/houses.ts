@@ -5,7 +5,10 @@ import { TRAITS } from '../data/traits';
 import { SCHEMES } from '../data/schemes';
 import { canPropose, motionTitle, nextSession } from '../sim/council';
 import { canScheme, schemeOdds } from '../sim/schemes';
-import { charById, fullName, ageOf } from '../sim/family';
+import { canBuildDrones, canDeclareWar, canRecruit, commanders, fieldStrength, peaceTerms, warWith } from '../sim/war';
+import { BUILDINGS } from '../data/buildings';
+import { WAR } from '../data/war';
+import { ageOf, charById, effectiveSkills, fullName } from '../sim/family';
 import { influenceIncome, playerSeats, rivalHead, rivalSeats } from '../sim/rivals';
 import { dateLabel, type GameState } from '../sim/state';
 import { h } from './dom';
@@ -34,6 +37,102 @@ export interface HouseActions {
   onOpenCharacter(id: number): void;
   onShowOnMap(index: number): void;
   onScheme(schemeId: string, houseId: string): void;
+  onRecruit(n: number): void;
+  onDrones(n: number): void;
+  onDisband(kind: 'troops' | 'drones', n: number): void;
+  onCommander(id: number | null): void;
+  onRecall(): void;
+  onDeclareWar(houseId: string): void;
+  onPeace(houseId: string, terms: 'white' | 'tribute' | 'yield'): void;
+}
+
+function armyPanel(state: GameState, actions: HouseActions): HTMLElement {
+  const a = state.army;
+  const target = a.target !== null ? state.tiles[a.target] : null;
+  const holding = target?.owner ? state.rivals[target.owner]?.holdings.find((x) => x.index === a.target) : undefined;
+  const need = holding?.kind === 'hall' ? WAR.hallSiegeWins : WAR.siegeWins;
+  const upkeep = a.troops * WAR.troopUpkeep + a.drones * WAR.droneUpkeep;
+  const btn = (label: string, why: string | null, onclick: () => void) => h('button', { disabled: !!why, title: why ?? '', onclick }, label);
+  const leaders = commanders(state);
+  return h(
+    'section',
+    { class: 'panel' },
+    h('h2', null, 'Army'),
+    h(
+      'div',
+      { class: 'stats' },
+      stat(`${a.troops}`, 'troops'),
+      stat(`${a.drones}`, 'drones'),
+      stat(`${Math.round(fieldStrength(state))}`, 'strength'),
+      stat(`${upkeep}`, 'upkeep a season'),
+    ),
+    h(
+      'div',
+      { class: 'actions wrap' },
+      btn(`+1 troop · ${WAR.troopCredits} cr`, canRecruit(state, 1), () => actions.onRecruit(1)),
+      btn(`+5 troops · ${5 * WAR.troopCredits} cr`, canRecruit(state, 5), () => actions.onRecruit(5)),
+      btn(`+1 drone · ${WAR.droneCredits} cr, ${WAR.droneParts} parts`, canBuildDrones(state, 1), () => actions.onDrones(1)),
+      btn('−1 troop', a.troops ? null : 'No troops', () => actions.onDisband('troops', 1)),
+      btn('−1 drone', a.drones ? null : 'No drones', () => actions.onDisband('drones', 1)),
+    ),
+    h(
+      'label',
+      { class: 'field' },
+      h('span', null, 'Commander'),
+      h(
+        'select',
+        { onchange: (e: Event) => actions.onCommander(Number((e.target as HTMLSelectElement).value) || null) },
+        h('option', { value: '0', selected: a.commanderId === null }, 'No one'),
+        ...leaders.map((c) =>
+          h('option', { value: String(c.id), selected: c.id === a.commanderId }, `${fullName(state, c)} · war ${effectiveSkills(c).war}`),
+        ),
+      ),
+    ),
+    holding && target?.owner
+      ? h(
+          'div',
+          { class: 'status warn' },
+          `Besieging ${HOUSE_BY_ID[target.owner].name}'s ${BUILDINGS[holding.kind].name.toLowerCase()}: ${a.siege} of ${need} victories.`,
+        )
+      : h('p', { class: 'muted' }, 'The army is home, guarding your buildings.'),
+    holding ? h('div', { class: 'actions' }, h('button', { onclick: () => actions.onShowOnMap(a.target!) }, 'Show siege'), h('button', { onclick: actions.onRecall }, 'Recall the army')) : null,
+    h(
+      'p',
+      { class: 'muted' },
+      `Troops are colonists taken from work; drones need machine parts and stay home to guard when the army marches. A commander adds ${Math.round(WAR.commandPerWar * 100)}% strength per point of war skill, and can fall in battle. To attack, declare war on a house you hold a claim on, then tap one of its hexes on the map and besiege it.`,
+    ),
+  );
+}
+
+function warsPanel(state: GameState, actions: HouseActions): HTMLElement | null {
+  if (!state.wars.length) return null;
+  return h(
+    'section',
+    { class: 'panel' },
+    h('h2', null, 'Wars'),
+    ...state.wars.map((w) => {
+      const house = HOUSE_BY_ID[w.houseId];
+      const t = peaceTerms(state, w.houseId)!;
+      return h(
+        'div',
+        { class: 'war' },
+        h('h3', null, h('span', { style: `color:${house.color}` }, house.name), ` · ${w.attacker === 'player' ? 'your war' : 'they attacked'} · ${plural(state.turn - w.since, 'season')}`),
+        h('div', { class: 'score' }, h('i', { style: `left:${50 + w.score / 2}%` })),
+        h('p', { class: 'muted' }, `War score ${signed(w.score)}. Taking holdings and winning battles raise it; raids on you lower it.`),
+        h(
+          'div',
+          { class: 'actions wrap' },
+          h('button', { disabled: !t.white, title: t.white ? '' : 'They think they can still win', onclick: () => actions.onPeace(w.houseId, 'white') }, 'Offer peace'),
+          h(
+            'button',
+            { disabled: t.tribute === null, title: t.tribute === null ? `They pay once the score is +${WAR.tributeScore}` : '', onclick: () => actions.onPeace(w.houseId, 'tribute') },
+            t.tribute === null ? 'Demand tribute' : `Demand ${t.tribute} cr`,
+          ),
+          h('button', { class: 'danger', disabled: state.credits < t.yieldCost, onclick: () => actions.onPeace(w.houseId, 'yield') }, `Pay ${t.yieldCost} cr for peace`),
+        ),
+      );
+    }),
+  );
 }
 
 export function housesView(state: GameState, actions: HouseActions): HTMLElement {
@@ -105,7 +204,7 @@ export function housesView(state: GameState, actions: HouseActions): HTMLElement
       }),
     ),
   );
-  return h('div', { class: 'page' }, council, houses);
+  return h('div', { class: 'page' }, warsPanel(state, actions), armyPanel(state, actions), council, houses);
 }
 
 const plural = (n: number, w: string) => `${n} ${n === 1 ? w : `${w}s`}`;
@@ -164,6 +263,21 @@ export function houseCard(state: GameState, houseId: string, actions: HouseActio
       h('p', { class: 'muted' }, `Trades in ${house.wants.join(', ')}. ${contracts ? `${plural(contracts, 'contract')} with you.` : 'No contracts with you.'}`),
       state.claims.includes(houseId) ? h('div', { class: 'status ok' }, `You hold a claim on ${house.name}: a just cause for war.`) : null,
       state.grievances.includes(houseId) ? h('div', { class: 'status warn' }, `${house.name} holds a claim on you.`) : null,
+      h('h3', null, 'War'),
+      warWith(state, houseId)
+        ? h('p', null, `At war. Score ${signed(warWith(state, houseId)!.score)}. Besiege their hexes from the map; make peace from the Houses tab.`)
+        : h(
+            'div',
+            { class: 'options' },
+            h(
+              'button',
+              { class: 'option', disabled: !!canDeclareWar(state, houseId), onclick: () => actions.onDeclareWar(houseId) },
+              h('span', { class: 'name' }, 'Declare war'),
+              h('span', { class: 'cost' }, state.claims.includes(houseId) ? 'uses your claim' : `${WAR.noClaimInfluence} influence`),
+              h('span', { class: 'detail' }, `Their opinion falls to ${WAR.warOpinion}. ${r.troops} troops defend them; you have ${Math.round(fieldStrength(state))} strength.`),
+              canDeclareWar(state, houseId) ? h('span', { class: 'why' }, canDeclareWar(state, houseId)) : null,
+            ),
+          ),
       h('h3', null, 'Schemes'),
       h(
         'div',

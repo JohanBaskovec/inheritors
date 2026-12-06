@@ -23,6 +23,8 @@ import {
 import { fullName } from '../sim/family';
 import { networkOf, networkStock } from '../sim/network';
 import { rivalHead } from '../sim/rivals';
+import { besiege, canBesiege, fieldStrength, warWith } from '../sim/war';
+import { WAR } from '../data/war';
 import { recipeAt } from '../sim/recipe';
 import type { GameState } from '../sim/state';
 import type { Ctx } from './context';
@@ -201,8 +203,27 @@ function rivalView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
     h('p', { class: 'muted' }, `On ${TERRAIN[tile.terrain].name.toLowerCase()} · held by ${house.name}, ${house.agenda.toLowerCase()}.`),
     h('p', null, `Led by ${lead ? fullName(state, lead) : 'no one'}. Opinion of you: ${opinionWord(opinion)} (${signed(opinion)}).`),
     h('p', { class: 'muted' }, holding?.kind === 'hall' ? 'The seat of the house. Taken in war, it houses colonists and brings influence.' : 'Taken in war, it becomes yours and runs like your own buildings.'),
+    siege(ctx, index),
     h('div', { class: 'actions' }, h('button', { onclick: () => ctx.openHouse(house.id) }, `About ${house.name}`)),
   ];
+}
+
+function siege(ctx: Ctx, index: number): Node {
+  const state = ctx.state();
+  const owner = state.tiles[index].owner!;
+  const holding = state.rivals[owner].holdings.find((x) => x.index === index);
+  if (state.army.target === index) {
+    const need = holding?.kind === 'hall' ? WAR.hallSiegeWins : WAR.siegeWins;
+    return h('div', { class: 'status warn' }, `Your army besieges it: ${state.army.siege} of ${need} victories. Defended by ${state.rivals[owner].troops} troops.`);
+  }
+  if (!warWith(state, owner)) return h('p', { class: 'muted' }, 'You are at peace with them.');
+  return optionButton(
+    'Besiege',
+    `strength ${Math.round(fieldStrength(state))}`,
+    `Each season your army fights its ${state.rivals[owner].troops} defenders. Win ${holding?.kind === 'hall' ? WAR.hallSiegeWins : WAR.siegeWins} battles to take it. Your drones stay home.`,
+    canBesiege(state, index),
+    () => ctx.apply(besiege(state, index)),
+  );
 }
 
 export function hexPanel(ctx: Ctx, index: number, onClose: () => void): HTMLElement {

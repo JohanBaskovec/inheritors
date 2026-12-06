@@ -71,5 +71,12 @@ export function migrate(save: any): GameState | null {
     save.schemeTurn = {};
     save.version = 6;
   }
+  if (save.version === 6) {
+    // Armies and wars.
+    save.army = { troops: 0, drones: 0, commanderId: null, target: null, siege: 0 };
+    save.wars = [];
+    save.truces = {};
+    save.version = 7;
+  }
   return save as GameState;
 }

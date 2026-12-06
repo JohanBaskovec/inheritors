@@ -145,6 +145,9 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     claims: [],
     grievances: [],
     schemeTurn: {},
+    army: { troops: 0, drones: 0, commanderId: null, target: null, siege: 0 },
+    wars: [],
+    truces: {},
   };
   const rand = stateRand(state);
   newFamily(state, rand);

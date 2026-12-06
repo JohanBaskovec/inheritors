@@ -6,7 +6,9 @@ import { FACTIONS } from '../data/factions';
 import { RESOURCES, RESOURCE_IDS, TRADE_IDS, type ResourceId } from '../data/resources';
 import { changeOpinion, refreshOffers } from './contracts';
 import { LAW_EFFECTS } from '../data/laws';
+import { WAR } from '../data/war';
 import { councilSession } from './council';
+import { warSeason } from './war';
 import { familySeason } from './dynasty';
 import { rivalSeason } from './rivals';
 import { rollRandomEvent } from './events';
@@ -76,6 +78,7 @@ export function endTurn(state: GameState): GameState {
     family: [],
     politics: [],
     influence: 0,
+    war: [],
   };
   const stop = (i: number, reason: string) => {
     status[i] = { running: false, reason };
@@ -341,7 +344,12 @@ export function endTurn(state: GameState): GameState {
 
   // 7. Prices move with what was sold and bought; contracts are private deals.
   const before = Object.fromEntries(TRADE_IDS.map((r) => [r, tradePrice(next.market, r)]));
-  updatePrices(next.market, sold, bought, rand);
+  // Wars drive up demand for alloy and parts.
+  const demand = { ...bought };
+  if (next.wars.length) {
+    for (const r of ['alloy', 'parts'] as const) demand[r] = (demand[r] ?? 0) + Math.round(RESOURCES[r].market!.volume * WAR.warDemand);
+  }
+  updatePrices(next.market, sold, demand, rand);
   report.prices = TRADE_IDS.map((r) => {
     const price = tradePrice(next.market, r);
     return { resource: r, price, change: price - before[r] };
@@ -356,6 +364,8 @@ export function endTurn(state: GameState): GameState {
   report.politics = rivalSeason(next, rand);
   councilSession(next, rand, report.politics);
   report.influence = next.influence - influenceBefore;
+  if (!next.gameOver) report.war = warSeason(next, rand);
+  report.creditsAfter = next.credits;
   if (!next.gameOver) rollRandomEvent(next, rand);
   next.builtThisTurn = [];
   next.status = status;

@@ -19,6 +19,7 @@ export function reportCard(state: GameState, r: SeasonReport, onShow: (index: nu
   const counts = new Map<BuildingId, number>();
   r.finished.forEach((b) => counts.set(b, (counts.get(b) ?? 0) + 1));
   section('Family', r.family.map((line) => h('li', null, line)));
+  section('War', (r.war ?? []).map((line) => h('li', null, line)));
   section('Houses and council', [
     ...(r.politics ?? []).map((line) => h('li', null, line)),
     r.influence ? h('li', null, `Influence +${r.influence}.`) : null,

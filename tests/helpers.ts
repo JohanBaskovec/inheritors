@@ -61,6 +61,9 @@ export function blankState(
     claims: [],
     grievances: [],
     schemeTurn: {},
+    army: { troops: 0, drones: 0, commanderId: null, target: null, siege: 0 },
+    wars: [],
+    truces: {},
   };
 }
 

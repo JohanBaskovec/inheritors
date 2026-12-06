@@ -6,7 +6,7 @@ import type { SkillId } from '../data/traits';
 import type { Effect } from './effects';
 import type { TierId } from '../data/tiers';
 
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -171,6 +171,26 @@ export interface Holding {
   kind: BuildingId;
 }
 
+export interface Army {
+  troops: number;
+  drones: number;
+  /** A family member leading the army, or null. */
+  commanderId: number | null;
+  /** The rival holding being besieged, or null when the army is home. */
+  target: number | null;
+  /** Siege battles won against the current target. */
+  siege: number;
+}
+
+export interface War {
+  houseId: string;
+  since: number;
+  /** −100 to 100: how the war is going for you. */
+  score: number;
+  /** Who declared it. */
+  attacker: 'player' | string;
+}
+
 export interface Rival {
   headId: number;
   heirId: number | null;
@@ -221,6 +241,7 @@ export interface SeasonReport {
   /** Rival houses and council news. */
   politics: string[];
   influence: number;
+  war: string[];
   goalReachedThisSeason: boolean;
 }
 
@@ -263,6 +284,10 @@ export interface GameState {
   grievances: string[];
   /** House id → turn you last plotted against it (one scheme a season each). */
   schemeTurn: Record<string, number>;
+  army: Army;
+  wars: War[];
+  /** House id → the turn a truce with it ends. */
+  truces: Record<string, number>;
   width: number;
   height: number;
   tiles: Tile[];

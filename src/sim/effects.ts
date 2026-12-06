@@ -5,6 +5,7 @@ import { SKILLS, TRAITS, type SkillId } from '../data/traits';
 import { changeOpinion } from './contracts';
 import { charById, chronicle, fullName } from './family';
 import { killRivalHead } from './rivals';
+import { endWar } from './war';
 import { stateRand } from './rng';
 import type { Character, GameState } from './state';
 
@@ -30,7 +31,9 @@ export type Effect =
   | { kind: 'influence'; amount: number }
   | { kind: 'law'; lawId: string; option: string }
   | { kind: 'rival'; houseId: string; wealth?: number; troopsShare?: number; scandal?: number; killHead?: boolean }
-  | { kind: 'claim'; houseId: string; on: 'them' | 'you' };
+  | { kind: 'claim'; houseId: string; on: 'them' | 'you' }
+  /** Ends a war. Positive credits are tribute paid to you; negative, what you paid (charged by a credits effect). */
+  | { kind: 'peace'; houseId: string; credits: number };
 
 export function describe(state: GameState, e: Effect): string | null {
   const who = (id: number) => {
@@ -78,6 +81,8 @@ export function describe(state: GameState, e: Effect): string | null {
       if (e.troopsShare) bits.push(`${signed(-Math.round(e.troopsShare * 100))}% troops`);
       return `${name}: ${bits.join(', ')}`;
     }
+    case 'peace':
+      return e.credits > 0 ? `Peace with ${HOUSE_BY_ID[e.houseId]?.name}, +${e.credits} credits` : `Peace with ${HOUSE_BY_ID[e.houseId]?.name}`;
     case 'claim':
       return e.on === 'them' ? `A claim on ${HOUSE_BY_ID[e.houseId]?.name}` : `${HOUSE_BY_ID[e.houseId]?.name} gains a claim on you`;
     case 'law':
@@ -154,6 +159,8 @@ export function applyEffects(state: GameState, effects: Effect[]) {
           state.characters.push(spouse);
           c.spouse = spouse.id;
           chronicle(state, `${fullName(state, c)} married ${fullName(state, spouse)}.`);
+          // Marrying into a rival house gives a claim on it.
+          if (state.rivals?.[spouse.house] && !state.claims.includes(spouse.house)) state.claims.push(spouse.house);
         }
         break;
       case 'chance':
@@ -174,6 +181,14 @@ export function applyEffects(state: GameState, effects: Effect[]) {
         if (e.troopsShare) r.troops = Math.max(0, Math.round(r.troops * (1 - e.troopsShare)));
         if (e.scandal) r.scandal = Math.max(r.scandal, e.scandal);
         if (e.killHead) killRivalHead(state, e.houseId, stateRand(state));
+        break;
+      }
+      case 'peace': {
+        const r = state.rivals[e.houseId];
+        if (!r || !state.wars.some((w) => w.houseId === e.houseId)) break;
+        if (e.credits > 0) state.credits += Math.min(e.credits, r.wealth);
+        r.wealth = Math.max(0, r.wealth - e.credits);
+        endWar(state, e.houseId, e.credits > 0 ? `they paid ${e.credits} credits` : e.credits < 0 ? `you paid ${-e.credits} credits` : 'neither side gained');
         break;
       }
       case 'claim': {
