@@ -1,0 +1,378 @@
+import type { BuildingId } from '../data/buildings';
+import { hexAt, hexCenter, inBounds, neighbors, toCoord, toIndex } from '../sim/hex';
+import type { GameState } from '../sim/state';
+
+const R = 28; // hex radius in world units
+const MIN_SCALE = 0.45;
+const MAX_SCALE = 2.6;
+const TAP_SLOP = 8; // px a pointer can move and still count as a tap
+
+const COLORS = {
+  bg: '#06090d',
+  plains: ['#161d24', '#26313b'],
+  rock: ['#2a2420', '#4b4037'],
+  ice: ['#16283a', '#3b5d78'],
+  amber: '#ffb347',
+  amberDim: 'rgba(255, 179, 71, 0.55)',
+  warn: '#ff5a4f',
+  select: '#f4f1ea',
+};
+
+export interface MapView {
+  setState(state: GameState): void;
+  setSelected(index: number | null): void;
+  centerOn(index: number): void;
+  zoom(factor: number): void;
+  render(): void;
+}
+
+export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number | null) => void): MapView {
+  const ctx = canvas.getContext('2d')!;
+  let state: GameState | null = null;
+  let selected: number | null = null;
+  const cam = { x: 0, y: 0, scale: 1 };
+  let frame = 0;
+
+  function requestRender() {
+    if (!frame) frame = requestAnimationFrame(draw);
+  }
+
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(canvas.clientWidth * dpr);
+    canvas.height = Math.round(canvas.clientHeight * dpr);
+    requestRender();
+  }
+
+  const toWorld = (sx: number, sy: number) => ({
+    x: (sx - canvas.clientWidth / 2) / cam.scale + cam.x,
+    y: (sy - canvas.clientHeight / 2) / cam.scale + cam.y,
+  });
+
+  function mapBounds() {
+    if (!state) return { w: 0, h: 0 };
+    return { w: R * Math.sqrt(3) * (state.width + 0.5), h: R * 1.5 * (state.height - 1) + 2 * R };
+  }
+
+  function clampCamera() {
+    const { w, h } = mapBounds();
+    const ox = -R * Math.sqrt(3) * 0.5;
+    const oy = -R;
+    cam.x = Math.min(Math.max(cam.x, ox), ox + w);
+    cam.y = Math.min(Math.max(cam.y, oy), oy + h);
+  }
+
+  function zoomAt(factor: number, sx: number, sy: number) {
+    const before = toWorld(sx, sy);
+    cam.scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, cam.scale * factor));
+    const after = toWorld(sx, sy);
+    cam.x += before.x - after.x;
+    cam.y += before.y - after.y;
+    clampCamera();
+    requestRender();
+  }
+
+  function hexPath(cx: number, cy: number, r: number) {
+    ctx.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const a = (Math.PI / 180) * (60 * k - 30);
+      const x = cx + r * Math.cos(a);
+      const y = cy + r * Math.sin(a);
+      if (k === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  }
+
+  // Deterministic per-tile jitter for terrain details.
+  const jitter = (i: number, k: number) => {
+    const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
+    return v - Math.floor(v);
+  };
+
+  function drawTerrain(i: number, cx: number, cy: number) {
+    const t = state!.tiles[i].terrain;
+    const [fill, stroke] = COLORS[t];
+    hexPath(cx, cy, R - 0.8);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+    if (t === 'rock') {
+      ctx.fillStyle = '#5b4d40';
+      for (let k = 0; k < 4; k++) {
+        const x = cx + (jitter(i, k) - 0.5) * R * 1.1;
+        const y = cy + (jitter(i, k + 9) - 0.5) * R * 1.0;
+        ctx.beginPath();
+        ctx.moveTo(x - 4, y + 3);
+        ctx.lineTo(x, y - 4);
+        ctx.lineTo(x + 4, y + 3);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (t === 'ice') {
+      ctx.strokeStyle = 'rgba(160, 210, 240, 0.35)';
+      ctx.lineWidth = 1.5;
+      for (let k = 0; k < 2; k++) {
+        const x = cx + (jitter(i, k) - 0.5) * R;
+        const y = cy + (jitter(i, k + 5) - 0.5) * R * 0.9;
+        ctx.beginPath();
+        ctx.moveTo(x - 6, y + 2);
+        ctx.lineTo(x + 6, y - 2);
+        ctx.stroke();
+      }
+    } else {
+      ctx.fillStyle = 'rgba(120, 140, 150, 0.12)';
+      for (let k = 0; k < 3; k++) {
+        ctx.beginPath();
+        ctx.arc(cx + (jitter(i, k) - 0.5) * R, cy + (jitter(i, k + 3) - 0.5) * R, 1.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  function drawGlyph(id: BuildingId, cx: number, cy: number) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.fillStyle = '#1d150b';
+    ctx.strokeStyle = COLORS.amber;
+    ctx.lineWidth = 2;
+    ctx.shadowColor = COLORS.amber;
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 0.62, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = COLORS.amber;
+    ctx.beginPath();
+    switch (id) {
+      case 'generator': // lightning bolt
+        ctx.moveTo(2, -11);
+        ctx.lineTo(-6, 2);
+        ctx.lineTo(0, 2);
+        ctx.lineTo(-2, 11);
+        ctx.lineTo(6, -2);
+        ctx.lineTo(0, -2);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      case 'mine': // pickaxe
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = 'round';
+        ctx.moveTo(-7, 9);
+        ctx.lineTo(5, -5);
+        ctx.moveTo(-6, -6);
+        ctx.quadraticCurveTo(4, -12, 10, -2);
+        ctx.stroke();
+        break;
+      case 'smelter': // factory with chimney
+        ctx.moveTo(-10, 9);
+        ctx.lineTo(-10, -1);
+        ctx.lineTo(-4, -5);
+        ctx.lineTo(-4, -1);
+        ctx.lineTo(2, -5);
+        ctx.lineTo(2, -1);
+        ctx.lineTo(4, -1);
+        ctx.lineTo(4, -10);
+        ctx.lineTo(9, -10);
+        ctx.lineTo(9, 9);
+        ctx.closePath();
+        ctx.fill();
+        break;
+      case 'depot': // crate
+        ctx.rect(-8, -8, 16, 16);
+        ctx.fill();
+        ctx.strokeStyle = '#1d150b';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-8, -8);
+        ctx.lineTo(8, 8);
+        ctx.moveTo(8, -8);
+        ctx.lineTo(-8, 8);
+        ctx.stroke();
+        break;
+    }
+    ctx.restore();
+  }
+
+  function drawWarning(cx: number, cy: number) {
+    const x = cx + R * 0.48;
+    const y = cy - R * 0.48;
+    ctx.fillStyle = COLORS.warn;
+    ctx.beginPath();
+    ctx.arc(x, y, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(x - 1.2, y - 5, 2.4, 6);
+    ctx.fillRect(x - 1.2, y + 2.5, 2.4, 2.4);
+  }
+
+  function draw() {
+    frame = 0;
+    const dpr = window.devicePixelRatio || 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = COLORS.bg;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    if (!state) return;
+    const s = state;
+    ctx.setTransform(
+      dpr * cam.scale,
+      0,
+      0,
+      dpr * cam.scale,
+      dpr * (canvas.clientWidth / 2 - cam.x * cam.scale),
+      dpr * (canvas.clientHeight / 2 - cam.y * cam.scale),
+    );
+    const center = (i: number) => hexCenter(toCoord(i, s.width), R);
+
+    for (let i = 0; i < s.tiles.length; i++) {
+      const { x, y } = center(i);
+      drawTerrain(i, x, y);
+    }
+
+    // Links: roads and buildings joined to their linked neighbours.
+    ctx.strokeStyle = COLORS.amberDim;
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    const linked = (i: number) => s.tiles[i].road || s.tiles[i].building !== null;
+    for (let i = 0; i < s.tiles.length; i++) {
+      if (!linked(i)) continue;
+      const a = center(i);
+      if (s.tiles[i].road) {
+        ctx.fillStyle = COLORS.amberDim;
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      for (const n of neighbors(i, s.width, s.height)) {
+        if (n < i || !linked(n)) continue;
+        const b = center(n);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+      }
+    }
+
+    // Landing site glow.
+    const land = center(s.landingSite);
+    hexPath(land.x, land.y, R - 3);
+    ctx.strokeStyle = 'rgba(255, 179, 71, 0.35)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    for (let i = 0; i < s.tiles.length; i++) {
+      const b = s.tiles[i].building;
+      if (!b) continue;
+      const { x, y } = center(i);
+      drawGlyph(b, x, y);
+      if (s.status[i] && !s.status[i].running) drawWarning(x, y);
+    }
+
+    if (selected !== null) {
+      const { x, y } = center(selected);
+      hexPath(x, y, R - 1.5);
+      ctx.strokeStyle = COLORS.select;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+  }
+
+  // Pointer input: drag to pan, pinch or wheel to zoom, tap to select.
+  const pointers = new Map<number, { x: number; y: number }>();
+  let downAt: { x: number; y: number } | null = null;
+  let moved = false;
+  let pinchDist = 0;
+
+  const local = (e: PointerEvent | WheelEvent) => {
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    const p = local(e);
+    pointers.set(e.pointerId, p);
+    if (pointers.size === 1) {
+      downAt = p;
+      moved = false;
+    } else if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+      moved = true;
+    }
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    const prev = pointers.get(e.pointerId);
+    if (!prev) return;
+    const p = local(e);
+    if (pointers.size === 1) {
+      if (!moved && downAt && Math.hypot(p.x - downAt.x, p.y - downAt.y) > TAP_SLOP) moved = true;
+      if (moved) {
+        cam.x -= (p.x - prev.x) / cam.scale;
+        cam.y -= (p.y - prev.y) / cam.scale;
+        clampCamera();
+        requestRender();
+      }
+    }
+    pointers.set(e.pointerId, p);
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinchDist > 0) zoomAt(d / pinchDist, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      pinchDist = d;
+    }
+  });
+
+  const end = (e: PointerEvent) => {
+    if (!pointers.has(e.pointerId)) return;
+    const p = local(e);
+    pointers.delete(e.pointerId);
+    if (pointers.size === 0 && !moved && e.type === 'pointerup' && state) {
+      const w = toWorld(p.x, p.y);
+      const c = hexAt(w.x, w.y, R);
+      onTap(inBounds(c, state.width, state.height) ? toIndex(c, state.width) : null);
+    }
+    if (pointers.size < 2) pinchDist = 0;
+  };
+  canvas.addEventListener('pointerup', end);
+  canvas.addEventListener('pointercancel', end);
+
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      const p = local(e);
+      zoomAt(Math.exp(-e.deltaY * 0.0015), p.x, p.y);
+    },
+    { passive: false },
+  );
+
+  new ResizeObserver(resize).observe(canvas);
+
+  return {
+    setState(s) {
+      state = s;
+      requestRender();
+    },
+    setSelected(i) {
+      selected = i;
+      requestRender();
+    },
+    centerOn(i) {
+      if (!state) return;
+      const c = hexCenter(toCoord(i, state.width), R);
+      cam.x = c.x;
+      cam.y = c.y;
+      clampCamera();
+      requestRender();
+    },
+    zoom(f) {
+      zoomAt(f, canvas.clientWidth / 2, canvas.clientHeight / 2);
+    },
+    render: requestRender,
+  };
+}

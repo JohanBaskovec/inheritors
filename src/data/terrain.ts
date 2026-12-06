@@ -1,0 +1,13 @@
+export type TerrainId = 'plains' | 'rock' | 'ice';
+
+export interface TerrainDef {
+  id: TerrainId;
+  name: string;
+  description: string;
+}
+
+export const TERRAIN: Record<TerrainId, TerrainDef> = {
+  plains: { id: 'plains', name: 'Plains', description: 'Flat ground. Most buildings can go here.' },
+  rock: { id: 'rock', name: 'Rock', description: 'Ore deposits. Only mines can be built here.' },
+  ice: { id: 'ice', name: 'Ice', description: 'Frozen water. Unused for now; roads only.' },
+};
