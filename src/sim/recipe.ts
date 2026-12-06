@@ -18,7 +18,9 @@ export interface Recipe {
 export function recipeAt(state: GameState, index: number): Recipe {
   const tile = state.tiles[index];
   const def = BUILDINGS[tile.building!];
-  const tier = TIERS[def.upgradable ? tile.tier : 'manual'];
+  // A robotics ban runs automated buildings as mechanized.
+  const tierId = !def.upgradable ? 'manual' : tile.tier === 'automated' && state.laws?.robotics === 'banned' ? 'mechanized' : tile.tier;
+  const tier = TIERS[tierId];
   const inputs: Amounts = {};
   const outputs: Amounts = {};
   const bonus: Amounts = {};

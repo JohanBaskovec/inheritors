@@ -1,3 +1,6 @@
+import { defaultLaws } from '../data/laws';
+import { POLITICS } from '../data/politics';
+import { newRivals } from '../sim/rivals';
 import { FACTIONS } from '../data/factions';
 import { newFamily } from '../sim/dynasty';
 import { chronicle, fullName, head } from '../sim/family';
@@ -50,6 +53,16 @@ export function migrate(save: any): GameState | null {
     chronicle(save, `${fullName(save, head(save)!)} took charge of the house.`);
     save.lastReport = null;
     save.version = 4;
+  }
+  if (save.version === 4) {
+    // Phase 3: rival houses on the map, influence and the council.
+    for (const t of save.tiles) t.owner = null;
+    save.laws = defaultLaws();
+    save.influence = POLITICS.startingInfluence;
+    save.proposal = null;
+    newRivals(save, stateRand(save));
+    save.lastReport = null;
+    save.version = 5;
   }
   return save as GameState;
 }

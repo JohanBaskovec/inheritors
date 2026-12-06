@@ -9,7 +9,8 @@ export type BuildingId =
   | 'smelter'
   | 'fabricator'
   | 'habitat'
-  | 'depot';
+  | 'depot'
+  | 'hall';
 
 export type Amounts = Partial<Record<ResourceId, number>>;
 
@@ -132,6 +133,18 @@ export const BUILDING_LIST: BuildingDef[] = [
     tradeCapacity: 10,
     upgradable: true,
     description: 'Buys and sells goods on the colony market, following your market orders.',
+  },
+  {
+    id: 'hall',
+    name: 'Hall',
+    cost: 300,
+    terrain: ['plains'],
+    crew: 0,
+    inputs: {},
+    outputs: {},
+    housing: 4,
+    upgradable: false,
+    description: 'The seat of a founding house. Houses 4 colonists and brings 1 influence a season. Taken, not built.',
   },
 ];
 

@@ -1,4 +1,5 @@
 import { HOUSE_BY_ID } from '../data/houses';
+import { LAW_BY_ID } from '../data/laws';
 import { RESOURCES, type ResourceId } from '../data/resources';
 import { SKILLS, TRAITS, type SkillId } from '../data/traits';
 import { changeOpinion } from './contracts';
@@ -23,7 +24,9 @@ export type Effect =
   | { kind: 'marry'; who: number; spouse: Omit<Character, 'id'> }
   | { kind: 'chance'; percent: number; roll: number; success: Effect[]; failure: Effect[]; successText: string; failureText: string }
   | { kind: 'chronicle'; text: string }
-  | { kind: 'note'; text: string };
+  | { kind: 'note'; text: string }
+  | { kind: 'influence'; amount: number }
+  | { kind: 'law'; lawId: string; option: string };
 
 export function describe(state: GameState, e: Effect): string | null {
   const who = (id: number) => {
@@ -60,6 +63,10 @@ export function describe(state: GameState, e: Effect): string | null {
       return null;
     case 'note':
       return e.text;
+    case 'influence':
+      return `${signed(e.amount)} influence`;
+    case 'law':
+      return `${LAW_BY_ID[e.lawId].name} becomes ${LAW_BY_ID[e.lawId].options.find((o) => o.id === e.option)!.name.toLowerCase()}`;
   }
 }
 
@@ -67,6 +74,9 @@ export function describe(state: GameState, e: Effect): string | null {
 export function blocked(state: GameState, effects: Effect[]): string | null {
   const cost = effects.reduce((sum, e) => sum + (e.kind === 'credits' && e.amount < 0 ? -e.amount : 0), 0);
   if (cost > state.credits) return `Costs ${cost} credits, you have ${state.credits}`;
+  const influence = effects.reduce((sum, e) => sum + (e.kind === 'influence' && e.amount < 0 ? -e.amount : 0), 0);
+  if (influence > state.influence) return `Needs ${influence} influence, you have ${state.influence}`;
+  if (state.laws.ai === 'banned' && effects.some((e) => e.kind === 'fate' && e.fate === 'uploaded')) return 'The council has banned uploads';
   return null;
 }
 
@@ -138,6 +148,13 @@ export function applyEffects(state: GameState, effects: Effect[]) {
         chronicle(state, e.text);
         break;
       case 'note':
+        break;
+      case 'influence':
+        state.influence = Math.max(0, state.influence + e.amount);
+        break;
+      case 'law':
+        state.laws[e.lawId] = e.option;
+        chronicle(state, `The council voted: ${LAW_BY_ID[e.lawId].name.toLowerCase()} is now ${LAW_BY_ID[e.lawId].options.find((o) => o.id === e.option)!.name.toLowerCase()}.`);
         break;
     }
   }

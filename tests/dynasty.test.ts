@@ -16,7 +16,7 @@ const byName = (s: GameState, name: string) => s.characters.find((c) => c.name =
 describe('the family', () => {
   test('a new game starts with the founding family', () => {
     const s = newGame(5);
-    expect(s.characters.map((c) => c.name)).toEqual(['Mara', 'Ilan', 'Tomas', 'Sela', 'Ivo']);
+    expect(s.characters.filter((c) => c.family).map((c) => c.name)).toEqual(['Mara', 'Ilan', 'Tomas', 'Sela', 'Ivo']);
     expect(head(s)!.name).toBe('Mara');
     expect(ageOf(byName(s, 'Mara'), 0)).toBe(44);
     expect(ageOf(byName(s, 'Tomas'), 0)).toBe(15);
@@ -133,7 +133,7 @@ describe('the family', () => {
     v3.version = 3;
     for (const k of ['characters', 'headId', 'nextCharId', 'events', 'nextEventId', 'chronicle', 'gameOver'] as const) delete v3[k];
     const m = migrate(v3)!;
-    expect(m.version).toBe(4);
+    expect(m.version).toBe(5);
     expect(head(m)!.name).toBe('Mara');
     expect(m.events).toEqual([]);
   });

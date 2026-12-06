@@ -87,3 +87,29 @@ export function makeSuitor(state: GameState, forChar: Character, house: string, 
     genes: randomGenes(rand),
   };
 }
+
+/** A member of another house at a given age, with one or two random traits. */
+export function makePerson(state: GameState, house: string, age: number, rand: () => number): Omit<Character, 'id'> {
+  const sex = rand() < 0.5 ? 'f' : 'm';
+  const traits: string[] = [];
+  const picks = 1 + int(2, rand);
+  for (let k = 0; k < picks; k++) addTrait(traits, TRAIT_LIST[int(TRAIT_LIST.length, rand)].id);
+  const skills = {} as Record<SkillId, number>;
+  const grown = Math.min(1, age / 30);
+  for (const s of SKILLS) skills[s.id] = Math.round((2 + int(7, rand)) * grown);
+  return {
+    name: freeName(state, sex, rand),
+    sex,
+    house,
+    born: state.turn - age * 4 - int(4, rand),
+    died: null,
+    fate: null,
+    traits,
+    skills,
+    parents: [],
+    spouse: null,
+    family: false,
+    educated: age >= DYNASTY.adultAge,
+    genes: randomGenes(rand),
+  };
+}

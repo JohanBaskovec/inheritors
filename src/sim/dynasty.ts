@@ -32,7 +32,7 @@ export function newFamily(state: GameState, rand: () => number) {
   state.headId = ids.get(DYNASTY.start[0].key)!;
 }
 
-function yearlyDeathChance(c: Character, age: number): number {
+export function yearlyDeathChance(c: Character, age: number): number {
   const band = DYNASTY.mortality.find((b) => age <= b.upTo) ?? DYNASTY.mortality[DYNASTY.mortality.length - 1];
   let chance = band.chance;
   for (const t of c.traits) chance *= TRAITS[t]?.mortality ?? 1;

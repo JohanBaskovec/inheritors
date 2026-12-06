@@ -314,6 +314,15 @@ Start with the smallest playable version and add one system per phase, playing t
 
 **Phase 2, still to do:** a family tree diagram; succession law as a policy (Phase 3, with the council); the "since you last played" summary.
 
+**Phase 3 spec (in progress):** numbers live in `src/data/politics.ts`, `houses.ts` and `laws.ts`.
+
+- **Rival houses:** Okafor (industrialists), Lindqvist (stewards), Sato (technocrats) and Demir (militarists). Each has a head and an heir who age and die, a treasury, troops, and a seat on the map: a hall plus up to two holdings (a mine, purifier, smelter or hydroponics), placed away from your landing site. You can't build on their hexes. Their economy is abstract: income from holdings and the council, troop upkeep, recruiting up to a target set by their agenda and their head's temper. A new head halves the house's memory of you.
+- **Influence:** the political currency. Start with 5; earn 1 a season, plus 1 per 5 points of your head's diplomacy, plus 1 per hall you hold; at most 50.
+- **Council:** every spring from year 2 the council votes on one motion. Seats: 1, plus 1 per 1,500 credits, plus 1 per 8 buildings (rivals: per 2 holdings), plus halls held, up to 6; a scandal costs a rival a seat. A house proposes the change it most wants (in turn), unless you have put a motion forward (10 influence). The card shows how every house leans and what each of your choices will do: the result of the vote and the opinion changes. Houses close to undecided can be lobbied (6 influence) to your side. Ties fail.
+- **Laws:** trade tax (none, tithe 10%, heavy levy 20% of market sales; the council pays each house 6 or 12 credits per seat each season), robotics (free; licensed: upgrades cost 50% more; banned: automated buildings run as mechanized), rights of AIs (uploaded minds advise with a half, a quarter or none of their skills; banned also forbids uploads), right of war (claims only, or open).
+- **Screens:** a Houses tab (fifth tab; the design's War tab, renamed because it holds the council too) with your seats, influence, the laws and each house; house cards with head, heir and what they want; rival holdings drawn on the map in house colours.
+- **Saves:** version 5. Older saves gain rivals placed on free ground.
+
 **Open question, orbital port:** the Trade section has an orbital port shipping goods "to the homeworld", but the backstory says the expedition lost contact with its home galaxy. Options: drop the port, make it trade with the orbiting expedition ships instead, or keep it for the orbital visitors who arrive mid-campaign. Not built until decided.
 
 **Working with Claude Code:**

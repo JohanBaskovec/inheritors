@@ -48,6 +48,7 @@ export function eventCard(state: GameState, e: PendingEvent, onChoose: (choice: 
             ),
           )
         : null,
+      e.council ? voteTable(e) : null,
       h(
         'div',
         { class: 'choices' },
@@ -86,5 +87,30 @@ export function gameOverCard(state: GameState, onNew: () => void): HTMLElement {
         .map((c) => h('p', { class: 'teal' }, `${fullName(state, c)} still hums in the archive, advising no one.`)),
     ),
     h('div', { class: 'foot' }, h('button', { class: 'primary', onclick: onNew }, 'New campaign')),
+  );
+}
+
+function voteTable(e: PendingEvent) {
+  const m = e.council!;
+  const word = { for: 'For', against: 'Against', abstain: 'Abstains' };
+  return h(
+    'div',
+    null,
+    h('h3', null, 'How the houses lean'),
+    h(
+      'ul',
+      { class: 'plain' },
+      ...m.votes.map((v) => {
+        const house = HOUSE_BY_ID[v.houseId];
+        return h(
+          'li',
+          null,
+          h('b', { style: `color:${house.color}` }, house.name),
+          ` · ${v.seats} ${v.seats === 1 ? 'seat' : 'seats'} · ${v.houseId === m.proposer ? 'proposer' : word[v.vote]}`,
+          v.wavering && v.houseId !== m.proposer ? h('span', { class: 'muted' }, ' (wavering)') : null,
+        );
+      }),
+      h('li', null, h('b', null, 'You'), ` · ${m.playerSeats} ${m.playerSeats === 1 ? 'seat' : 'seats'}`),
+    ),
   );
 }

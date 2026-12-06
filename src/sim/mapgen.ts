@@ -1,3 +1,6 @@
+import { defaultLaws } from '../data/laws';
+import { POLITICS } from '../data/politics';
+import { newRivals } from './rivals';
 import { newFamily } from './dynasty';
 import { chronicle, fullName, head } from './family';
 import { stateRand } from './rng';
@@ -97,6 +100,7 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     building: null,
     tier: 'manual',
     road: null,
+    owner: null,
     stock: {},
   }));
   const start = [landingSite, ...neighbors(landingSite, width, height)];
@@ -134,8 +138,14 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     nextEventId: 1,
     chronicle: [],
     gameOver: null,
+    rivals: {},
+    laws: defaultLaws(),
+    influence: POLITICS.startingInfluence,
+    proposal: null,
   };
-  newFamily(state, stateRand(state));
+  const rand = stateRand(state);
+  newFamily(state, rand);
+  newRivals(state, rand);
   chronicle(state, `${fullName(state, head(state)!)} brought the house down to the surface.`);
   return state;
 }

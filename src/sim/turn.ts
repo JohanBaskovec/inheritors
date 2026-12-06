@@ -5,7 +5,10 @@ import { CONTRACTS } from '../data/contracts';
 import { FACTIONS } from '../data/factions';
 import { RESOURCES, RESOURCE_IDS, TRADE_IDS, type ResourceId } from '../data/resources';
 import { changeOpinion, refreshOffers } from './contracts';
+import { LAW_EFFECTS } from '../data/laws';
+import { councilSession } from './council';
 import { familySeason } from './dynasty';
+import { rivalSeason } from './rivals';
 import { rollRandomEvent } from './events';
 import { head, houseEffects } from './family';
 import { NetFlow } from './flow';
@@ -71,6 +74,8 @@ export function endTurn(state: GameState): GameState {
     newOffers: 0,
     goalReachedThisSeason: false,
     family: [],
+    politics: [],
+    influence: 0,
   };
   const stop = (i: number, reason: string) => {
     status[i] = { running: false, reason };
@@ -231,7 +236,8 @@ export function endTurn(state: GameState): GameState {
     if (!order || order.mode === 'hold') continue;
     const market = tradePrice(next.market, r);
     if (order.mode === 'sell') {
-      const price = Math.round(market * effects.sellFactor);
+      // The trade tax comes off what you get.
+      const price = Math.round(market * effects.sellFactor * (1 - (LAW_EFFECTS.taxRate[next.laws.tax] ?? 0)));
       // Keep the reserve in each network.
       let n = 0;
       for (const d of depots) {
@@ -346,6 +352,10 @@ export function endTurn(state: GameState): GameState {
   next.turn += 1;
   report.newOffers = refreshOffers(next, rand);
   report.family = familySeason(next, rand);
+  const influenceBefore = next.influence;
+  report.politics = rivalSeason(next, rand);
+  councilSession(next, rand, report.politics);
+  report.influence = next.influence - influenceBefore;
   if (!next.gameOver) rollRandomEvent(next, rand);
   next.builtThisTurn = [];
   next.status = status;

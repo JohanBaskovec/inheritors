@@ -1,12 +1,15 @@
 import { BUILDINGS, type BuildingDef } from '../data/buildings';
 import { CONFIG } from '../data/config';
+import { HOUSE_BY_ID } from '../data/houses';
 import { ROADS } from '../data/transport';
 import { FACTIONS } from '../data/factions';
 import { TERRAIN } from '../data/terrain';
 import { TIERS, nextTier } from '../data/tiers';
 import {
   build,
+  buildCost,
   buildRoad,
+  roadCost,
   canBuild,
   canBuildRoad,
   canUpgrade,
@@ -17,12 +20,15 @@ import {
   upgradeCost,
   upgradeRoad,
 } from '../sim/actions';
+import { fullName } from '../sim/family';
 import { networkOf, networkStock } from '../sim/network';
+import { rivalHead } from '../sim/rivals';
 import { recipeAt } from '../sim/recipe';
 import type { GameState } from '../sim/state';
 import type { Ctx } from './context';
 import { h } from './dom';
-import { amounts, plural } from './format';
+import { amounts, plural, signed } from './format';
+import { opinionWord } from './houses';
 
 /** One line on what a building type needs and makes, at the manual tier. */
 export function buildingSummary(def: BuildingDef): string {
@@ -148,7 +154,7 @@ function emptyView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
     if (to) {
       parts.push(
         h('h3', null, 'Upgrade'),
-        optionButton(`Upgrade to ${to.name.toLowerCase()}`, `${to.cost} cr`, to.description, canUpgradeRoad(state, index), () =>
+        optionButton(`Upgrade to ${to.name.toLowerCase()}`, `${roadCost(state, road.upgradesTo!)} cr`, to.description, canUpgradeRoad(state, index), () =>
           ctx.apply(upgradeRoad(state, index)),
         ),
       );
@@ -167,13 +173,13 @@ function emptyView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
     .map((id) => BUILDINGS[id])
     .filter((def) => def.terrain.includes(tile.terrain))
     .map((def) =>
-      optionButton(def.name, `${def.cost} cr`, buildingSummary(def), canBuild(state, index, def.id), () =>
+      optionButton(def.name, `${buildCost(state, def.id)} cr`, buildingSummary(def), canBuild(state, index, def.id), () =>
         ctx.apply(build(state, index, def.id)),
       ),
     );
   if (!tile.road && faction.canBuildRoads) {
     options.push(
-      optionButton('Road', `${ROADS.road.cost} cr`, ROADS.road.description, canBuildRoad(state, index), () =>
+      optionButton('Road', `${roadCost(state, 'road')} cr`, ROADS.road.description, canBuildRoad(state, index), () =>
         ctx.apply(buildRoad(state, index)),
       ),
     );
@@ -182,8 +188,26 @@ function emptyView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
   return parts;
 }
 
+function rivalView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
+  const state = ctx.state();
+  const tile = state.tiles[index];
+  const house = HOUSE_BY_ID[tile.owner!];
+  const holding = state.rivals[house.id]?.holdings.find((x) => x.index === index);
+  const def = holding ? BUILDINGS[holding.kind] : null;
+  const lead = rivalHead(state, house.id);
+  const opinion = state.houses[house.id]?.opinion ?? 0;
+  return [
+    h('header', null, h('h2', null, def ? `${house.name}: ${def.name.toLowerCase()}` : house.name), close),
+    h('p', { class: 'muted' }, `On ${TERRAIN[tile.terrain].name.toLowerCase()} · held by ${house.name}, ${house.agenda.toLowerCase()}.`),
+    h('p', null, `Led by ${lead ? fullName(state, lead) : 'no one'}. Opinion of you: ${opinionWord(opinion)} (${signed(opinion)}).`),
+    h('p', { class: 'muted' }, holding?.kind === 'hall' ? 'The seat of the house. Taken in war, it houses colonists and brings influence.' : 'Taken in war, it becomes yours and runs like your own buildings.'),
+    h('div', { class: 'actions' }, h('button', { onclick: () => ctx.openHouse(house.id) }, `About ${house.name}`)),
+  ];
+}
+
 export function hexPanel(ctx: Ctx, index: number, onClose: () => void): HTMLElement {
   const close = h('button', { class: 'close', 'aria-label': 'Close', onclick: onClose }, '×');
   const tile = ctx.state().tiles[index];
-  return h('div', { class: 'sheet' }, ...(tile.building ? buildingView(ctx, index, close) : emptyView(ctx, index, close)));
+  const view = tile.owner ? rivalView : tile.building ? buildingView : emptyView;
+  return h('div', { class: 'sheet' }, ...view(ctx, index, close));
 }

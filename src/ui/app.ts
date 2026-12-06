@@ -8,6 +8,7 @@ import { totalStock } from '../sim/network';
 import { housing } from '../sim/recipe';
 import { randomSeed } from '../sim/rng';
 import { dateLabel, seasonName, type GameState } from '../sim/state';
+import { propose } from '../sim/council';
 import { resolveEvent, seekMatch } from '../sim/events';
 import { fullName, head } from '../sim/family';
 import { endTurn } from '../sim/turn';
@@ -15,18 +16,20 @@ import type { Ctx } from './context';
 import { h } from './dom';
 import { eventCard, gameOverCard } from './eventCard';
 import { characterCard, familyView } from './family';
+import { houseCard, housesView, type HouseActions } from './houses';
 import { hexPanel } from './hexPanel';
 import { industryView } from './industry';
 import { createMapView } from './mapView';
 import { marketView } from './market';
 import { reportCard } from './report';
 
-type Tab = 'world' | 'family' | 'industry' | 'market';
+type Tab = 'world' | 'family' | 'industry' | 'market' | 'houses';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'world', label: 'World' },
   { id: 'family', label: 'Family' },
   { id: 'industry', label: 'Industry' },
   { id: 'market', label: 'Market' },
+  { id: 'houses', label: 'Houses' },
 ];
 
 export function startApp(root: HTMLElement, saved: GameState | null) {
@@ -62,7 +65,25 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
       map.centerOn(index);
       select(index);
     },
+    openHouse,
   };
+
+  const houseActions: HouseActions = {
+    onPropose: (lawId, option) => {
+      apply(propose(state, lawId, option));
+      toast('Your motion goes to the council next spring.');
+    },
+    onOpenHouse: openHouse,
+    onOpenCharacter: openCharacter,
+    onShowOnMap: (index) => {
+      closeOverlay();
+      ctx.jumpTo(index);
+    },
+  };
+
+  function openHouse(houseId: string) {
+    overlay(houseCard(state, houseId, { ...houseActions, onClose: closeOverlay }));
+  }
 
   function persist() {
     saveGame(state).catch((err) => console.error('Autosave failed', err));
@@ -181,6 +202,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
         'div',
         { class: 'row' },
         h('div', { class: 'date' }, dateLabel(state.turn)),
+        res(state.influence, 'influence', 'small'),
         h(
           'div',
           { class: 'goal' },
@@ -217,7 +239,13 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
     }
     const scroll = pageSlot.firstElementChild?.scrollTop ?? 0;
     pageSlot.replaceChildren(
-      tab === 'industry' ? industryView(ctx) : tab === 'family' ? familyView(state, openCharacter) : marketView(ctx, renderPage),
+      tab === 'industry'
+        ? industryView(ctx)
+        : tab === 'family'
+          ? familyView(state, openCharacter)
+          : tab === 'houses'
+            ? housesView(state, houseActions)
+            : marketView(ctx, renderPage),
     );
     if (pageSlot.firstElementChild) pageSlot.firstElementChild.scrollTop = scroll;
   }

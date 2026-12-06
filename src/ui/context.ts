@@ -7,4 +7,6 @@ export interface Ctx {
   apply(result: ActionResult): void;
   /** Switch to the map, center on a tile and open its panel. */
   jumpTo(index: number): void;
+  /** Open a rival house's card. */
+  openHouse(houseId: string): void;
 }

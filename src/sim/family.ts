@@ -1,3 +1,4 @@
+import { LAW_EFFECTS } from '../data/laws';
 import { DYNASTY } from '../data/dynasty';
 import { FACTIONS } from '../data/factions';
 import { HOUSE_BY_ID } from '../data/houses';
@@ -79,7 +80,7 @@ export function houseEffects(state: GameState): HouseEffects {
     for (const t of h.traits) mood += TRAITS[t]?.mood ?? 0;
     for (const a of advisors(state)) {
       const as = effectiveSkills(a);
-      for (const s of SKILLS) skills[s.id] += Math.floor(as[s.id] * DYNASTY.advisorShare);
+      for (const s of SKILLS) skills[s.id] += Math.floor(as[s.id] * (LAW_EFFECTS.advisorShare[state.laws.ai] ?? DYNASTY.advisorShare));
     }
   }
   const e = DYNASTY.effects;
@@ -89,7 +90,7 @@ export function houseEffects(state: GameState): HouseEffects {
     buildFactor: 1 - Math.min(e.buildDiscountMax, skills.industry * e.buildDiscountPerIndustry),
     sellFactor: 1 + trade,
     buyFactor: 1 - trade,
-    upgradeFactor: 1 - Math.min(e.upgradeDiscountMax, skills.science * e.upgradeDiscountPerScience),
+    upgradeFactor: (1 - Math.min(e.upgradeDiscountMax, skills.science * e.upgradeDiscountPerScience)) * (LAW_EFFECTS.upgradeFactor[state.laws.robotics] ?? 1),
     offerBonus: skills.diplomacy * e.offerChancePerDiplomacy,
     mood,
   };

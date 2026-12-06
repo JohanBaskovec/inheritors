@@ -1,0 +1,47 @@
+// Numbers for rival houses, influence and the council. Starting points to tune.
+
+export const POLITICS = {
+  /** Influence: the political currency. */
+  startingInfluence: 5,
+  influenceBase: 1,
+  /** One extra influence a season per this many points of the head's diplomacy. */
+  influencePerDiplomacy: 5,
+  influencePerHall: 1,
+  maxInfluence: 50,
+
+  /** Council seats: 1, plus wealth and holdings, up to the cap. */
+  seatCap: 6,
+  creditsPerSeat: 1500,
+  buildingsPerSeat: 8,
+  /** Rivals: holdings per extra seat (the hall counts). */
+  holdingsPerSeat: 2,
+
+  /** The council meets every spring from year 2. */
+  sessionEvery: 4,
+  proposeCost: 10,
+  lobbyCost: 6,
+  /** Rival votes this close to undecided can be lobbied. */
+  waverBelow: 8,
+  /** Opinion changes when you vote with or against a proposing house. */
+  opinionProposer: 5,
+  /** ...and with or against a house that cares strongly about the law. */
+  opinionCares: 3,
+
+  rivals: {
+    startingWealth: [1400, 2400] as [number, number],
+    startingTroops: 8,
+    /** Extra starting and target troops at aggression 1. */
+    troopsPerAggression: 12,
+    incomeBase: 30,
+    incomePerHolding: 15,
+    incomeRandom: 20,
+    troopCost: 30,
+    troopUpkeep: 2,
+    /** Rivals recruit only while wealthier than this. */
+    recruitAbove: 1200,
+    /** A new head halves how strongly the house remembers you. */
+    opinionKeptOnSuccession: 0.5,
+    /** Seats lost while a scandal lasts. */
+    scandalSeats: 1,
+  },
+};

@@ -1,3 +1,4 @@
+import { defaultLaws } from '../src/data/laws';
 import { CONFIG } from '../src/data/config';
 import { build, buildRoad, demolish, setOrder, upgrade, upgradeRoad } from '../src/sim/actions';
 import { toIndex } from '../src/sim/hex';
@@ -20,6 +21,7 @@ export function blankState(
     building: null,
     tier: 'manual',
     road: null,
+    owner: null,
     stock: {},
   }));
   return {
@@ -52,6 +54,10 @@ export function blankState(
     nextEventId: 1,
     chronicle: [],
     gameOver: null,
+    rivals: {},
+    laws: defaultLaws(),
+    influence: 5,
+    proposal: null,
   };
 }
 

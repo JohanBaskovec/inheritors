@@ -2,7 +2,7 @@
 
 A deep, turn-based sci-fi dynasty game for mobile and desktop. See [DESIGN.md](DESIGN.md) for the game design and [TURN_FLOW.md](TURN_FLOW.md) for the screens.
 
-**Status:** Phase 2 (dynasty), first pass: a family that ages, marries, has children and dies, with succession, uploaded ancestors, event cards and a chronicle, on top of the Phase 1 economy (production chains, logistics, colonists, automation, a dynamic market and contracts). See the Phase 2 spec in DESIGN.md.
+**Status:** Phase 3 (rivals) in progress: rival houses with their own dynasties and holdings, influence, and a council that votes on laws. Phase 2 (dynasty): a family that ages, marries, has children and dies, with succession, uploaded ancestors, event cards and a chronicle, on top of the Phase 1 economy (production chains, logistics, colonists, automation, a dynamic market and contracts). See the Phase 2 spec in DESIGN.md.
 
 ## Run it
 

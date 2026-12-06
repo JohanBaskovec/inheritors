@@ -1,3 +1,4 @@
+import { HOUSE_BY_ID } from '../data/houses';
 import { houseEffects } from './family';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { CONFIG } from '../data/config';
@@ -29,6 +30,7 @@ export function canBuild(state: GameState, index: number, id: BuildingId): strin
   const tile = state.tiles[index];
   const def = BUILDINGS[id];
   if (!FACTIONS[state.factionId].buildable.includes(id)) return 'Not available to your faction';
+  if (tile.owner) return `Held by ${HOUSE_BY_ID[tile.owner]?.name ?? 'another house'}`;
   if (tile.building) return 'Hex already has a building';
   if (!def.terrain.includes(tile.terrain)) {
     return `Needs ${def.terrain.join(' or ')}`;
@@ -54,6 +56,7 @@ export function build(state: GameState, index: number, id: BuildingId): ActionRe
 export function canBuildRoad(state: GameState, index: number): string | null {
   const tile = state.tiles[index];
   if (!FACTIONS[state.factionId].canBuildRoads) return 'Your faction cannot build roads';
+  if (tile.owner) return `Held by ${HOUSE_BY_ID[tile.owner]?.name ?? 'another house'}`;
   if (tile.building) return 'Hex already has a building';
   if (tile.road) return 'Hex already has a road';
   if (state.credits < roadCost(state, 'road')) {
@@ -105,6 +108,7 @@ export function upgradeCost(state: GameState, index: number): { credits: number;
 export function canUpgrade(state: GameState, index: number): string | null {
   const cost = upgradeCost(state, index);
   if (!cost) return 'Cannot be upgraded further';
+  if (state.laws.robotics === 'banned' && nextTier(state.tiles[index].tier)?.id === 'automated') return 'The council has banned automation';
   if (state.credits < cost.credits) return `Costs ${cost.credits} credits, you have ${state.credits}`;
   const net = networkOf(state, index);
   const parts = net ? (networkStock(state, net.buildings).parts ?? 0) : 0;

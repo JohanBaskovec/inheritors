@@ -91,7 +91,8 @@ export function playBot(seed: number, seasons: number, start: GameState): GameSt
   for (let k = 0; k < seasons; k++) {
     // Event cards: take the first choice that can be taken.
     for (const e of [...s.events]) {
-      const pick = e.choices.findIndex((_, c) => !choiceBlocked(s, e.id, c));
+      // Council motions: abstain. Anything else: the first choice that can be taken.
+      const pick = e.defId === 'council' ? e.choices.length - 1 : e.choices.findIndex((_, c) => !choiceBlocked(s, e.id, c));
       const r = resolveEvent(s, e.id, Math.max(0, pick));
       if (r.ok) s = r.state;
     }

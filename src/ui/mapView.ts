@@ -1,3 +1,4 @@
+import { HOUSE_BY_ID } from '../data/houses';
 import type { BuildingId } from '../data/buildings';
 import { TIER_LIST } from '../data/tiers';
 import { hexAt, hexCenter, inBounds, neighbors, toCoord, toIndex } from '../sim/hex';
@@ -133,20 +134,21 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
     }
   }
 
-  function drawGlyph(id: BuildingId, cx: number, cy: number) {
+  function drawGlyph(id: BuildingId, cx: number, cy: number, color = COLORS.amber) {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.fillStyle = '#1d150b';
-    ctx.strokeStyle = COLORS.amber;
+    ctx.strokeStyle = color;
     ctx.lineWidth = 2;
-    ctx.shadowColor = COLORS.amber;
+    ctx.shadowColor = color;
     ctx.shadowBlur = 10;
     ctx.beginPath();
     ctx.arc(0, 0, R * 0.62, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.shadowBlur = 0;
-    ctx.fillStyle = COLORS.amber;
+    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
     ctx.beginPath();
     switch (id) {
       case 'generator': // lightning bolt
@@ -225,6 +227,20 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
         ctx.fillStyle = '#1d150b';
         ctx.beginPath();
         ctx.arc(0, 0, 3, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      case 'hall': // banner on a pole
+        ctx.lineWidth = 2;
+        ctx.moveTo(-6, 11);
+        ctx.lineTo(-6, -11);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-5, -10);
+        ctx.lineTo(9, -10);
+        ctx.lineTo(5, -4);
+        ctx.lineTo(9, 2);
+        ctx.lineTo(-5, 2);
+        ctx.closePath();
         ctx.fill();
         break;
       case 'habitat': // dome
@@ -338,6 +354,21 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
         ctx.fill();
       }
       if (s.status[i] && !s.status[i].running) drawWarning(x, y);
+    }
+
+    // Rival holdings, in each house's colours.
+    for (const [houseId, rival] of Object.entries(s.rivals ?? {})) {
+      const color = HOUSE_BY_ID[houseId]?.color ?? '#888';
+      for (const hold of rival.holdings) {
+        const { x, y } = center(hold.index);
+        hexPath(x, y, R - 3);
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = 0.6;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        drawGlyph(hold.kind, x, y, color);
+      }
     }
 
     if (selected !== null) {

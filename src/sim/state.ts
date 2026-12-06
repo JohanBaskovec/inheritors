@@ -6,7 +6,7 @@ import type { SkillId } from '../data/traits';
 import type { Effect } from './effects';
 import type { TierId } from '../data/tiers';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -15,6 +15,8 @@ export interface Tile {
   building: BuildingId | null;
   tier: TierId;
   road: RoadId | null;
+  /** A rival house that holds this hex, or null. */
+  owner: string | null;
   /**
    * Goods stored on this tile. Each site (group of touching buildings) keeps
    * its leftovers on its first building.
@@ -142,6 +144,41 @@ export interface PendingEvent {
   choices: EventChoice[];
   /** Set when the head of the house died. */
   succession?: { heirId: number; reactions: { houseId: string; delta: number }[] };
+  /** Council motions: what is proposed, by whom, and how the houses will vote. */
+  council?: CouncilMotion;
+}
+
+export interface CouncilVote {
+  houseId: string;
+  seats: number;
+  vote: 'for' | 'against' | 'abstain';
+  /** Close enough to undecided to be lobbied. */
+  wavering: boolean;
+}
+
+export interface CouncilMotion {
+  lawId: string;
+  option: string;
+  /** A rival house id, or 'player'. */
+  proposer: string;
+  votes: CouncilVote[];
+  playerSeats: number;
+}
+
+/** A hex a rival house holds, with what stands on it. */
+export interface Holding {
+  index: number;
+  kind: BuildingId;
+}
+
+export interface Rival {
+  headId: number;
+  heirId: number | null;
+  wealth: number;
+  troops: number;
+  holdings: Holding[];
+  /** Seasons left of a scandal that costs council seats. */
+  scandal: number;
 }
 
 export interface ChronicleEntry {
@@ -181,6 +218,9 @@ export interface SeasonReport {
   newOffers: number;
   /** Births, deaths, birthdays worth telling. */
   family: string[];
+  /** Rival houses and council news. */
+  politics: string[];
+  influence: number;
   goalReachedThisSeason: boolean;
 }
 
@@ -211,6 +251,12 @@ export interface GameState {
   chronicle: ChronicleEntry[];
   /** Set when the family line has ended. */
   gameOver: { turn: number; reason: string } | null;
+  rivals: Record<string, Rival>;
+  /** Law id → option in force. */
+  laws: Record<string, string>;
+  influence: number;
+  /** A law change the player has put to the next council session. */
+  proposal: { lawId: string; option: string } | null;
   width: number;
   height: number;
   tiles: Tile[];
