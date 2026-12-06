@@ -8,18 +8,23 @@ import { totalStock } from '../sim/network';
 import { housing } from '../sim/recipe';
 import { randomSeed } from '../sim/rng';
 import { dateLabel, seasonName, type GameState } from '../sim/state';
+import { resolveEvent, seekMatch } from '../sim/events';
+import { fullName, head } from '../sim/family';
 import { endTurn } from '../sim/turn';
 import type { Ctx } from './context';
 import { h } from './dom';
+import { eventCard, gameOverCard } from './eventCard';
+import { characterCard, familyView } from './family';
 import { hexPanel } from './hexPanel';
 import { industryView } from './industry';
 import { createMapView } from './mapView';
 import { marketView } from './market';
 import { reportCard } from './report';
 
-type Tab = 'world' | 'industry' | 'market';
+type Tab = 'world' | 'family' | 'industry' | 'market';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'world', label: 'World' },
+  { id: 'family', label: 'Family' },
   { id: 'industry', label: 'Industry' },
   { id: 'market', label: 'Market' },
 ];
@@ -89,6 +94,8 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
 
   function onEndTurn() {
     select(null);
+    // Event cards stop the game until answered.
+    if (state.gameOver || state.events.length) return showEvents();
     setState(endTurn(state));
     overlay(
       reportCard(
@@ -98,9 +105,50 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
           closeOverlay();
           ctx.jumpTo(i);
         },
-        closeOverlay,
+        showEvents,
       ),
     );
+  }
+
+  /** Shows the next waiting event card, the end of the line, or nothing. */
+  function showEvents() {
+    if (state.gameOver) return overlay(gameOverCard(state, startOver));
+    const next = state.events[0];
+    if (!next) return closeOverlay();
+    overlay(
+      eventCard(
+        state,
+        next,
+        (choice) => {
+          apply(resolveEvent(state, next.id, choice));
+          showEvents();
+        },
+        state.events.length,
+      ),
+    );
+  }
+
+  function openCharacter(id: number) {
+    overlay(
+      characterCard(state, id, {
+        onOpen: openCharacter,
+        onClose: closeOverlay,
+        onMatch: (who) => {
+          apply(seekMatch(state, who));
+          showEvents();
+        },
+      }),
+    );
+  }
+
+  async function startOver() {
+    await clearGame().catch(() => {});
+    closeOverlay();
+    select(null);
+    tab = 'world';
+    setState(newGame(randomSeed()));
+    map.centerOn(state.landingSite);
+    showIntro();
   }
 
   // ---------- Resource bar ----------
@@ -142,13 +190,19 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
         h('button', { class: 'menu-btn', 'aria-label': 'Menu', onclick: () => showMenu() }, '≡'),
       ),
     );
-    endTurnBtn.replaceChildren('End turn', h('small', null, seasonName(state.turn)));
+    const waiting = state.events.length;
+    endTurnBtn.replaceChildren(
+      state.gameOver ? 'Line ended' : waiting ? 'Decide' : 'End turn',
+      h('small', null, waiting ? `${waiting} waiting` : seasonName(state.turn)),
+    );
   }
 
   function renderNav() {
     nav.replaceChildren(
       ...TABS.map(({ id, label }) => {
-        const badge = id === 'market' && state.offers.length ? h('i', { class: 'badge', 'aria-label': `${state.offers.length} contract offers` }, state.offers.length) : null;
+        const count = id === 'market' ? state.offers.length : id === 'family' ? state.events.length : 0;
+        const what = id === 'market' ? 'contract offers' : 'matters waiting';
+        const badge = count ? h('i', { class: 'badge', 'aria-label': `${count} ${what}` }, count) : null;
         return h('button', { class: tab === id ? 'on' : '', 'aria-current': tab === id ? 'page' : null, onclick: () => setTab(id) }, label, badge);
       }),
     );
@@ -162,7 +216,9 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
       return;
     }
     const scroll = pageSlot.firstElementChild?.scrollTop ?? 0;
-    pageSlot.replaceChildren(tab === 'industry' ? industryView(ctx) : marketView(ctx, renderPage));
+    pageSlot.replaceChildren(
+      tab === 'industry' ? industryView(ctx) : tab === 'family' ? familyView(state, openCharacter) : marketView(ctx, renderPage),
+    );
     if (pageSlot.firstElementChild) pageSlot.firstElementChild.scrollTop = scroll;
   }
 
@@ -209,6 +265,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
             h('li', null, `Then food: your ${f.startingStock.food ?? 0} food lasts a few seasons. A `, h('span', { class: 'amber' }, 'purifier'), ' on ice makes water; ', h('span', { class: 'amber' }, 'hydroponics'), ' turns it into food. You can also buy food in the Market.'),
             h('li', null, 'Buildings that touch share goods and power. Roads link distant ones. Every building needs a crew.'),
             h('li', null, 'Later: fabricators make machine parts to automate buildings, and habitats house more colonists.'),
+            h('li', null, `You are ${fullName(state, head(state)!)}. Your skills and traits shape the colony; when you die, your heir takes over. Meet the family in the Family tab.`),
             h('li', null, `Goal: ${CONFIG.goalCredits.toLocaleString()} credits within ${CONFIG.goalSeasons / 4} years.`),
           ),
         ),
@@ -218,15 +275,6 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
   }
 
   function showMenu(confirming = false) {
-    const startOver = async () => {
-      await clearGame().catch(() => {});
-      closeOverlay();
-      select(null);
-      tab = 'world';
-      setState(newGame(randomSeed()));
-      map.centerOn(state.landingSite);
-      showIntro();
-    };
     overlay(
       h(
         'div',
@@ -235,7 +283,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
           'div',
           { class: 'body' },
           h('h1', null, 'Menu'),
-          h('p', { class: 'muted' }, `${FACTIONS[state.factionId].name} · map seed ${state.seed} · version 0.1.0 (Phase 1)`),
+          h('p', { class: 'muted' }, `${FACTIONS[state.factionId].name} · map seed ${state.seed} · version 0.2.0 (Phase 2)`),
           h('p', { class: 'muted' }, 'The game saves after every action.'),
           confirming
             ? h('div', { class: 'status warn' }, 'Start a new campaign on a new map? The current one will be lost.')
@@ -278,5 +326,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
   if (!saved) {
     persist();
     showIntro();
+  } else {
+    showEvents();
   }
 }

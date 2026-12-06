@@ -298,6 +298,22 @@ Start with the smallest playable version and add one system per phase, playing t
 
 **Phase 1, still to do:** pipelines and drone routes as further transport kinds; AI rival traders (for now, the rest of the colony is an abstract market volume).
 
+**Phase 2 spec (built, first pass):** numbers live in `src/data/dynasty.ts`, `traits.ts` and `events.ts`.
+
+- **Family:** the game starts with Mara Varga (44, shrewd, ambitious) as head, her husband Ilan and three children (15, 11, 6). Each character has five skills (industry, trade, diplomacy, war, science; 0 to 20), traits with skill and mood modifiers, genes for the portrait, parents and a spouse. A season is three months; age counts in years.
+- **The head of the house** shapes the colony: −2% building and road cost per industry point (max 30%), ±1% market sale and purchase prices per trade point (max 20%), −3% automation upgrade cost per science point (max 40%), +2% contract offer chance per diplomacy point, and their traits' mood modifiers on colonists. War waits for Phase 3.
+- **Aging and death:** a yearly death chance by age band (0.4% to 45, rising to 14% past 75 and 30% past 85), checked each season and scaled by traits (robust, sickly, cautious). Adults gain a random skill point with 50% chance at each birthday up to 50.
+- **Births:** married couples have a 5% chance per season while the younger partner is 16 to 43, falling after three children. Children take the house name, inherit genes from both parents and a chance of each parent's inheritable traits.
+- **Coming of age:** at 16 a child picks a teacher (engineer, merchant, diplomat, soldier, scholar): +4 in that skill and a 25% chance of a matching trait.
+- **Marriage:** proposals from the four houses arrive as events (+15 opinion if accepted), or the player pays a matchmaker (20 credits) from a character's sheet; the best-disposed house answers.
+- **Succession:** eldest child's line first (a dead child's claim passes to their children), then siblings' lines, then anyone of the blood. The houses react to the new head by their diplomacy and traits. No heir ends the game.
+- **Fate of the dead:** let go (free), upload the mind (250 credits; the ancestor advises with half their skills, added to the head's), or a robot body (shown, locked until Phase 4).
+- **Event cards:** about one random event every three seasons (illness, proposals, strikes, festivals, gifts, insults, prodigies, inventors, ancestors' advice), plus scheduled ones (coming of age, deaths). Every choice lists its effects before you pick, including the odds of any gamble; outcomes are rolled when the card is drawn, so a seed always plays out the same. Cards stop the game until answered.
+- **Screens:** a Family tab with the head (skills, effects on the colony, heir), family, ancestors (uploaded minds as flickering holograms) and the chronicle; character sheets with traits, skills and relatives; the succession screen; family news in the season report.
+- **Saves:** version 4. Older saves gain the founding family.
+
+**Phase 2, still to do:** a family tree diagram; succession law as a policy (Phase 3, with the council); the "since you last played" summary.
+
 **Open question, orbital port:** the Trade section has an orbital port shipping goods "to the homeworld", but the backstory says the expedition lost contact with its home galaxy. Options: drop the port, make it trade with the orbiting expedition ships instead, or keep it for the orbital visitors who arrive mid-campaign. Not built until decided.
 
 **Working with Claude Code:**

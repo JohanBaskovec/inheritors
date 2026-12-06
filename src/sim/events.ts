@@ -5,6 +5,7 @@ import type { ActionResult } from './actions';
 import { changeOpinion } from './contracts';
 import { applyEffects, blocked } from './effects';
 import { ageOf, charById, chronicle, effectiveSkills, findHeir, fullName } from './family';
+import { stateRand } from './rng';
 import type { Character, GameState, PendingEvent } from './state';
 
 export function queueEvent(state: GameState, defId: string, ctx: EventContext, rand: () => number): PendingEvent {
@@ -119,5 +120,32 @@ export function resolveEvent(state: GameState, eventId: number, choice: number):
   for (const c of next.characters) {
     if (aliveBefore.has(c.id) && c.died !== null) handleDeath(next, c);
   }
+  return { ok: true, state: next };
+}
+
+/** Why a match can't be sought for this character now, or null. */
+export function canSeekMatch(state: GameState, charId: number): string | null {
+  const c = charById(state, charId);
+  if (!c || c.died !== null || !c.family) return 'Not a living member of the family';
+  if (c.spouse !== null && charById(state, c.spouse)?.died === null) return 'Already married';
+  const age = ageOf(c, state.turn);
+  if (age < 18) return 'Too young to marry';
+  if (age > 60) return 'Past the age of matches';
+  if (state.events.some((e) => e.defId === 'proposal')) return 'A proposal is already waiting for an answer';
+  if (state.credits < MATCHMAKER_FEE) return `The matchmaker charges ${MATCHMAKER_FEE} credits`;
+  return null;
+}
+
+export const MATCHMAKER_FEE = 20;
+
+/** Pays a matchmaker, who brings a proposal from the house that likes you best. */
+export function seekMatch(state: GameState, charId: number): ActionResult {
+  const error = canSeekMatch(state, charId);
+  if (error) return { ok: false, error };
+  const next = structuredClone(state);
+  next.credits -= MATCHMAKER_FEE;
+  const rand = stateRand(next);
+  const ranked = [...HOUSES].sort((a, b) => (next.houses[b.id]?.opinion ?? 0) - (next.houses[a.id]?.opinion ?? 0) || rand() - 0.5);
+  queueEvent(next, 'proposal', { subjectId: charId, houseId: ranked[0].id }, rand);
   return { ok: true, state: next };
 }

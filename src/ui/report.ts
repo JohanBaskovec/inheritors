@@ -18,6 +18,8 @@ export function reportCard(state: GameState, r: SeasonReport, onShow: (index: nu
 
   const counts = new Map<BuildingId, number>();
   r.finished.forEach((b) => counts.set(b, (counts.get(b) ?? 0) + 1));
+  section('Family', r.family.map((line) => h('li', null, line)));
+
   section(
     'Construction',
     [...counts].map(([b, n]) => h('li', null, `${n > 1 ? `${n} × ` : ''}${BUILDINGS[b].name} finished.`)),

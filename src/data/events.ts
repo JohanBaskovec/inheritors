@@ -81,8 +81,8 @@ export const EVENT_DEFS: EventDef[] = [
       const c = state.characters.find((x) => x.id === ctx.subjectId)!;
       const r = roll(rand);
       const age = ageOf(c, state.turn);
-      const doctors = age > 70 ? 70 : 90;
-      const rest = age > 70 ? 40 : 65;
+      const doctors = age > 70 ? 75 : 95;
+      const rest = age > 70 ? 45 : 75;
       const outcome = (percent: number): Effect => ({
         kind: 'chance',
         percent,
