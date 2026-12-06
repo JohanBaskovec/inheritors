@@ -113,6 +113,7 @@ The economy runs on production chains laid out on a hex map, and the satisfactio
 - **Network power:** a building's panel shows its network's power: spare, made and used per season, and the goods made and used there.
 - **Top bar:** free workers sit after the colonists, in green ("8/10 colonists (3)"), and food shows its change over the season ("30 food (−4)"). Playing the Weave, biomass and spores show next year's income.
 - **Industry tab:** "This season" shows workers, free workers, pollution, and each good's stock, made, used and net, as forecast. Whatever changed since the season began shows as before → now ("working 1 → 3").
+- **Stopped means idle:** buildings run in priority order (power and food first, trade depots last). A building takes its crew and inputs only if it can actually run; one that stops for lack of power or goods takes nothing, and its crew goes to the next building in line.
 - **Pausing:** any building with a crew or inputs can be paused: it frees its crew and makes nothing. Use it to choose who gets the workers or the power when there isn't enough.
 - **Not forecast:** market orders and contracts (they trade after production, so goods bought this season can't feed a factory until the next), events during the season, and mood moving at its end.
 

@@ -44,9 +44,9 @@ export interface Production {
 }
 
 /**
- * The working part of a season: crews are assigned (power and food first),
- * each network runs its buildings, colonists eat, and trade depots take their
- * upkeep. Reads the state and changes nothing, so the same code runs the real
+ * The working part of a season: buildings run in priority order, each taking
+ * its crew and inputs only if it can run; colonists eat; trade depots take
+ * their upkeep. Reads the state and changes nothing, so the same code runs the real
  * season and forecasts it for the interface.
  */
 export function produce(state: GameState): Production {
@@ -61,61 +61,69 @@ export function produce(state: GameState): Production {
   };
   const byOrder = (a: number, b: number) => ORDER.get(state.tiles[a].building!)! - ORDER.get(state.tiles[b].building!)! || a - b;
 
-  // 1. Crews. Unhappy colonists strike, so fewer of them work.
+  // Unhappy colonists strike, so fewer of them work. Hired Vael work too.
   const striking = state.mood < COLONISTS.strikeMood;
-  // Hired Vael work too, and take the jobs first.
   const hired = hiredWorkers(state);
   const colonistWorkers = striking ? Math.floor(state.population * COLONISTS.strikeWorkforce) : state.population;
   const workers = colonistWorkers + hired;
   let employed = 0;
   const staffed = new Set<number>();
+  const nets: NetSeason[] = findNetworks(state).map((net) => ({ net, flow: new NetFlow(net, (i) => state.tiles[i].stock), made: {}, used: {} }));
+  const netOf = new Map<number, NetSeason>();
+  for (const ns of nets) for (const i of ns.net.buildings) netOf.set(i, ns);
+  const depots: Production['depots'] = [];
+
+  // 1. Buildings run in priority order (power and food first, trade depots
+  // last). A building takes its crew and inputs only if it can run: one that
+  // stops takes nothing, and what it would have used goes to the next.
   const allBuildings = state.tiles.flatMap((t, i) => (t.building ? [i] : [])).sort(byOrder);
   for (const i of allBuildings) {
     if (state.tiles[i].paused) {
       status[i] = { running: false, paused: true, reason: 'paused' };
       continue;
     }
-    const crew = recipeAt(state, i).crew;
-    if (employed + crew <= workers) {
-      employed += crew;
+    const def = BUILDINGS[state.tiles[i].building!];
+    const recipe = recipeAt(state, i);
+    if (employed + recipe.crew > workers) {
+      stop(i, `needs ${recipe.crew} crew, ${workers - employed} free`);
+      continue;
+    }
+    if (def.housing) {
+      // Habitats just house.
+      employed += recipe.crew;
       staffed.add(i);
-    } else if (crew > 0) {
-      stop(i, `needs ${crew} crew, ${workers - employed} free`);
+      continue;
     }
+    const ns = netOf.get(i)!;
+    const { flow, made, used } = ns;
+    const site = flow.site(i);
+    const reason = (def.tradeCapacity ? null : harvestBlocked(state, i)) ?? flow.check(site, recipe.inputs);
+    if (reason) {
+      stop(i, reason);
+      continue;
+    }
+    employed += recipe.crew;
+    staffed.add(i);
+    for (const res of RESOURCE_IDS) {
+      const n = recipe.inputs[res] ?? 0;
+      if (n) {
+        flow.take(site, res, n);
+        add(used, res, n);
+        if (!def.tradeCapacity) add(consumed, res, n);
+      }
+      if (def.tradeCapacity) continue;
+      const out = recipe.outputs[res] ?? 0;
+      flow.put(site, res, out);
+      add(produced, res, out);
+      add(made, res, out);
+    }
+    pollution += recipe.pollution;
+    status[i] = { running: true };
+    // Depots trade later in the season, with what is left.
+    if (def.tradeCapacity) depots.push({ i, flow, capacity: recipe.tradeCapacity });
   }
 
-  // 2. Production, network by network.
-  const nets: NetSeason[] = findNetworks(state).map((net) => ({ net, flow: new NetFlow(net, (i) => state.tiles[i].stock), made: {}, used: {} }));
-  for (const { net, flow, made, used } of nets) {
-    for (const i of [...net.buildings].sort(byOrder)) {
-      if (!staffed.has(i)) continue;
-      const def = BUILDINGS[state.tiles[i].building!];
-      if (def.tradeCapacity || def.housing) continue; // depots trade later; habitats just house
-      const recipe = recipeAt(state, i);
-      const site = flow.site(i);
-      const reason = harvestBlocked(state, i) ?? flow.check(site, recipe.inputs);
-      if (reason) {
-        stop(i, reason);
-        continue;
-      }
-      for (const res of RESOURCE_IDS) {
-        const n = recipe.inputs[res] ?? 0;
-        if (n) {
-          flow.take(site, res, n);
-          add(consumed, res, n);
-          add(used, res, n);
-        }
-        const out = recipe.outputs[res] ?? 0;
-        flow.put(site, res, out);
-        add(produced, res, out);
-        add(made, res, out);
-      }
-      pollution += recipe.pollution;
-      status[i] = { running: true };
-    }
-  }
-
-  // 3. Colonists eat from wherever food is, fullest store first. They walk; no freight.
+  // 2. Colonists eat from wherever food is, fullest store first. They walk; no freight.
   const foodNeeded = Math.ceil(state.population * COLONISTS.foodPerColonist);
   let foodEaten = 0;
   const foodPools = nets.flatMap((n) => n.flow.pools).sort((a, b) => (b.food ?? 0) - (a.food ?? 0));
@@ -127,31 +135,6 @@ export function produce(state: GameState): Production {
     }
   }
   add(consumed, 'food', foodEaten);
-
-  // 4. Trade depots: crews and upkeep. Trading itself happens in the season.
-  const depots: Production['depots'] = [];
-  for (const { net, flow, used } of nets) {
-    for (const i of net.buildings) {
-      const def = BUILDINGS[state.tiles[i].building!];
-      if (!def.tradeCapacity || !staffed.has(i)) continue;
-      const recipe = recipeAt(state, i);
-      const reason = flow.check(flow.site(i), recipe.inputs);
-      if (reason) {
-        stop(i, reason);
-        continue;
-      }
-      for (const res of RESOURCE_IDS) {
-        const n = recipe.inputs[res] ?? 0;
-        if (n) {
-          flow.take(flow.site(i), res, n);
-          add(used, res, n);
-        }
-      }
-      pollution += recipe.pollution;
-      depots.push({ i, flow, capacity: recipe.tradeCapacity });
-      status[i] = { running: true };
-    }
-  }
 
   return { status, stopped, staffed, workers, colonistWorkers, hired, employed, striking, produced, consumed, pollution, foodNeeded, foodEaten, nets, depots };
 }

@@ -54,4 +54,22 @@ describe('season forecast', () => {
     expect(endTurn(p).lastReport!.produced.ore ?? 0).toBe(0);
     expect(canPause(s, at(9, 9))).toBeTruthy();
   });
+
+  test('a stopped building takes no crew, and the crew goes to the next building', () => {
+    // Two colonists: an unpowered mine would need both, and must not get them.
+    const s = apply(
+      blankState({ rock: [at(2, 2), at(9, 9)], population: 3 }),
+      (x) => build(x, at(2, 2), 'mine'),
+      (x) => build(x, at(9, 9), 'mine'),
+      (x) => build(x, at(10, 9), 'generator'),
+    );
+    const f = forecast(s);
+    expect(f.status[at(2, 2)]).toMatchObject({ running: false });
+    expect(f.status[at(2, 2)].reason).toMatch(/power/);
+    expect(f.status[at(9, 9)].running).toBe(true);
+    expect(f.status[at(10, 9)].running).toBe(true);
+    expect(f.employed).toBe(3);
+    expect(f.idle).toBe(0);
+    expect(f.consumed.power).toBe(2);
+  });
 });
