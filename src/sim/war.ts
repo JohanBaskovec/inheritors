@@ -1,3 +1,4 @@
+import { allyStrength } from './clans';
 import { BUILDINGS } from '../data/buildings';
 import { DYNASTY } from '../data/dynasty';
 import { HOUSES, HOUSE_BY_ID } from '../data/houses';
@@ -27,7 +28,7 @@ export function command(state: GameState): number {
 
 /** The army's fighting strength in the field, with its commander. */
 export function fieldStrength(state: GameState): number {
-  return (state.army.troops + state.army.drones * WAR.droneStrength) * command(state);
+  return (state.army.troops + state.army.drones * WAR.droneStrength + allyStrength(state)) * command(state);
 }
 
 /** What guards your buildings: everything, unless the army is away at a siege (drones stay home then). */

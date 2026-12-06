@@ -133,7 +133,7 @@ describe('the family', () => {
     v3.version = 3;
     for (const k of ['characters', 'headId', 'nextCharId', 'events', 'nextEventId', 'chronicle', 'gameOver'] as const) delete v3[k];
     const m = migrate(v3)!;
-    expect(m.version).toBe(9);
+    expect(m.version).toBe(10);
     expect(head(m)!.name).toBe('Mara');
     expect(m.events).toEqual([]);
   });
@@ -150,6 +150,9 @@ describe('event cards', () => {
       s.credits = 2000;
       s.houses.okafor.opinion = 20;
       s.houses.sato.opinion = -20;
+      // A friendly clan and, where there is one, a hostile one.
+      s.clans[0].opinion = 40;
+      if (s.clans[1]) s.clans[1].opinion = -50;
       for (const def of EVENT_DEFS) {
         const ctx = def.pick ? def.pick(s, rand) : { subjectId: byName(s, 'Tomas').id };
         if (!ctx) continue;

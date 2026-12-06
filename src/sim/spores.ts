@@ -1,4 +1,6 @@
 import { BUILDINGS } from '../data/buildings';
+import { CLANS } from '../data/clans';
+import { hiredWorkers } from './clans';
 import { SPORES, weaveMood } from '../data/weave';
 import type { ActionResult } from './actions';
 import { ageOf, chronicle, fullName, livingFamily } from './family';
@@ -17,7 +19,8 @@ export function exposureGain(state: GameState): number {
     if (t.building === 'harvester') gain += crew * SPORES.perHarvesterCrew;
     else if (crew && neighbors(i, state.width, state.height).some((n) => state.tiles[n].terrain === 'forest')) gain += crew * SPORES.perEdgeCrew;
   });
-  return gain;
+  // Hired Vael take the forest jobs; the spores are nothing new to them.
+  return Math.max(0, gain - hiredWorkers(state) * CLANS.sporesPerHired);
 }
 
 export function maskCost(state: GameState): number {

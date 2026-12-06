@@ -106,7 +106,7 @@ test('a phase 3 save gains forests and the new goods', () => {
   delete v7.weave;
   delete v7.market!.prices.biomass;
   const m = migrate(v7)!;
-  expect(m.version).toBe(9);
+  expect(m.version).toBe(10);
   expect(forestCount(m)).toBeGreaterThan(0);
   expect(m.market.prices.biomass).toBeGreaterThan(0);
   expect(m.market.orders.medicine!.mode).toBe('hold');

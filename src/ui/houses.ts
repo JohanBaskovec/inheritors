@@ -1,3 +1,5 @@
+import type { ActionResult } from '../sim/actions';
+import { clansPanel } from './clans';
 import { HOUSES, HOUSE_BY_ID, lawPreference } from '../data/houses';
 import { LAWS } from '../data/laws';
 import { POLITICS } from '../data/politics';
@@ -49,6 +51,7 @@ export interface HouseActions {
   onPeace(houseId: string, terms: 'white' | 'tribute' | 'yield'): void;
   onMasks(who: 'colony' | 'family', on: boolean): void;
   onCommune(): void;
+  onClan(result: ActionResult): void;
 }
 
 function armyPanel(state: GameState, actions: HouseActions): HTMLElement {
@@ -209,7 +212,7 @@ export function housesView(state: GameState, actions: HouseActions): HTMLElement
       }),
     ),
   );
-  return h('div', { class: 'page' }, warsPanel(state, actions), weavePanel(state, actions), armyPanel(state, actions), council, houses);
+  return h('div', { class: 'page' }, warsPanel(state, actions), weavePanel(state, actions), clansPanel(state, actions.onClan, actions.onShowOnMap), armyPanel(state, actions), council, houses);
 }
 
 const plural = (n: number, w: string) => `${n} ${n === 1 ? w : `${w}s`}`;

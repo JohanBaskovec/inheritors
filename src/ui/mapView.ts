@@ -19,6 +19,7 @@ const COLORS = {
   amberDim: 'rgba(255, 179, 71, 0.55)',
   warn: '#ff5a4f',
   select: '#f4f1ea',
+  village: '#f29bd0',
 };
 
 export interface MapView {
@@ -390,6 +391,35 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
         ctx.globalAlpha = 1;
         drawGlyph(hold.kind, x, y, color);
       }
+    }
+
+    // Native villages: domed huts, ringed when under your protection.
+    for (const clan of s.clans ?? []) {
+      if (clan.gone) continue;
+      const { x, y } = center(clan.village);
+      ctx.save();
+      ctx.translate(x, y);
+      if (clan.protected) {
+        hexPath(0, 0, R - 3);
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = COLORS.village;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.fillStyle = '#1a1424';
+      ctx.strokeStyle = COLORS.village;
+      ctx.lineWidth = 1.6;
+      ctx.shadowColor = COLORS.village;
+      ctx.shadowBlur = 8;
+      for (const [dx, dy, r] of [[-7, 4, 6], [6, 4, 6], [0, -4, 7]] as const) {
+        ctx.beginPath();
+        ctx.arc(dx, dy, r, Math.PI, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // Your army at its siege: crossed swords over the hex.

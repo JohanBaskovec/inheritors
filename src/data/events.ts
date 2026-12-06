@@ -1,6 +1,8 @@
 import { BUILDINGS } from './buildings';
 import { SPORES, WEAVE } from './weave';
 import { neighbors } from '../sim/hex';
+import { CLANS, NATIVES } from './clans';
+import { livingClans } from '../sim/clans';
 // Event cards. Each event says when it can happen and builds its card:
 // title, text and choices whose effects are shown before the player picks.
 // Random outcomes are rolled when the card is made, so the game stays
@@ -20,6 +22,8 @@ export interface EventContext {
   houseId?: string;
   /** A hex the event is about. */
   index?: number;
+  /** A native clan the event is about. */
+  clanId?: string;
 }
 
 export interface EventDef {
@@ -477,6 +481,114 @@ export const EVENT_DEFS: EventDef[] = [
         choices: [
           { label: 'Let them listen', effects: [{ kind: 'weave', amount: 4 }, { kind: 'skill', who: c.id, skill: 'science', amount: 1 }] },
           { label: 'Keep them from the forest', effects: [{ kind: 'credits', amount: -40 }, { kind: 'weave', amount: -2 }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'clan_raid',
+    weight: 3,
+    pick(state, rand) {
+      const c = pickOne(livingClans(state).filter((x) => x.opinion <= CLANS.hostileAt), rand);
+      return c ? { clanId: c.id } : null;
+    },
+    make(state, ctx, rand) {
+      const c = state.clans.find((x) => x.id === ctx.clanId)!;
+      const food = state.tiles.reduce((sum, t) => sum + (t.stock.food ?? 0), 0);
+      const taken = Math.min(food, 15);
+      const odds = Math.min(85, 40 + state.army.troops * 5);
+      return {
+        title: `Raiders from ${c.name}`,
+        text: `${NATIVES.plural} from ${c.name} came out of the forest at night and are carrying off your stores. Their leader ${c.leader} has sent no word.`,
+        choices: [
+          {
+            label: 'Drive them off',
+            effects: [
+              { kind: 'troops', amount: -1 },
+              {
+                kind: 'chance',
+                percent: odds,
+                roll: roll(rand),
+                success: [{ kind: 'clan', clanId: c.id, amount: -5 }],
+                failure: [{ kind: 'goods', resource: 'food', amount: -taken }, { kind: 'clan', clanId: c.id, amount: -5 }],
+                successText: 'they flee empty-handed',
+                failureText: `they get away with ${taken} food`,
+              },
+            ],
+          },
+          { label: 'Pay them to leave', effects: [{ kind: 'credits', amount: -80 }, { kind: 'clan', clanId: c.id, amount: 8 }] },
+          { label: 'Let them take it', effects: [{ kind: 'goods', resource: 'food', amount: -taken }, { kind: 'clan', clanId: c.id, amount: 3 }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'clan_beasts',
+    weight: 2,
+    pick(state, rand) {
+      const c = pickOne(livingClans(state).filter((x) => x.opinion > CLANS.hostileAt), rand);
+      return c ? { clanId: c.id } : null;
+    },
+    make(state, ctx) {
+      const c = state.clans.find((x) => x.id === ctx.clanId)!;
+      return {
+        title: `${c.name} asks for help`,
+        text: `Beasts the Weave did not grow are hunting near the village of ${c.name}. ${c.leader} asks whether your house will stand with them.`,
+        choices: [
+          { label: 'Send troops', effects: [{ kind: 'troops', amount: -2 }, { kind: 'clan', clanId: c.id, amount: 20 }, { kind: 'weave', amount: 2 }] },
+          { label: 'Send weapons', effects: [{ kind: 'credits', amount: -70 }, { kind: 'clan', clanId: c.id, amount: 10 }] },
+          { label: 'It is not our fight', effects: [{ kind: 'clan', clanId: c.id, amount: -10 }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'clan_teacher',
+    weight: 2,
+    pick(state, rand) {
+      const c = pickOne(livingClans(state).filter((x) => x.opinion >= CLANS.friendlyAt), rand);
+      const young = livingFamily(state).filter((x) => {
+        const age = ageOf(x, state.turn);
+        return age >= 10 && age < 30;
+      });
+      const pupil = pickOne(young, rand);
+      return c && pupil ? { clanId: c.id, subjectId: pupil.id } : null;
+    },
+    make(state, ctx) {
+      const c = state.clans.find((x) => x.id === ctx.clanId)!;
+      const p = state.characters.find((x) => x.id === ctx.subjectId)!;
+      return {
+        title: `An elder of ${c.name}`,
+        text: `An elder of ${c.name} offers to take ${p.name} into the forest for a season, to learn how the ${NATIVES.plural} live with the Weave. They will come back changed.`,
+        choices: [
+          {
+            label: 'Let them go',
+            effects: [
+              { kind: 'skill', who: p.id, skill: 'science', amount: 1 },
+              { kind: 'skill', who: p.id, skill: 'diplomacy', amount: 1 },
+              { kind: 'clan', clanId: c.id, amount: 10 },
+            ],
+          },
+          { label: 'Thank them, and refuse', effects: [{ kind: 'clan', clanId: c.id, amount: -3 }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'clan_healers',
+    weight: 2,
+    pick(state, rand) {
+      const c = pickOne(livingClans(state).filter((x) => x.opinion >= CLANS.friendlyAt), rand);
+      return c && state.mood < 70 ? { clanId: c.id } : null;
+    },
+    make(state, ctx) {
+      const c = state.clans.find((x) => x.id === ctx.clanId)!;
+      return {
+        title: `Healers from ${c.name}`,
+        text: `${c.leader} has sent healers with baskets of glowing caps. "For your sick," they say. "The forest offers."`,
+        choices: [
+          { label: 'Welcome them', effects: [{ kind: 'mood', amount: 6 }, { kind: 'goods', resource: 'medicine', amount: 3 }, { kind: 'clan', clanId: c.id, amount: 5 }, { kind: 'spores', amount: 4 }] },
+          { label: 'Accept the medicine only', effects: [{ kind: 'goods', resource: 'medicine', amount: 3 }] },
         ],
       };
     },

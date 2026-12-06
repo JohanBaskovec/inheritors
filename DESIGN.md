@@ -343,7 +343,17 @@ Start with the smallest playable version and add one system per phase, playing t
 - **Masks:** colony masks cut exposure gains to a fifth for 0.5 credits per colonist a season; family masks cost 10 a season and stop the family breathing. If you can't pay, the masks come off.
 - **The Touched in the family:** family members breathe 60% of the colony's gain, +1 a season once the colony hears whispers. At 100 they gain the Touched trait (+1 diplomacy, +1 science, passed on 15% of the time). Character cards show each member's exposure. With anyone Touched, the Weave panel shows its exact attitude and how many harms it remembers. Touched family members sometimes walk into the forest to listen.
 - **Communion:** once a year, a Touched family member speaks with the Weave. It offers the pact of the green (+15 attitude; for 8 seasons you may not clear or burn forest, and breaking the pact costs 30 attitude and is remembered), tearing down a building at its edge (+12), returning 10 biomass (+8), asking for its gifts (15 biomass and 4 medicine for 5 attitude; needs 10+), or only listening.
-- **Saves:** version 9. Version 8 saves gain forests on free ground and the two new goods; version 9 adds spores, the pact and the communion clock.
+- **Native clans:** the Vael live in up to three villages deep in the Weave's forests (on a forest hex with 3+ forest neighbours, 5+ hexes from the landing site, 4+ apart), 10–18 people each. Numbers live in `src/data/clans.ts`. Nothing can be built on a village or cleared from it.
+  - **Opinion** (−100 to 100) drifts each season by 4% of the Weave's attitude, −1 per building of yours within 2 hexes. Clearing forest costs 10 with a clan whose village is within 2 hexes, and 2 with every other clan.
+  - **Gifts:** 50 credits, +12, once a season.
+  - **Trade** (opinion 0+): each season they bring 4 biomass and 1 medicine at 60% of market price, +1 opinion. It stops below −10 or when you can't pay.
+  - **Hiring** (opinion 20+): up to a quarter of the clan works for you at 5 credits a season each, with no food or housing. They are counted as crew first, and each one cuts the colony's spore exposure by 1 a season. They leave when opinion falls below 0 or the wages go unpaid.
+  - **Alliance** (opinion 50+, and a Touched family member to speak for you): their warriors add 30% of the clan's people to your army's strength, and the Weave warms by 0.2 a season. The alliance breaks below 25.
+  - **Protection:** nothing of yours may be built, paved or cleared next to the village. It gives +15 opinion, then +0.5 a season, and the Weave warms by 0.1 a season. The Stewards (Lindqvist) +10, the Industrialists (Okafor) −5. Lifting it costs 20 opinion.
+  - **Displacement** needs 6 troops at home. The village is cut down to plains, you take 20 biomass and 6 medicine, the Weave loses 20 (remembered), every other clan loses 30, Lindqvist −25, Okafor +10.
+  - **Events:** hostile clans (−40 or worse) raid your food stores. Clans that aren't hostile ask for help against beasts. Friendly clans (30+) send healers or offer to teach a young family member.
+  - **Screens:** a Native clans panel on the Factions tab, a village panel when you tap its hex, pink domed huts on the map (ringed when protected), and a report section.
+- **Saves:** version 10. Version 8 adds forests on free ground and the two new goods; version 9 adds spores, the pact and the communion clock; version 10 places the clans.
 
 **Open question, orbital port:** the Trade section has an orbital port shipping goods "to the homeworld", but the backstory says the expedition lost contact with its home galaxy. Options: drop the port, make it trade with the orbiting expedition ships instead, or keep it for the orbital visitors who arrive mid-campaign. Not built until decided.
 
@@ -362,7 +372,7 @@ Start with the smallest playable version and add one system per phase, playing t
 - [ ] Title: keep "Inheritors"?
 - [ ] Map size for the full game: how many regions and hexes keep turns fast on a phone?
 - [ ] What does the Weave ultimately want, and how many endings does the mystery have? Current idea: it simply wants to spread, so it needs forests and clean water.
-- [ ] Natives: what do they look like, how do they live, and what is their relationship with the Weave?
+- [ ] Natives: what do they look like, how do they live, and what is their relationship with the Weave? Working answer in the game: the Vael, tall and slow, with lichen-patterned skin and spore-lit eyes, living in villages grown from living stalks, all of them Touched and reverent of the Weave. Replace freely.
 
 Decided:
 

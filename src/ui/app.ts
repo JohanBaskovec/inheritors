@@ -97,6 +97,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
     },
     onPeace: (houseId, terms) => apply(makePeace(state, houseId, terms)),
     onMasks: (who, on) => apply(setMasks(state, who, on)),
+    onClan: (result) => apply(result),
     onCommune: () => {
       apply(commune(state));
       showEvents();

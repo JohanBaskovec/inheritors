@@ -66,6 +66,7 @@ export function blankState(
     truces: {},
     weave: { attitude: 0, memory: 0, initialForests: 0, lastChange: 0, pactUntil: 0, communedTurn: -99 },
     spores: { colony: 0, touched: 0, masks: false, familyMasks: false },
+    clans: [],
   };
 }
 

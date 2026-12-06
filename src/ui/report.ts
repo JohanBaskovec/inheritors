@@ -1,3 +1,5 @@
+import { CLANS, NATIVES } from '../data/clans';
+import { hiredWorkers, livingClans, wages } from '../sim/clans';
 import { weaveMood } from '../data/weave';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { CONFIG } from '../data/config';
@@ -24,6 +26,11 @@ export function reportCard(state: GameState, r: SeasonReport, onShow: (index: nu
   section('The Weave', [
     ...(r.weave ?? []).map((line) => h('li', null, line)),
     r.weave ? h('li', null, `It seems ${weaveMood(state.weave.attitude)}${state.weave.lastChange < -0.3 ? ', and angrier than last season' : state.weave.lastChange > 0.3 ? ', and calmer than last season' : ''}.`) : null,
+  ]);
+  section('Native clans', [
+    ...(r.clans ?? []).map((line) => h('li', null, line)),
+    hiredWorkers(state) ? h('li', null, `${hiredWorkers(state)} hired ${NATIVES.plural} worked for ${wages(state)} cr.`) : null,
+    ...livingClans(state).filter((c) => c.trade).map((c) => h('li', null, `${c.name} brought ${CLANS.tradeBiomass} biomass and ${CLANS.tradeMedicine} medicine.`)),
   ]);
   section('Houses and council', [
     ...(r.politics ?? []).map((line) => h('li', null, line)),

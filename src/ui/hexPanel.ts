@@ -33,6 +33,8 @@ import type { Ctx } from './context';
 import { h } from './dom';
 import { amounts, plural, signed } from './format';
 import { opinionWord } from './houses';
+import { clanCard } from './clans';
+import { clanAt } from '../sim/clans';
 
 /** One line on what a building type needs and makes, at the manual tier. */
 export function buildingSummary(def: BuildingDef): string {
@@ -204,6 +206,16 @@ function emptyView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
   return parts;
 }
 
+function villageView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
+  const state = ctx.state();
+  const clan = clanAt(state, index)!;
+  return [
+    h('header', null, h('h2', null, `Village of ${clan.name}`), close),
+    h('p', { class: 'muted' }, `Huts grown from living stalks, deep in the Weave's forest. Nothing of yours can be built here${clan.protected ? ' or next to it' : ''}.`),
+    clanCard(state, clan, ctx.apply),
+  ];
+}
+
 function rivalView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
   const state = ctx.state();
   const tile = state.tiles[index];
@@ -243,6 +255,6 @@ function siege(ctx: Ctx, index: number): Node {
 export function hexPanel(ctx: Ctx, index: number, onClose: () => void): HTMLElement {
   const close = h('button', { class: 'close', 'aria-label': 'Close', onclick: onClose }, '×');
   const tile = ctx.state().tiles[index];
-  const view = tile.owner ? rivalView : tile.building ? buildingView : emptyView;
+  const view = tile.owner ? rivalView : clanAt(ctx.state(), index) ? villageView : tile.building ? buildingView : emptyView;
   return h('div', { class: 'sheet' }, ...view(ctx, index, close));
 }

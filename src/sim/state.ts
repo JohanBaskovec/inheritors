@@ -6,7 +6,7 @@ import type { SkillId } from '../data/traits';
 import type { Effect } from './effects';
 import type { TierId } from '../data/tiers';
 
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -199,6 +199,26 @@ export interface WeaveState {
   communedTurn: number;
 }
 
+/** A native clan and its village. */
+export interface Clan {
+  id: string;
+  name: string;
+  leader: string;
+  /** Tile index of its village, on a forest hex. */
+  village: number;
+  people: number;
+  /** −100 to 100: how the clan feels about your house. */
+  opinion: number;
+  trade: boolean;
+  /** Vael working for you. */
+  hired: number;
+  allied: boolean;
+  protected: boolean;
+  /** Driven out: the village is gone. */
+  gone: boolean;
+  giftTurn: number;
+}
+
 export interface SporeState {
   /** 0 to 100: how deep the spores have got into the colony. */
   colony: number;
@@ -269,6 +289,8 @@ export interface SeasonReport {
   influence: number;
   war: string[];
   weave: string[];
+  /** Native clans. */
+  clans: string[];
   goalReachedThisSeason: boolean;
 }
 
@@ -317,6 +339,7 @@ export interface GameState {
   truces: Record<string, number>;
   weave: WeaveState;
   spores: SporeState;
+  clans: Clan[];
   width: number;
   height: number;
   tiles: Tile[];

@@ -1,3 +1,4 @@
+import { changeClanOpinion } from './clans';
 import { BUILDINGS } from '../data/buildings';
 import { HOUSE_BY_ID } from '../data/houses';
 import { LAW_BY_ID } from '../data/laws';
@@ -46,7 +47,9 @@ export type Effect =
   /** A promise to the Weave not to clear or burn its forest. */
   | { kind: 'pact'; seasons: number }
   /** Spores breathed by the colony (and the unmasked family). */
-  | { kind: 'spores'; amount: number };
+  | { kind: 'spores'; amount: number }
+  /** A native clan's opinion of you. */
+  | { kind: 'clan'; clanId: string; amount: number };
 
 export function describe(state: GameState, e: Effect): string | null {
   const who = (id: number) => {
@@ -108,6 +111,8 @@ export function describe(state: GameState, e: Effect): string | null {
       return `A pact for ${e.seasons} seasons`;
     case 'spores':
       return `Spore exposure ${signed(e.amount)}`;
+    case 'clan':
+      return `${state.clans.find((c) => c.id === e.clanId)?.name ?? 'The clan'} opinion ${signed(e.amount)}`;
     case 'peace':
       return e.credits > 0 ? `Peace with ${HOUSE_BY_ID[e.houseId]?.name}, +${e.credits} credits` : `Peace with ${HOUSE_BY_ID[e.houseId]?.name}`;
     case 'claim':
@@ -129,7 +134,7 @@ export function blocked(state: GameState, effects: Effect[]): string | null {
   return null;
 }
 
-function addGoods(state: GameState, resource: ResourceId, amount: number) {
+export function addGoods(state: GameState, resource: ResourceId, amount: number) {
   // Delivered to the landing site, or the first building.
   const at = state.tiles[state.landingSite].building ? state.landingSite : state.tiles.findIndex((t) => t.building);
   if (at < 0) return;
@@ -240,6 +245,9 @@ export function applyEffects(state: GameState, effects: Effect[]) {
       case 'pact':
         state.weave.pactUntil = state.turn + e.seasons;
         chronicle(state, 'Your house swore the pact of the green with the Weave.');
+        break;
+      case 'clan':
+        changeClanOpinion(state, e.clanId, e.amount);
         break;
       case 'spores':
         state.spores.colony = Math.max(0, Math.min(100, state.spores.colony + e.amount));

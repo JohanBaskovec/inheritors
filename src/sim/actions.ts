@@ -8,6 +8,7 @@ import { nextTier } from '../data/tiers';
 import { ROADS, type RoadId } from '../data/transport';
 import { networkOf, networkStock } from './network';
 import type { GameState, MarketOrder } from './state';
+import { villageBlock } from './clans';
 
 export type ActionResult = { ok: true; state: GameState } | { ok: false; error: string };
 
@@ -32,6 +33,8 @@ export function canBuild(state: GameState, index: number, id: BuildingId): strin
   if (!FACTIONS[state.factionId].buildable.includes(id)) return 'Not available to your faction';
   if (tile.owner) return `Held by ${HOUSE_BY_ID[tile.owner]?.name ?? 'another house'}`;
   if (tile.building) return 'Hex already has a building';
+  const village = villageBlock(state, index);
+  if (village) return village;
   if (!def.terrain.includes(tile.terrain)) {
     return `Needs ${def.terrain.join(' or ')}`;
   }
@@ -58,6 +61,8 @@ export function canBuildRoad(state: GameState, index: number): string | null {
   if (!FACTIONS[state.factionId].canBuildRoads) return 'Your faction cannot build roads';
   if (tile.owner) return `Held by ${HOUSE_BY_ID[tile.owner]?.name ?? 'another house'}`;
   if (tile.building) return 'Hex already has a building';
+  const village = villageBlock(state, index);
+  if (village) return village;
   if (tile.road) return 'Hex already has a road';
   if (tile.terrain === 'forest') return 'Clear the forest first';
   if (state.credits < roadCost(state, 'road')) {

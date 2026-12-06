@@ -2,6 +2,7 @@ import { newWeave } from '../sim/weave';
 import { defaultLaws } from '../data/laws';
 import { POLITICS } from '../data/politics';
 import { newRivals } from '../sim/rivals';
+import { newClans } from '../sim/clans';
 import { FACTIONS } from '../data/factions';
 import { newFamily } from '../sim/dynasty';
 import { chronicle, fullName, head } from '../sim/family';
@@ -99,6 +100,12 @@ export function migrate(save: any): GameState | null {
     save.weave.communedTurn = -99;
     save.spores = { colony: 0, touched: 0, masks: false, familyMasks: false };
     save.version = 9;
+  }
+  if (save.version === 9) {
+    // Native clans in the forests.
+    newClans(save, stateRand(save));
+    save.lastReport = null;
+    save.version = 10;
   }
   return save as GameState;
 }

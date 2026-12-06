@@ -2,6 +2,7 @@ import { newWeave } from './weave';
 import { defaultLaws } from '../data/laws';
 import { POLITICS } from '../data/politics';
 import { newRivals } from './rivals';
+import { newClans } from './clans';
 import { newFamily } from './dynasty';
 import { chronicle, fullName, head } from './family';
 import { stateRand } from './rng';
@@ -151,11 +152,13 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     truces: {},
     weave: { attitude: 0, memory: 0, initialForests: 1, lastChange: 0, pactUntil: 0, communedTurn: -99 },
     spores: { colony: 0, touched: 0, masks: false, familyMasks: false },
+    clans: [],
   };
   const rand = stateRand(state);
   newWeave(state);
   newFamily(state, rand);
   newRivals(state, rand);
+  newClans(state, rand);
   chronicle(state, `${fullName(state, head(state)!)} brought the house down to the surface.`);
   return state;
 }

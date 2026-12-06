@@ -127,7 +127,7 @@ test('a phase 4 weave save gains spores', () => {
   delete w.pactUntil;
   delete w.communedTurn;
   const m = migrate(v8)!;
-  expect(m.version).toBe(9);
+  expect(m.version).toBe(10);
   expect(m.spores).toEqual({ colony: 0, touched: 0, masks: false, familyMasks: false });
   expect(m.weave.pactUntil).toBe(0);
   expect(canCommune(m)).toMatch(/Touched/);

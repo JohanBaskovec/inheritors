@@ -11,6 +11,7 @@ import { councilSession } from './council';
 import { warSeason } from './war';
 import { harvestBlocked, weaveSeason } from './weave';
 import { sporeSeason, touchedMood } from './spores';
+import { clanSeason, hiredWorkers } from './clans';
 import { familySeason } from './dynasty';
 import { rivalSeason } from './rivals';
 import { rollRandomEvent } from './events';
@@ -82,6 +83,7 @@ export function endTurn(state: GameState): GameState {
     influence: 0,
     war: [],
     weave: [],
+    clans: [],
   };
   const stop = (i: number, reason: string) => {
     status[i] = { running: false, reason };
@@ -92,7 +94,10 @@ export function endTurn(state: GameState): GameState {
 
   // 1. Crews. Unhappy colonists strike, so fewer of them work.
   const striking = next.mood < COLONISTS.strikeMood;
-  const workers = striking ? Math.floor(next.population * COLONISTS.strikeWorkforce) : next.population;
+  // Hired Vael work too, and take the jobs first.
+  const hired = hiredWorkers(next);
+  const colonistWorkers = striking ? Math.floor(next.population * COLONISTS.strikeWorkforce) : next.population;
+  const workers = colonistWorkers + hired;
   let employed = 0;
   const staffed = new Set<number>();
   const allBuildings = next.tiles.flatMap((t, i) => (t.building ? [i] : [])).sort(byOrder);
@@ -310,7 +315,7 @@ export function endTurn(state: GameState): GameState {
     target -= COLONISTS.moodCrowded;
     reasons.push(`crowded −${COLONISTS.moodCrowded}`);
   }
-  if (pop > 0 && (workers - employed) / pop > COLONISTS.idleShare) {
+  if (pop > 0 && (colonistWorkers - Math.max(0, employed - hired)) / pop > COLONISTS.idleShare) {
     target -= COLONISTS.moodIdle;
     reasons.push(`not enough work −${COLONISTS.moodIdle}`);
   }
@@ -374,6 +379,7 @@ export function endTurn(state: GameState): GameState {
   report.influence = next.influence - influenceBefore;
   if (!next.gameOver) report.war = warSeason(next, rand);
   report.weave = [...weaveSeason(next, report.pollution, rand), ...sporeSeason(next, rand)];
+  report.clans = clanSeason(next);
   report.creditsAfter = next.credits;
   if (!next.gameOver) rollRandomEvent(next, rand);
   next.builtThisTurn = [];

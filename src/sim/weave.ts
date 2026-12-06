@@ -2,6 +2,7 @@ import { WEAVE } from '../data/weave';
 import type { ActionResult } from './actions';
 import { chronicle } from './family';
 import { breakPact } from './spores';
+import { clansHearClearing, villageBlock } from './clans';
 import { distance, neighbors, toCoord } from './hex';
 import { createRng } from './rng';
 import { recipeAt } from './recipe';
@@ -81,6 +82,8 @@ export function canClear(state: GameState, index: number, burn: boolean): string
   const t = state.tiles[index];
   if (t.terrain !== 'forest') return 'Not forest';
   if (t.building) return 'Remove the building first';
+  const village = villageBlock(state, index);
+  if (village) return village;
   const cost = burn ? WEAVE.burnCost : WEAVE.clearCost;
   if (state.credits < cost) return `Costs ${cost} credits, you have ${state.credits}`;
   return null;
@@ -92,6 +95,7 @@ export function clearForest(state: GameState, index: number, burn: boolean): Act
   if (error) return { ok: false, error };
   const next = structuredClone(state);
   breakPact(next);
+  clansHearClearing(next, index);
   next.tiles[index].terrain = 'plains';
   next.credits -= burn ? WEAVE.burnCost : WEAVE.clearCost;
   hurt(next, burn ? WEAVE.burnHarm : WEAVE.clearHarm);
