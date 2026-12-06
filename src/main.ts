@@ -15,4 +15,9 @@ async function boot() {
 }
 
 boot();
-registerSW({ immediate: true });
+// Offline install. Some hosts (embedded previews) refuse service workers; the game still runs.
+try {
+  registerSW({ immediate: true, onRegisterError: (err) => console.warn('Offline mode unavailable', err) });
+} catch (err) {
+  console.warn('Offline mode unavailable', err);
+}

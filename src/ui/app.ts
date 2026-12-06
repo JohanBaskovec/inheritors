@@ -88,7 +88,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
           h('div', { class: 'res' }, h('b', null, stock[r] ?? 0), h('span', null, RESOURCES[r].name)),
         ),
         h('div', { class: 'res', title: 'Power used / made last season' }, h('b', null, power), h('span', null, 'power')),
-        h('button', { class: 'menu-btn', 'aria-label': 'Menu', onclick: showMenu }, '≡'),
+        h('button', { class: 'menu-btn', 'aria-label': 'Menu', onclick: () => showMenu() }, '≡'),
       ),
       h(
         'div',
@@ -329,7 +329,15 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
     );
   }
 
-  function showMenu() {
+  function showMenu(confirming = false) {
+    const startOver = async () => {
+      await clearGame().catch(() => {});
+      closeOverlay();
+      select(null);
+      setState(newGame(randomSeed()));
+      map.centerOn(state.landingSite);
+      showIntro();
+    };
     overlay(
       h(
         'div',
@@ -340,27 +348,23 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
           h('h1', null, 'Menu'),
           h('p', { class: 'muted' }, `Map seed ${state.seed} · version 0.0.1 (Phase 0 prototype)`),
           h('p', { class: 'muted' }, 'The game saves after every action.'),
+          confirming
+            ? h('div', { class: 'status warn' }, 'Start a new campaign on a new map? The current one will be lost.')
+            : null,
         ),
-        h(
-          'div',
-          { class: 'foot' },
-          h('button', { onclick: closeOverlay }, 'Back'),
-          h(
-            'button',
-            {
-              class: 'danger',
-              onclick: async () => {
-                if (!confirm('Start a new campaign? The current one will be lost.')) return;
-                await clearGame();
-                select(null);
-                setState(newGame(randomSeed()));
-                map.centerOn(state.landingSite);
-                showIntro();
-              },
-            },
-            'New campaign',
-          ),
-        ),
+        confirming
+          ? h(
+              'div',
+              { class: 'foot' },
+              h('button', { onclick: () => showMenu(false) }, 'Cancel'),
+              h('button', { class: 'danger', onclick: startOver }, 'Yes, start over'),
+            )
+          : h(
+              'div',
+              { class: 'foot' },
+              h('button', { onclick: closeOverlay }, 'Back'),
+              h('button', { class: 'danger', onclick: () => showMenu(true) }, 'New campaign'),
+            ),
       ),
     );
   }
