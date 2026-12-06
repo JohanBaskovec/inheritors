@@ -4,6 +4,8 @@ import { RESOURCES, type ResourceId } from '../data/resources';
 import { SKILLS, TRAITS, type SkillId } from '../data/traits';
 import { changeOpinion } from './contracts';
 import { charById, chronicle, fullName } from './family';
+import { killRivalHead } from './rivals';
+import { stateRand } from './rng';
 import type { Character, GameState } from './state';
 
 /**
@@ -26,7 +28,9 @@ export type Effect =
   | { kind: 'chronicle'; text: string }
   | { kind: 'note'; text: string }
   | { kind: 'influence'; amount: number }
-  | { kind: 'law'; lawId: string; option: string };
+  | { kind: 'law'; lawId: string; option: string }
+  | { kind: 'rival'; houseId: string; wealth?: number; troopsShare?: number; scandal?: number; killHead?: boolean }
+  | { kind: 'claim'; houseId: string; on: 'them' | 'you' };
 
 export function describe(state: GameState, e: Effect): string | null {
   const who = (id: number) => {
@@ -65,6 +69,17 @@ export function describe(state: GameState, e: Effect): string | null {
       return e.text;
     case 'influence':
       return `${signed(e.amount)} influence`;
+    case 'rival': {
+      const name = HOUSE_BY_ID[e.houseId]?.name ?? e.houseId;
+      if (e.killHead) return `the head of ${name} dies`;
+      if (e.scandal) return `${name} loses a council seat for ${e.scandal} seasons`;
+      const bits = [];
+      if (e.wealth) bits.push(`${signed(e.wealth)} credits`);
+      if (e.troopsShare) bits.push(`${signed(-Math.round(e.troopsShare * 100))}% troops`);
+      return `${name}: ${bits.join(', ')}`;
+    }
+    case 'claim':
+      return e.on === 'them' ? `A claim on ${HOUSE_BY_ID[e.houseId]?.name}` : `${HOUSE_BY_ID[e.houseId]?.name} gains a claim on you`;
     case 'law':
       return `${LAW_BY_ID[e.lawId].name} becomes ${LAW_BY_ID[e.lawId].options.find((o) => o.id === e.option)!.name.toLowerCase()}`;
   }
@@ -152,6 +167,20 @@ export function applyEffects(state: GameState, effects: Effect[]) {
       case 'influence':
         state.influence = Math.max(0, state.influence + e.amount);
         break;
+      case 'rival': {
+        const r = state.rivals[e.houseId];
+        if (!r) break;
+        if (e.wealth) r.wealth = Math.max(0, r.wealth + e.wealth);
+        if (e.troopsShare) r.troops = Math.max(0, Math.round(r.troops * (1 - e.troopsShare)));
+        if (e.scandal) r.scandal = Math.max(r.scandal, e.scandal);
+        if (e.killHead) killRivalHead(state, e.houseId, stateRand(state));
+        break;
+      }
+      case 'claim': {
+        const list = e.on === 'them' ? state.claims : state.grievances;
+        if (!list.includes(e.houseId)) list.push(e.houseId);
+        break;
+      }
       case 'law':
         state.laws[e.lawId] = e.option;
         chronicle(state, `The council voted: ${LAW_BY_ID[e.lawId].name.toLowerCase()} is now ${LAW_BY_ID[e.lawId].options.find((o) => o.id === e.option)!.name.toLowerCase()}.`);

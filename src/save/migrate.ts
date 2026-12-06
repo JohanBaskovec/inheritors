@@ -64,5 +64,12 @@ export function migrate(save: any): GameState | null {
     save.lastReport = null;
     save.version = 5;
   }
+  if (save.version === 5) {
+    // Schemes and claims.
+    save.claims = [];
+    save.grievances = [];
+    save.schemeTurn = {};
+    save.version = 6;
+  }
   return save as GameState;
 }

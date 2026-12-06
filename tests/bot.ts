@@ -92,7 +92,10 @@ export function playBot(seed: number, seasons: number, start: GameState): GameSt
     // Event cards: take the first choice that can be taken.
     for (const e of [...s.events]) {
       // Council motions: abstain. Anything else: the first choice that can be taken.
-      const pick = e.defId === 'council' ? e.choices.length - 1 : e.choices.findIndex((_, c) => !choiceBlocked(s, e.id, c));
+      // Anything else: the cheapest choice that can be taken (the first, on a tie).
+      const spend = (c: number) => e.choices[c].effects.reduce((sum, x) => sum + (x.kind === 'credits' && x.amount < 0 ? -x.amount : 0), 0);
+      const open = e.choices.map((_, c) => c).filter((c) => !choiceBlocked(s, e.id, c));
+      const pick = e.defId === 'council' ? e.choices.length - 1 : open.reduce((best, c) => (spend(c) < spend(best) ? c : best), open[0] ?? 0);
       const r = resolveEvent(s, e.id, Math.max(0, pick));
       if (r.ok) s = r.state;
     }

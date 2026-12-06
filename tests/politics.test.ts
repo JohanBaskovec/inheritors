@@ -173,7 +173,7 @@ test('a phase 2 save gains rivals and laws', () => {
   for (const k of ['rivals', 'laws', 'influence', 'proposal'] as const) delete v4[k];
   for (const t of v4.tiles!) delete (t as Partial<typeof t>).owner;
   const m = migrate(v4)!;
-  expect(m.version).toBe(5);
+  expect(m.version).toBe(6);
   expect(Object.keys(m.rivals).length).toBe(4);
   expect(m.laws.tax).toBe('none');
   expect(m.tiles.filter((t) => t.owner).length).toBeGreaterThanOrEqual(4);

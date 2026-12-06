@@ -9,6 +9,7 @@ import type { Effect } from '../sim/effects';
 import { makeSuitor } from '../sim/people';
 import type { EventChoice, GameState } from '../sim/state';
 import { DYNASTY } from './dynasty';
+import type { ResourceId } from './resources';
 import { TRAITS, type SkillId } from './traits';
 
 export interface EventContext {
@@ -248,6 +249,7 @@ export const EVENT_DEFS: EventDef[] = [
     id: 'ancestor',
     weight: 2,
     pick(state, rand) {
+      if (state.laws.ai === 'banned') return null;
       const a = pickOne(advisors(state), rand);
       return a ? { subjectId: a.id } : null;
     },
@@ -265,7 +267,79 @@ export const EVENT_DEFS: EventDef[] = [
       };
     },
   },
+  {
+    id: 'smear',
+    weight: 3,
+    pick: hostileSchemer,
+    make(_state, ctx) {
+      const house = HOUSE_BY_ID[ctx.houseId!];
+      return {
+        title: 'Whispers in the colony',
+        text: `Agents of ${house.name} are telling the colonists your family hoards food while they go hungry.`,
+        choices: [
+          { label: 'Answer with a feast', effects: [{ kind: 'credits', amount: -60 }, { kind: 'mood', amount: 4 }] },
+          { label: 'Ignore it', effects: [{ kind: 'mood', amount: -8 }] },
+          {
+            label: 'Pay them back in kind',
+            effects: [{ kind: 'influence', amount: -8 }, { kind: 'rival', houseId: house.id, scandal: 4 }, { kind: 'opinion', houseId: house.id, amount: -10 }],
+          },
+        ],
+      };
+    },
+  },
+  {
+    id: 'arson',
+    weight: 2,
+    pick(state, rand) {
+      const ctx = hostileSchemer(state, rand);
+      const stores = state.tiles.reduce((sum, t) => sum + Object.values(t.stock).reduce((a, b) => a + (b ?? 0), 0), 0);
+      return ctx && stores >= 10 ? ctx : null;
+    },
+    make(state, ctx, rand) {
+      const house = HOUSE_BY_ID[ctx.houseId!];
+      // The fire takes a third of the good you hold most of.
+      const totals: Record<string, number> = {};
+      for (const t of state.tiles) for (const [k, v] of Object.entries(t.stock)) totals[k] = (totals[k] ?? 0) + (v ?? 0);
+      const [res, held] = Object.entries(totals).sort((a, b) => b[1] - a[1])[0];
+      const lost = Math.max(1, Math.round(held / 3));
+      const burn: Effect = { kind: 'goods', resource: res as ResourceId, amount: -lost };
+      return {
+        title: 'Fire in the stores',
+        text: `A fire has burned ${lost} ${res} in your stores. The guards saw a ${house.name} badge in the smoke.`,
+        choices: [
+          {
+            label: 'Investigate',
+            effects: [
+              burn,
+              { kind: 'credits', amount: -40 },
+              {
+                kind: 'chance',
+                percent: 50,
+                roll: roll(rand),
+                success: [
+                  { kind: 'claim', houseId: house.id, on: 'them' },
+                  ...HOUSES.filter((h) => h.id !== house.id).map((h): Effect => ({ kind: 'opinion', houseId: h.id, amount: 3 })),
+                  { kind: 'chronicle', text: `Proof was found that ${house.name} burned your stores.` },
+                ],
+                failure: [],
+                successText: `proof: a claim on ${house.name}`,
+                failureText: 'the trail goes cold',
+              },
+            ],
+          },
+          { label: 'Rebuild and move on', effects: [burn] },
+        ],
+      };
+    },
+  },
 ];
+
+/** A house that dislikes you and is cunning enough to act on it. */
+function hostileSchemer(state: GameState, rand: () => number): EventContext | null {
+  const foes = HOUSES.filter((h) => state.rivals?.[h.id] && (state.houses[h.id]?.opinion ?? 0) <= -20 && rand() < 0.4 + h.cunning);
+  const h = pickOne(foes, rand);
+  return h ? { houseId: h.id } : null;
+}
 
 export const EVENTS = Object.fromEntries(EVENT_DEFS.map((e) => [e.id, e])) as Record<string, EventDef>;
 

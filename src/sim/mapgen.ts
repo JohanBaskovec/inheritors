@@ -142,6 +142,9 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     laws: defaultLaws(),
     influence: POLITICS.startingInfluence,
     proposal: null,
+    claims: [],
+    grievances: [],
+    schemeTurn: {},
   };
   const rand = stateRand(state);
   newFamily(state, rand);

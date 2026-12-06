@@ -10,6 +10,7 @@ import { randomSeed } from '../sim/rng';
 import { dateLabel, seasonName, type GameState } from '../sim/state';
 import { propose } from '../sim/council';
 import { resolveEvent, seekMatch } from '../sim/events';
+import { planScheme } from '../sim/schemes';
 import { fullName, head } from '../sim/family';
 import { endTurn } from '../sim/turn';
 import type { Ctx } from './context';
@@ -78,6 +79,10 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
     onShowOnMap: (index) => {
       closeOverlay();
       ctx.jumpTo(index);
+    },
+    onScheme: (schemeId, houseId) => {
+      apply(planScheme(state, schemeId, houseId));
+      showEvents();
     },
   };
 

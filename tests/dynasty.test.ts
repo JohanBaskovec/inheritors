@@ -133,7 +133,7 @@ describe('the family', () => {
     v3.version = 3;
     for (const k of ['characters', 'headId', 'nextCharId', 'events', 'nextEventId', 'chronicle', 'gameOver'] as const) delete v3[k];
     const m = migrate(v3)!;
-    expect(m.version).toBe(5);
+    expect(m.version).toBe(6);
     expect(head(m)!.name).toBe('Mara');
     expect(m.events).toEqual([]);
   });

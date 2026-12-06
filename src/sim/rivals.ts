@@ -153,16 +153,7 @@ export function rivalSeason(state: GameState, rand: () => number): string[] {
 
     const lead = charById(state, r.headId)!;
     if (rand() < yearlyDeathChance(lead, ageOf(lead, state.turn)) / 4) {
-      lead.died = state.turn;
-      let heir = charById(state, r.heirId);
-      if (!heir || heir.died !== null) heir = addPerson(state, house.id, Math.max(18, ageOf(lead, state.turn) - 25), rand, lead);
-      r.headId = heir.id;
-      r.heirId = addPerson(state, house.id, Math.max(2, ageOf(heir, state.turn) - 22 - Math.floor(rand() * 8)), rand, heir).id;
-      const o = state.houses[house.id];
-      if (o) o.opinion = Math.round(o.opinion * P.opinionKeptOnSuccession);
-      const line = `${fullName(state, lead)} of ${house.name} died at ${ageOf(lead, state.turn)}. ${fullName(state, heir)} leads the house now.`;
-      chronicle(state, line);
-      news.push(line);
+      news.push(killRivalHead(state, house.id, rand));
     } else {
       const heir = charById(state, r.heirId);
       if (heir && heir.died === null && rand() < yearlyDeathChance(heir, ageOf(heir, state.turn)) / 4) {
@@ -174,4 +165,21 @@ export function rivalSeason(state: GameState, rand: () => number): string[] {
   const income = influenceIncome(state);
   state.influence = Math.min(POLITICS.maxInfluence, state.influence + income);
   return news;
+}
+
+/** The head of a rival house dies; the heir takes over and a new heir is named. Returns the news line. */
+export function killRivalHead(state: GameState, houseId: string, rand: () => number): string {
+  const r = state.rivals[houseId];
+  const house = HOUSE_BY_ID[houseId];
+  const lead = charById(state, r.headId)!;
+  lead.died = state.turn;
+  let heir = charById(state, r.heirId);
+  if (!heir || heir.died !== null) heir = addPerson(state, houseId, Math.max(18, ageOf(lead, state.turn) - 25), rand, lead);
+  r.headId = heir.id;
+  r.heirId = addPerson(state, houseId, Math.max(2, ageOf(heir, state.turn) - 22 - Math.floor(rand() * 8)), rand, heir).id;
+  const o = state.houses[houseId];
+  if (o) o.opinion = Math.round(o.opinion * P.opinionKeptOnSuccession);
+  const line = `${fullName(state, lead)} of ${house.name} died at ${ageOf(lead, state.turn)}. ${fullName(state, heir)} leads the house now.`;
+  chronicle(state, line);
+  return line;
 }

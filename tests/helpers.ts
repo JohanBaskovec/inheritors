@@ -58,6 +58,9 @@ export function blankState(
     laws: defaultLaws(),
     influence: 5,
     proposal: null,
+    claims: [],
+    grievances: [],
+    schemeTurn: {},
   };
 }
 

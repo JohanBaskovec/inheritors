@@ -6,7 +6,7 @@ import type { SkillId } from '../data/traits';
 import type { Effect } from './effects';
 import type { TierId } from '../data/tiers';
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -257,6 +257,12 @@ export interface GameState {
   influence: number;
   /** A law change the player has put to the next council session. */
   proposal: { lawId: string; option: string } | null;
+  /** Houses you hold a claim on: a just cause for war. */
+  claims: string[];
+  /** Houses that hold a claim on you. */
+  grievances: string[];
+  /** House id → turn you last plotted against it (one scheme a season each). */
+  schemeTurn: Record<string, number>;
   width: number;
   height: number;
   tiles: Tile[];
