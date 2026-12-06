@@ -258,14 +258,14 @@ Start with the smallest playable version and add one system per phase, playing t
 
 **Phase 0 checklist:**
 
-- [ ] Set up the project: TypeScript, Vite, PWA, deployed to a free host, with factions defined as data-driven rule sets from day one
-- [ ] Generate a small hex map with 3 terrain types
-- [ ] Three resources and one chain (ore → smelter → alloy)
-- [ ] Tap a hex, pick a building from a list
-- [ ] End-turn button; the simulation runs one season
-- [ ] Season report screen
-- [ ] Autosave to IndexedDB; reload restores the game
-- [ ] Install on your phone and play offline
+- [x] Set up the project: TypeScript, Vite, PWA, deployed to a free host, with factions defined as data-driven rule sets from day one
+- [x] Generate a small hex map with 3 terrain types
+- [x] Three resources and one chain (ore → smelter → alloy)
+- [x] Tap a hex, pick a building from a list
+- [x] End-turn button; the simulation runs one season
+- [x] Season report screen
+- [x] Autosave to IndexedDB; reload restores the game
+- [x] Install on your phone and play offline
 
 **Phase 0 spec:** the prototype answers one question: is placing and tuning a production chain on a hex map fun on a phone? All numbers are starting points to tune in playtests.
 
@@ -282,6 +282,18 @@ Start with the smallest playable version and add one system per phase, playing t
 | Mine (on rock) | 50 | 2 power | 4 ore |
 | Smelter | 120 | 3 power, 4 ore | 2 alloy |
 | Trade depot | 60 | alloy | 40 credits per alloy sold |
+
+**Phase 1 spec (built, first pass):** all numbers live in `src/data/` and are starting points.
+
+- **Chains:** ore → smelter → alloy → fabricator → machine parts; ice → purifier → water → hydroponics → food. Habitats house 6 colonists each; the landed ships house 10.
+- **Neighbour bonuses:** a mine gets +1 ore per neighbouring mine (up to +2); hydroponics gets +1 food next to a purifier.
+- **Colonists:** start at 8. Each building needs a crew, assigned in a fixed order (power, water, food, then each chain), so a labour shortage stops the last links first. Each colonist eats 0.5 food per season. Mood drifts toward a target set by food, crowding and idleness; below 35 a quarter of colonists strike, below 20 one leaves each season. Hungry colonists leave or die. Births need food for all, mood 50+ and free homes. Survivor pods (3 colonists) land with a 4% chance per season.
+- **Automation tiers:** mechanized = half crew, ×1.5 power and output, costs 50% of the building's price + 2 machine parts. Automated = no crew, ×2 power and output, 1 machine part upkeep per season, costs 100% + 4 parts. Each tier adds pollution (tracked now; the Weave reacts in Phase 4).
+- **Market:** every good except power has a price driven by supply and demand. The rest of the colony trades a fixed volume per good, wandering randomly each season; your sales add supply and your purchases add demand, so flooding a market crashes its price. Trade depots carry out standing orders per good (hold, sell above a reserve, buy up to a target), 10 goods per depot per season.
+- **Screens:** bottom navigation with World, Industry (colonists, goods table, buildings list) and Market (price charts and orders).
+- **Balance check:** a test runs a naive greedy bot for 40 seasons on 12 maps; it should land around the 5,000-credit goal without ever automating.
+
+**Phase 1, still to do:** logistics throughput (road capacity, rail, pipelines, drone routes), supply contracts with other houses, the orbital port for off-world trade, and AI rival traders (for now, the rest of the colony is an abstract market volume).
 
 **Working with Claude Code:**
 

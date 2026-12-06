@@ -2,7 +2,7 @@
 
 A deep, turn-based sci-fi dynasty game for mobile and desktop. See [DESIGN.md](DESIGN.md) for the game design and [TURN_FLOW.md](TURN_FLOW.md) for the screens.
 
-**Status:** Phase 0 prototype: a hex map, one production chain (ore → smelter → alloy), end turn, season report, autosave and offline install.
+**Status:** Phase 1 (economy), first pass: production chains, colonists, automation tiers and a dynamic market on a hex map, with autosave and offline install. See the Phase 1 spec in DESIGN.md.
 
 ## Run it
 
@@ -23,7 +23,7 @@ To try it on a phone on the same Wi-Fi: `npm run dev -- --host`, then open the p
 | `src/sim/` | The game rules: pure TypeScript, no screen code, deterministic from a seed. |
 | `src/save/` | IndexedDB autosave with versioned saves. |
 | `src/ui/` | Canvas hex map and DOM panels. |
-| `tests/` | Vitest tests for the simulation rules. |
+| `tests/` | Vitest tests for the simulation rules, plus a balance check driven by a simple bot (`tests/bot.ts`). |
 
 ## Deploy
 
