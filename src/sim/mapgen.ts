@@ -149,7 +149,8 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     army: { troops: 0, drones: 0, commanderId: null, target: null, siege: 0 },
     wars: [],
     truces: {},
-    weave: { attitude: 0, memory: 0, initialForests: 1, lastChange: 0 },
+    weave: { attitude: 0, memory: 0, initialForests: 1, lastChange: 0, pactUntil: 0, communedTurn: -99 },
+    spores: { colony: 0, touched: 0, masks: false, familyMasks: false },
   };
   const rand = stateRand(state);
   newWeave(state);

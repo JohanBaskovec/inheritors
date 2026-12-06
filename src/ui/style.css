@@ -469,3 +469,6 @@ ol.chronicle li:last-child { border-bottom: none; }
 .panel.weave { border-color: rgba(63, 208, 201, 0.35); }
 .panel.weave h2, .panel.weave .stat b { color: var(--teal); }
 .panel.weave .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.actions button.on { border-color: var(--teal); color: var(--teal); }
+button.teal-btn { border-color: var(--teal); color: var(--teal); font-weight: 600; }
+.chip.touched { border-color: var(--teal); color: var(--teal); }

@@ -4,7 +4,8 @@ import { LAW_BY_ID } from '../data/laws';
 import { RESOURCES, type ResourceId } from '../data/resources';
 import { SKILLS, TRAITS, type SkillId } from '../data/traits';
 import { changeOpinion } from './contracts';
-import { charById, chronicle, fullName } from './family';
+import { charById, chronicle, fullName, livingFamily } from './family';
+import { breakPact } from './spores';
 import { killRivalHead } from './rivals';
 import { endWar } from './war';
 import { stateRand } from './rng';
@@ -41,7 +42,11 @@ export type Effect =
   | { kind: 'clear'; index: number; harm: number }
   /** A building is destroyed. */
   | { kind: 'destroy'; index: number }
-  | { kind: 'troops'; amount: number };
+  | { kind: 'troops'; amount: number }
+  /** A promise to the Weave not to clear or burn its forest. */
+  | { kind: 'pact'; seasons: number }
+  /** Spores breathed by the colony (and the unmasked family). */
+  | { kind: 'spores'; amount: number };
 
 export function describe(state: GameState, e: Effect): string | null {
   const who = (id: number) => {
@@ -99,6 +104,10 @@ export function describe(state: GameState, e: Effect): string | null {
     }
     case 'troops':
       return `${signed(e.amount)} troops`;
+    case 'pact':
+      return `A pact for ${e.seasons} seasons`;
+    case 'spores':
+      return `Spore exposure ${signed(e.amount)}`;
     case 'peace':
       return e.credits > 0 ? `Peace with ${HOUSE_BY_ID[e.houseId]?.name}, +${e.credits} credits` : `Peace with ${HOUSE_BY_ID[e.houseId]?.name}`;
     case 'claim':
@@ -209,6 +218,7 @@ export function applyEffects(state: GameState, effects: Effect[]) {
         break;
       case 'clear':
         if (state.tiles[e.index]?.terrain === 'forest') {
+          if (e.harm) breakPact(state);
           state.tiles[e.index].terrain = 'plains';
           state.weave.attitude = Math.max(-100, state.weave.attitude - e.harm);
           state.weave.memory += e.harm;
@@ -226,6 +236,14 @@ export function applyEffects(state: GameState, effects: Effect[]) {
       }
       case 'troops':
         state.army.troops = Math.max(0, state.army.troops + e.amount);
+        break;
+      case 'pact':
+        state.weave.pactUntil = state.turn + e.seasons;
+        chronicle(state, 'Your house swore the pact of the green with the Weave.');
+        break;
+      case 'spores':
+        state.spores.colony = Math.max(0, Math.min(100, state.spores.colony + e.amount));
+        if (!state.spores.familyMasks) for (const m of livingFamily(state)) m.exposure = Math.min(100, (m.exposure ?? 0) + e.amount / 2);
         break;
       case 'peace': {
         const r = state.rivals[e.houseId];

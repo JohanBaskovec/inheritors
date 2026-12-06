@@ -10,6 +10,7 @@ import { WAR } from '../data/war';
 import { councilSession } from './council';
 import { warSeason } from './war';
 import { harvestBlocked, weaveSeason } from './weave';
+import { sporeSeason, touchedMood } from './spores';
 import { familySeason } from './dynasty';
 import { rivalSeason } from './rivals';
 import { rollRandomEvent } from './events';
@@ -313,6 +314,11 @@ export function endTurn(state: GameState): GameState {
     target -= COLONISTS.moodIdle;
     reasons.push(`not enough work −${COLONISTS.moodIdle}`);
   }
+  const fear = touchedMood(next);
+  if (fear) {
+    target -= fear;
+    reasons.push(`fear of the Touched −${fear}`);
+  }
   if (effects.mood) {
     target += effects.mood;
     reasons.push(`${head(next)!.name}'s manner ${effects.mood > 0 ? '+' : '−'}${Math.abs(effects.mood)}`);
@@ -367,7 +373,7 @@ export function endTurn(state: GameState): GameState {
   councilSession(next, rand, report.politics);
   report.influence = next.influence - influenceBefore;
   if (!next.gameOver) report.war = warSeason(next, rand);
-  report.weave = weaveSeason(next, report.pollution, rand);
+  report.weave = [...weaveSeason(next, report.pollution, rand), ...sporeSeason(next, rand)];
   report.creditsAfter = next.credits;
   if (!next.gameOver) rollRandomEvent(next, rand);
   next.builtThisTurn = [];

@@ -93,5 +93,12 @@ export function migrate(save: any): GameState | null {
     save.lastReport = null;
     save.version = 8;
   }
+  if (save.version === 8) {
+    // Spores, the Touched and communion.
+    save.weave.pactUntil = 0;
+    save.weave.communedTurn = -99;
+    save.spores = { colony: 0, touched: 0, masks: false, familyMasks: false };
+    save.version = 9;
+  }
   return save as GameState;
 }

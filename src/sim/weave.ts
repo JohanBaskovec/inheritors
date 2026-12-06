@@ -1,6 +1,7 @@
 import { WEAVE } from '../data/weave';
 import type { ActionResult } from './actions';
 import { chronicle } from './family';
+import { breakPact } from './spores';
 import { distance, neighbors, toCoord } from './hex';
 import { createRng } from './rng';
 import { recipeAt } from './recipe';
@@ -50,7 +51,7 @@ export function plantForests(state: GameState): number {
 }
 
 export function newWeave(state: GameState) {
-  state.weave = { attitude: 0, memory: 0, initialForests: plantForests(state), lastChange: 0 };
+  state.weave = { attitude: 0, memory: 0, initialForests: plantForests(state), lastChange: 0, pactUntil: 0, communedTurn: -99 };
 }
 
 export function forestCount(state: GameState): number {
@@ -90,6 +91,7 @@ export function clearForest(state: GameState, index: number, burn: boolean): Act
   const error = canClear(state, index, burn);
   if (error) return { ok: false, error };
   const next = structuredClone(state);
+  breakPact(next);
   next.tiles[index].terrain = 'plains';
   next.credits -= burn ? WEAVE.burnCost : WEAVE.clearCost;
   hurt(next, burn ? WEAVE.burnHarm : WEAVE.clearHarm);

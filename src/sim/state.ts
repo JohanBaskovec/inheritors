@@ -6,7 +6,7 @@ import type { SkillId } from '../data/traits';
 import type { Effect } from './effects';
 import type { TierId } from '../data/tiers';
 
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -125,6 +125,8 @@ export interface Character {
   /** What the guardian taught, once educated. */
   education?: string;
   genes: Genes;
+  /** 0 to 100: spores breathed. At 100 they become Touched. */
+  exposure?: number;
 }
 
 export interface EventChoice {
@@ -191,6 +193,19 @@ export interface WeaveState {
   initialForests: number;
   /** Harm done last season, and what eased it. */
   lastChange: number;
+  /** A promise not to clear or burn its forest, until this turn. */
+  pactUntil: number;
+  /** Turn of the last communion. */
+  communedTurn: number;
+}
+
+export interface SporeState {
+  /** 0 to 100: how deep the spores have got into the colony. */
+  colony: number;
+  /** Colonists who hear the Weave. */
+  touched: number;
+  masks: boolean;
+  familyMasks: boolean;
 }
 
 export interface War {
@@ -301,6 +316,7 @@ export interface GameState {
   /** House id → the turn a truce with it ends. */
   truces: Record<string, number>;
   weave: WeaveState;
+  spores: SporeState;
   width: number;
   height: number;
   tiles: Tile[];

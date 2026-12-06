@@ -8,9 +8,10 @@ import { canScheme, schemeOdds } from '../sim/schemes';
 import { canBuildDrones, canDeclareWar, canRecruit, commanders, fieldStrength, peaceTerms, warWith } from '../sim/war';
 import { BUILDINGS } from '../data/buildings';
 import { WAR } from '../data/war';
-import { WEAVE, weaveMood } from '../data/weave';
+import { SPORES, WEAVE, sporeStage, weaveMood } from '../data/weave';
+import { canCommune, hearsWeave, maskCost, pactActive, voices } from '../sim/spores';
 import { forestCount, forestNeighbours, weaveHealth } from '../sim/weave';
-import { ageOf, charById, effectiveSkills, fullName } from '../sim/family';
+import { ageOf, charById, effectiveSkills, fullName, livingFamily } from '../sim/family';
 import { influenceIncome, playerSeats, rivalHead, rivalSeats } from '../sim/rivals';
 import { dateLabel, type GameState } from '../sim/state';
 import { h } from './dom';
@@ -46,6 +47,8 @@ export interface HouseActions {
   onRecall(): void;
   onDeclareWar(houseId: string): void;
   onPeace(houseId: string, terms: 'white' | 'tribute' | 'yield'): void;
+  onMasks(who: 'colony' | 'family', on: boolean): void;
+  onCommune(): void;
 }
 
 function armyPanel(state: GameState, actions: HouseActions): HTMLElement {
@@ -206,7 +209,7 @@ export function housesView(state: GameState, actions: HouseActions): HTMLElement
       }),
     ),
   );
-  return h('div', { class: 'page' }, warsPanel(state, actions), weavePanel(state), armyPanel(state, actions), council, houses);
+  return h('div', { class: 'page' }, warsPanel(state, actions), weavePanel(state, actions), armyPanel(state, actions), council, houses);
 }
 
 const plural = (n: number, w: string) => `${n} ${n === 1 ? w : `${w}s`}`;
@@ -310,7 +313,48 @@ export function houseCard(state: GameState, houseId: string, actions: HouseActio
   );
 }
 
-function weavePanel(state: GameState): HTMLElement {
+function sporesSection(state: GameState, actions: HouseActions): HTMLElement[] {
+  const s = state.spores;
+  const family = livingFamily(state);
+  const breathing = family.filter((c) => !c.traits.includes('touched')).map((c) => `${c.name} ${Math.round(c.exposure ?? 0)}%`);
+  const touched = voices(state);
+  const why = canCommune(state);
+  const out: (HTMLElement | null)[] = [
+    h('h3', null, 'Spores'),
+    h(
+      'div',
+      { class: 'stats' },
+      stat(`${Math.round(s.colony)}%`, sporeStage(s.colony)),
+      stat(`${s.touched}`, 'Touched colonists'),
+    ),
+    h(
+      'div',
+      { class: 'actions wrap' },
+      h('button', { class: s.masks ? 'on' : '', onclick: () => actions.onMasks('colony', !s.masks) }, s.masks ? 'Colony masks: on' : `Colony masks: off`),
+      h('button', { class: s.familyMasks ? 'on' : '', onclick: () => actions.onMasks('family', !s.familyMasks) }, s.familyMasks ? 'Family masks: on' : 'Family masks: off'),
+    ),
+    h(
+      'p',
+      { class: 'muted' },
+      `Harvesters and crews at the forest's edge breathe the most. Colony masks cut it to a fifth for ${Math.ceil(state.population * SPORES.maskCostPerColonist)} cr a season; family masks cost ${SPORES.familyMaskCost}. A family member who breathes enough becomes Touched, and only the Touched can speak with the Weave.${maskCost(state) ? ` You pay ${maskCost(state)} cr a season.` : ''}`,
+    ),
+    breathing.length ? h('p', { class: 'muted' }, `Family exposure: ${breathing.join(', ')}.`) : null,
+    h('h3', null, 'Communion'),
+    touched.length
+      ? h('p', null, `${touched.map((c) => c.name).join(', ')} ${touched.length > 1 ? 'hear' : 'hears'} the Weave.`)
+      : h('p', { class: 'muted' }, 'No one in the family hears it yet.'),
+    pactActive(state) ? h('div', { class: 'status ok' }, `The pact of the green holds until season ${state.weave.pactUntil}. Clearing or burning forest breaks it.`) : null,
+    h(
+      'div',
+      { class: 'actions' },
+      h('button', { class: 'teal-btn', disabled: !!why, title: why ?? '', onclick: actions.onCommune }, 'Commune with the Weave'),
+    ),
+    why ? h('p', { class: 'muted' }, why) : null,
+  ];
+  return out.filter((x): x is HTMLElement => !!x);
+}
+
+function weavePanel(state: GameState, actions: HouseActions): HTMLElement {
   const w = state.weave;
   const edge = forestNeighbours(state).length;
   const pollution = state.lastReport?.pollution ?? 0;
@@ -323,7 +367,7 @@ function weavePanel(state: GameState): HTMLElement {
     h(
       'div',
       { class: 'stats' },
-      stat(weaveMood(w.attitude), trend),
+      stat(weaveMood(w.attitude), hearsWeave(state) ? `${signed(Math.round(w.attitude))} · ${trend}` : trend),
       stat(`${weaveHealth(state)}%`, `health · ${forestCount(state)} forest hexes`),
     ),
     h(
@@ -334,6 +378,13 @@ function weavePanel(state: GameState): HTMLElement {
       h('li', null, `Left alone, it calms a little each season, up to ${weaveMood(WEAVE.calmCap)}. Clearing a hex costs ${WEAVE.clearCost} credits and hurts it; burning costs ${WEAVE.burnCost} and hurts it more.`),
       harvesters ? h('li', null, w.attitude < WEAVE.harvestMin ? 'Your harvesters stand idle: the Weave withholds its growth.' : `Your ${harvesters} harvester${harvesters > 1 ? 's' : ''} gather while it tolerates you.`) : null,
     ),
-    h('p', { class: 'muted' }, 'It is one mind, and it never forgets what your house has done. You read its mood only from the outside.'),
+    h(
+      'p',
+      { class: 'muted' },
+      hearsWeave(state)
+        ? `It is one mind, and it never forgets. Through the Touched you hear it plainly: it holds ${Math.round(w.memory)} harms against your house.`
+        : 'It is one mind, and it never forgets what your house has done. Without the Touched, you read its mood only from the outside.',
+    ),
+    ...sporesSection(state, actions),
   );
 }

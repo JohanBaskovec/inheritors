@@ -178,6 +178,7 @@ export function characterCard(
       h('h3', null, 'Skills'),
       skillBars(effectiveSkills(c)),
       c.fate === 'uploaded' ? h('p', { class: 'teal' }, 'Advises the head of the house with half of these skills.') : null,
+      c.family && c.died === null && !c.traits.includes('touched') ? h('p', { class: 'muted' }, `Spore exposure: ${Math.round(c.exposure ?? 0)}%. At 100% they become Touched.`) : null,
       parents.length || spouse || kids.length ? h('h3', null, 'Family') : null,
       h(
         'div',

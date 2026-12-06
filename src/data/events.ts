@@ -1,5 +1,5 @@
 import { BUILDINGS } from './buildings';
-import { WEAVE } from './weave';
+import { SPORES, WEAVE } from './weave';
 import { neighbors } from '../sim/hex';
 // Event cards. Each event says when it can happen and builds its card:
 // title, text and choices whose effects are shown before the player picks.
@@ -348,7 +348,7 @@ export const EVENT_DEFS: EventDef[] = [
         text: 'The forest exhales. A glittering fog rolls over the colony, and the colonists cough and dream strange dreams.',
         choices: [
           { label: 'Seal the habitats', effects: [{ kind: 'credits', amount: -60 }] },
-          { label: 'Ride it out', effects: [{ kind: 'mood', amount: -8 }] },
+          { label: 'Ride it out', effects: [{ kind: 'mood', amount: -8 }, { kind: 'spores', amount: SPORES.stormExposure }] },
         ],
       };
     },
@@ -458,6 +458,25 @@ export const EVENT_DEFS: EventDef[] = [
         choices: [
           { label: 'Build on it', effects: [{ kind: 'clear', index: ctx.index!, harm: 0 }] },
           { label: 'Let it grow back', effects: [{ kind: 'weave', amount: 3 }] },
+        ],
+      };
+    },
+  },
+  {
+    id: 'touched_vision',
+    weight: 2,
+    pick(state, rand) {
+      const c = pickOne(livingFamily(state).filter((x) => x.traits.includes('touched')), rand);
+      return c ? { subjectId: c.id } : null;
+    },
+    make(state, ctx) {
+      const c = state.characters.find((x) => x.id === ctx.subjectId)!;
+      return {
+        title: `${c.name} walks into the forest`,
+        text: `${fullName(state, c)} was found at dawn among the glowing stalks, eyes open, humming. "It wants to show me something," ${c.sex === 'f' ? 'she' : 'he'} says.`,
+        choices: [
+          { label: 'Let them listen', effects: [{ kind: 'weave', amount: 4 }, { kind: 'skill', who: c.id, skill: 'science', amount: 1 }] },
+          { label: 'Keep them from the forest', effects: [{ kind: 'credits', amount: -40 }, { kind: 'weave', amount: -2 }] },
         ],
       };
     },

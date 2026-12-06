@@ -44,3 +44,48 @@ export function weaveMood(attitude: number): string {
   if (attitude < 60) return 'welcoming';
   return 'kindred';
 }
+
+export const SPORES = {
+  /** Colony exposure per season: per crew member working at the forest's edge, and per harvester crew. */
+  perEdgeCrew: 0.5,
+  perHarvesterCrew: 1.5,
+  /** Habitat filters clear this much each season. */
+  decay: 1,
+  /** Masks cut exposure gains to this share. Cost: credits per colonist a season. */
+  maskShare: 0.2,
+  maskCostPerColonist: 0.5,
+  /** Family members breathe this share of the colony's gain; family masks cost a flat fee. */
+  familyShare: 0.6,
+  familyMaskCost: 10,
+  /** Colony stages. */
+  dreamsAt: 25,
+  whispersAt: 50,
+  touchedAt: 75,
+  /** Above `touchedAt`, the chance each season that another colonist becomes Touched, up to a share of the colony. */
+  touchChance: 0.35,
+  touchedShareMax: 0.34,
+  /** Touched colonists bring the Weave closer, and unsettle everyone else. */
+  attitudePerTouched: 0.1,
+  moodPerTouched: 0.2,
+  /** Spore storms ridden out. */
+  stormExposure: 12,
+  /** A family member at this exposure becomes Touched. */
+  personTouchedAt: 100,
+  /** Communion: once a year, through a Touched family member. */
+  communeEvery: 4,
+  pactSeasons: 8,
+  pactGain: 15,
+  pactBreak: 30,
+  offeringBiomass: 10,
+  offeringGain: 8,
+  giftsMinAttitude: 10,
+  giftsCost: 5,
+  moveGain: 12,
+};
+
+export function sporeStage(colony: number): string {
+  if (colony >= SPORES.touchedAt) return 'the Touched walk among you';
+  if (colony >= SPORES.whispersAt) return 'whispers';
+  if (colony >= SPORES.dreamsAt) return 'strange dreams';
+  return 'clean air';
+}

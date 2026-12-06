@@ -24,6 +24,8 @@ export interface TraitDef {
   inherit: number;
   /** Traits that can't be held together. */
   opposite?: string;
+  /** Only gained through play, never handed out at random. */
+  acquired?: boolean;
 }
 
 export const TRAIT_LIST: TraitDef[] = [
@@ -41,6 +43,17 @@ export const TRAIT_LIST: TraitDef[] = [
   { id: 'lazy', name: 'Lazy', description: 'Tomorrow will do.', skills: { industry: -2, science: -1 }, inherit: 0.1 },
   { id: 'robust', name: 'Robust', description: 'Rarely ill.', mortality: 0.5, inherit: 0.35, opposite: 'sickly' },
   { id: 'sickly', name: 'Sickly', description: 'Often ill.', mortality: 2, inherit: 0.3, opposite: 'robust' },
+  {
+    id: 'touched',
+    name: 'Touched',
+    description: 'Hears the Weave through the spores. Can speak with it, but is never quite alone.',
+    skills: { diplomacy: 1, science: 1 },
+    inherit: 0.15,
+    acquired: true,
+  },
 ];
+
+/** Traits that can be handed out at random to new people. */
+export const RANDOM_TRAITS = TRAIT_LIST.filter((t) => !t.acquired);
 
 export const TRAITS = Object.fromEntries(TRAIT_LIST.map((t) => [t.id, t])) as Record<string, TraitDef>;

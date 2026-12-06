@@ -11,6 +11,7 @@ import { dateLabel, seasonName, type GameState } from '../sim/state';
 import { propose } from '../sim/council';
 import { resolveEvent, seekMatch } from '../sim/events';
 import { planScheme } from '../sim/schemes';
+import { commune, setMasks } from '../sim/spores';
 import { buildDrones, declareWar, disband, makePeace, recall, recruit, setCommander } from '../sim/war';
 import { fullName, head } from '../sim/family';
 import { endTurn } from '../sim/turn';
@@ -95,6 +96,11 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
       openHouse(houseId);
     },
     onPeace: (houseId, terms) => apply(makePeace(state, houseId, terms)),
+    onMasks: (who, on) => apply(setMasks(state, who, on)),
+    onCommune: () => {
+      apply(commune(state));
+      showEvents();
+    },
   };
 
   function openHouse(houseId: string) {
@@ -329,7 +335,7 @@ export function startApp(root: HTMLElement, saved: GameState | null) {
           'div',
           { class: 'body' },
           h('h1', null, 'Menu'),
-          h('p', { class: 'muted' }, `${FACTIONS[state.factionId].name} · map seed ${state.seed} · version 0.3.0 (Phase 3)`),
+          h('p', { class: 'muted' }, `${FACTIONS[state.factionId].name} · map seed ${state.seed} · version 0.4.0 (Phase 4)`),
           h('p', { class: 'muted' }, 'The game saves after every action.'),
           confirming
             ? h('div', { class: 'status warn' }, 'Start a new campaign on a new map? The current one will be lost.')
