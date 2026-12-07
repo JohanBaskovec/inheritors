@@ -1,3 +1,4 @@
+import { readmitMotion, tally } from './council';
 import { POLITICS } from '../data/politics';
 import type { ActionResult } from './actions';
 import { chronicle } from './family';
@@ -83,13 +84,17 @@ export function rejoin(state: GameState, fid: string): string {
   return line;
 }
 
-/** You ask to come back: the members who think well enough of you let you in, if most do. */
+/** You ask to come back: the council votes, seat by seat. Turned away, you must wait another spell of peace. */
 export function askToRejoin(state: GameState): ActionResult {
   const why = rejoinBlocked(state, state.playerId);
   if (why) return { ok: false, error: why };
-  const { yes, no } = welcome(state, state.playerId);
-  if (yes.length < no.length) return { ok: false, error: `Most members would turn you away (${no.length} of ${yes.length + no.length})` };
   const next = structuredClone(state);
-  rejoin(next, next.playerId);
+  const m = readmitMotion(next, next.playerId);
+  const { forSeats, againstSeats, passes } = tally(m, 'abstain', false);
+  if (passes) rejoin(next, next.playerId);
+  else {
+    next.factions[next.playerId].leftTurn = next.turn;
+    chronicle(next, `The council turned your house away, ${againstSeats} seats to ${forSeats}.`);
+  }
   return { ok: true, state: next };
 }

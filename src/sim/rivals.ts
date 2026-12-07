@@ -13,7 +13,7 @@ import { LAW_EFFECTS } from '../data/laws';
 import { POLITICS } from '../data/politics';
 import { newFamily, randomFamily, rivalFamilySeason, succeed } from './dynasty';
 import { aggression } from './temper';
-import { charById, head, houseEffects } from './family';
+import { charById, houseEffects } from './family';
 import { governorInfluence } from './court';
 import { distance, neighbors, toCoord } from './hex';
 import type { Character, Faction, GameState } from './state';
@@ -111,33 +111,46 @@ export function rivalHead(state: GameState, houseId: string): Character | undefi
 }
 
 /**
- * Council seats, counted as for you: 1, plus wealth, buildings and halls taken
- * from others, less any scandal; at most the cap.
+ * Council seats, counted the same for every member: 1, plus wealth, land,
+ * influence and halls taken from others, less any scandal; at most the cap.
  */
-export function rivalSeats(state: GameState, houseId: string): number {
-  const r = rival(state, houseId);
-  if (!r || !isMember(state, houseId)) return 0;
-  const held = holdings(state, houseId);
-  const halls = held.filter((h) => h.kind === 'hall' && h.index !== r.capital).length;
-  const n = 1 + Math.floor(Math.max(0, r.credits) / POLITICS.creditsPerSeat) + Math.floor(held.length / POLITICS.buildingsPerSeat) + halls - (r.scandal > 0 ? P.scandalSeats : 0);
+export function seats(state: GameState, fid: string): number {
+  const f = state.factions[fid];
+  if (!f || f.gone || f.kind !== 'house' || !isMember(state, fid)) return 0;
+  let land = 0;
+  let halls = 0;
+  state.tiles.forEach((t, i) => {
+    if (t.owner !== fid) return;
+    land++;
+    if (t.building === 'hall' && i !== f.capital) halls++;
+  });
+  const n =
+    1 +
+    Math.floor(Math.max(0, f.credits) / POLITICS.creditsPerSeat) +
+    Math.floor(land / POLITICS.landPerSeat) +
+    Math.floor(Math.max(0, f.influence) / POLITICS.influencePerSeat) +
+    halls -
+    (f.scandal > 0 ? P.scandalSeats : 0);
   return Math.max(1, Math.min(POLITICS.seatCap, n));
 }
 
+export function rivalSeats(state: GameState, houseId: string): number {
+  return rival(state, houseId) ? seats(state, houseId) : 0;
+}
+
 /** Halls the player has taken. */
-export function hallsHeld(state: GameState): number {
-  return state.tiles.filter((t) => t.building === 'hall' && t.owner === state.playerId).length;
+export function hallsHeld(state: GameState, fid: string = state.playerId): number {
+  return state.tiles.filter((t, i) => t.building === 'hall' && t.owner === fid && i !== state.factions[fid]?.capital).length;
 }
 
 export function playerSeats(state: GameState): number {
-  if (!isMember(state, state.playerId)) return 0;
-  const buildings = state.tiles.filter((t) => t.building && t.owner === state.playerId).length;
-  const n = 1 + Math.floor(Math.max(0, player(state).credits) / POLITICS.creditsPerSeat) + Math.floor(buildings / POLITICS.buildingsPerSeat) + hallsHeld(state);
-  return Math.min(POLITICS.seatCap, n);
+  return seats(state, state.playerId);
 }
 
-export function influenceIncome(state: GameState): number {
-  const diplomacy = head(state) ? houseEffects(state).skills.diplomacy : 0;
-  return POLITICS.influenceBase + Math.floor(diplomacy / POLITICS.influencePerDiplomacy) + hallsHeld(state) * POLITICS.influencePerHall + governorInfluence(state, state.playerId);
+/** Influence a house earns a season: a base, its diplomacy (with its minister), halls taken and governors. */
+export function influenceIncome(state: GameState, fid: string = state.playerId): number {
+  const diplomacy = charById(state, state.factions[fid]?.headId ?? null) ? houseEffects(state, fid).skills.diplomacy : 0;
+  return POLITICS.influenceBase + Math.floor(diplomacy / POLITICS.influencePerDiplomacy) + hallsHeld(state, fid) * POLITICS.influencePerHall + governorInfluence(state, fid);
 }
 
 /** Colonists a house won't take from work for its army. */
@@ -185,6 +198,7 @@ export function rivalSeason(state: GameState, rand: () => number): string[] {
       r.credits += n * P.troopCost;
     }
     if (r.scandal > 0) r.scandal -= 1;
+    r.influence = Math.min(POLITICS.maxInfluence, r.influence + influenceIncome(state, house.id));
     news.push(...rivalFamilySeason(state, house.id, rand));
   }
   // Your house, when the computer plays it, keeps troops by the same rule (you pay them in the war season).

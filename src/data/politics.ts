@@ -9,10 +9,13 @@ export const POLITICS = {
   influencePerHall: 1,
   maxInfluence: 50,
 
-  /** Council seats: 1, plus wealth and holdings, up to the cap. */
-  seatCap: 6,
+  /** Council seats: 1, plus wealth, land, influence and halls taken, up to the cap. */
+  seatCap: 8,
   creditsPerSeat: 1500,
-  buildingsPerSeat: 8,
+  landPerSeat: 40,
+  influencePerSeat: 15,
+  /** The computer's houses propose a motion when they can spend this much influence. */
+  aiProposeAbove: 10,
   /** Rivals: holdings per extra seat (the hall counts). */
   holdingsPerSeat: 2,
 
@@ -36,6 +39,9 @@ export const POLITICS = {
     /** A member answering a call to arms, and one staying out: the attacked member's opinion of it. */
     answeredOpinion: 15,
     ignoredOpinion: -10,
+    /** A member's vote on a call to arms: for when its fondness for the victim, less half its dislike of the attacker, plus its aggression × this, is above zero. */
+    callAggression: 30,
+    callBias: -10,
   },
   rivals: {
     startingWealth: [1400, 2400] as [number, number],

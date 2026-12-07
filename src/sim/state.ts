@@ -10,7 +10,7 @@ import type { TierId } from '../data/tiers';
 import type { Seen } from './fog';
 import type { HouseDef } from '../data/houses';
 
-export const SAVE_VERSION = 24;
+export const SAVE_VERSION = 25;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -221,6 +221,11 @@ export interface CouncilVote {
 }
 
 export interface CouncilMotion {
+  /** A law (the default), letting a house back in, or the federation going to war for a member. */
+  kind?: 'law' | 'readmit' | 'war';
+  /** Readmission: the house asking; war: the member attacked. */
+  subject?: string;
+  warId?: number;
   lawId: string;
   option: string;
   /** A rival house id, or 'player'. */

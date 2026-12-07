@@ -188,7 +188,7 @@ export function housesView(state: GameState, actions: HouseActions): HTMLElement
     h(
       'p',
       { class: 'muted' },
-      `Seats come from credits, buildings and halls. Every spring the council votes on one law. Proposing a change costs ${POLITICS.proposeCost} influence; lobbying wavering houses during a vote costs ${POLITICS.lobbyCost}.`,
+      `Seats come from credits, land, influence and halls taken (up to ${POLITICS.seatCap}). Every spring the council votes on one law; it also votes on letting a house that left come back, and on going to war as one when an outsider attacks a member. Proposing a change costs ${POLITICS.proposeCost} influence; lobbying wavering houses during a vote costs ${POLITICS.lobbyCost}.`,
     ),
     state.proposal ? h('div', { class: 'status new' }, `Your motion at the next session: ${motionTitle(state.proposal.lawId, state.proposal.option)}.`) : null,
     ...LAWS.map((law) => {

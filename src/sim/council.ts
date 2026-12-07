@@ -1,4 +1,4 @@
-import { isMember } from './federation';
+import { isMember, members } from './federation';
 import { agendaOf } from './temper';
 import { houseDef, houseDefs } from './houses';
 import { player } from './factions';
@@ -7,8 +7,11 @@ import { LAWS, LAW_BY_ID } from '../data/laws';
 import { POLITICS } from '../data/politics';
 import type { ActionResult } from './actions';
 import type { Effect } from './effects';
-import { playerSeats, rival, rivalSeats } from './rivals';
-import type { CouncilMotion, EventChoice, GameState, PendingEvent } from './state';
+import { playerSeats, rival, rivalSeats, seats } from './rivals';
+import { opinion, inTruce } from './relations';
+import { aggression } from './temper';
+import { inWar } from './war';
+import type { CouncilMotion, CouncilVote, EventChoice, GameState, PendingEvent, War } from './state';
 
 const optionName = (lawId: string, option: string) => LAW_BY_ID[lawId].options.find((o) => o.id === option)!.name;
 
@@ -16,12 +19,85 @@ export function motionTitle(lawId: string, option: string): string {
   return `${LAW_BY_ID[lawId].name}: ${optionName(lawId, option)}`;
 }
 
+/** Whether you sit at the council table yourself: a member, playing your own house. */
+export function sitting(state: GameState): boolean {
+  return isMember(state, state.playerId) && !player(state).ai;
+}
+
+/** Members who vote, other than you when you sit (a computer-run you votes as the houses do). */
+function voters(state: GameState, but: string[]): string[] {
+  return members(state).filter((m) => !but.includes(m) && state.factions[m].kind === 'house' && !(m === state.playerId && sitting(state)));
+}
+
+function vote(score: number): Pick<CouncilVote, 'vote' | 'wavering'> {
+  return { vote: score > 0 ? 'for' : score < 0 ? 'against' : 'abstain', wavering: Math.abs(score) < POLITICS.waverBelow };
+}
+
+/** The members' votes on letting a house back in: those that think well of it say yes. */
+export function readmitMotion(state: GameState, fid: string): CouncilMotion {
+  const votes = voters(state, [fid]).map((m) => ({ houseId: m, seats: seats(state, m), ...vote(opinion(state, m, fid) + 1) }));
+  return { kind: 'readmit', subject: fid, lawId: '', option: '', proposer: fid, votes, playerSeats: sitting(state) ? playerSeats(state) : 0 };
+}
+
+/** The members' votes on going to war, as one, for a member an outsider attacked. */
+export function warMotion(state: GameState, war: War): CouncilMotion {
+  const [attacker] = war.attackers;
+  const [victim] = war.defenders;
+  const F = POLITICS.federation;
+  const votes = voters(state, []).map((m) => {
+    if (m === victim) return { houseId: m, seats: seats(state, m), vote: 'for' as const, wavering: false };
+    const score = opinion(state, m, victim) - opinion(state, m, attacker) / 2 + aggression(state, m) * F.callAggression + F.callBias - (inTruce(state, m, attacker) ? 30 : 0);
+    return { houseId: m, seats: seats(state, m), ...vote(Math.round(score)) };
+  });
+  return { kind: 'war', subject: victim, warId: war.id, lawId: '', option: '', proposer: victim, votes, playerSeats: sitting(state) && !inWar(war, state.playerId) ? playerSeats(state) : 0 };
+}
+
+/** The effects of a decided motion of any kind. */
+function outcome(m: CouncilMotion, passes: boolean, forSeats: number, againstSeats: number): Effect[] {
+  const count = `${forSeats} seats to ${againstSeats}`;
+  if (!passes) return [{ kind: 'note', text: `The motion fails, ${count}` }];
+  if (m.kind === 'readmit') return [{ kind: 'readmit', houseId: m.subject! }, { kind: 'note', text: `Passes ${count}` }];
+  if (m.kind === 'war') return [{ kind: 'federationWar', warId: m.warId! }, { kind: 'note', text: `Passes ${count}: every member goes to war` }];
+  return [{ kind: 'law', lawId: m.lawId, option: m.option }, { kind: 'note', text: `Passes ${count}` }];
+}
+
+/** Puts a readmission or war motion to the council: on a card when you sit, decided among the members otherwise. Returns whether it passed (always false while your card waits). */
+export function putToCouncil(state: GameState, m: CouncilMotion, news: string[]): boolean {
+  const name = (id: string) => state.factions[id]?.name ?? id;
+  const what = m.kind === 'readmit' ? `letting ${name(m.subject!)} back into the federation` : `going to war for ${name(m.subject!)}`;
+  if (sitting(state) && m.playerSeats > 0) {
+    const pick = (label: string, yours: 'for' | 'against' | 'abstain'): EventChoice => {
+      const { forSeats, againstSeats, passes } = tally(m, yours, false);
+      return { label, effects: outcome(m, passes, forSeats, againstSeats) };
+    };
+    const text =
+      m.kind === 'readmit'
+        ? `${name(m.subject!)} left the federation and asks to come back. If the members agree, it sits on the council again and may not fight any member.`
+        : `${name(m.subject!)} was attacked by an outsider and asks the federation to go to war as one. If the motion passes, every member joins the war, you included.`;
+    state.events.push({
+      id: state.nextEventId++,
+      defId: 'council',
+      title: 'The council meets',
+      text,
+      subjectId: state.factions[m.subject!]?.headId ?? null,
+      choices: [pick('Vote for', 'for'), pick('Vote against', 'against'), pick('Abstain', 'abstain')],
+      council: m,
+    });
+    news.push(`The council meets on ${what}.`);
+    return false;
+  }
+  const { forSeats, againstSeats, passes } = tally(m, 'abstain', false);
+  news.push(`The council voted on ${what}: ${passes ? 'passed' : 'failed'}, ${forSeats} seats to ${againstSeats}.`);
+  return passes;
+}
+
 /** How each rival house will vote, before you have your say. */
 export function makeMotion(state: GameState, lawId: string, option: string, proposer: string, rand: () => number): CouncilMotion {
   const current = state.laws[lawId];
   const votes = houseDefs(state).filter((h) => rival(state, h.id) && isMember(state, h.id)).map((h) => {
     let score = (lawPreference(agendaOf(state, h.id), lawId, option) - lawPreference(agendaOf(state, h.id), lawId, current)) * 10 + Math.round(rand() * 8 - 4);
-    if (proposer === 'player') score += Math.round((state.houses[h.id]?.opinion ?? 0) / 5);
+    // Friends of the one proposing lean its way, rivals against.
+    score += Math.round(opinion(state, h.id, proposer === 'player' ? state.playerId : proposer) / 5);
     if (proposer === h.id) score = 100;
     return {
       houseId: h.id,
@@ -49,12 +125,7 @@ function choice(state: GameState, m: CouncilMotion, label: string, yours: 'for' 
   const { forSeats, againstSeats, passes } = tally(m, yours, lobby);
   const effects: Effect[] = [];
   if (lobby) effects.push({ kind: 'influence', amount: -POLITICS.lobbyCost });
-  effects.push(
-    passes
-      ? { kind: 'law', lawId: m.lawId, option: m.option }
-      : { kind: 'note', text: `The motion fails, ${forSeats} seats to ${againstSeats}` },
-  );
-  if (passes) effects.push({ kind: 'note', text: `Passes ${forSeats} seats to ${againstSeats}` });
+  effects.push(...outcome(m, passes, forSeats, againstSeats));
   if (yours !== 'abstain') {
     const current = state.laws[m.lawId];
     for (const h of houseDefs(state)) {
@@ -124,25 +195,29 @@ function wish(state: GameState, houseId: string): { lawId: string; option: strin
 export function councilSession(state: GameState, rand: () => number, news: string[]) {
   if (state.turn < POLITICS.sessionEvery || state.turn % POLITICS.sessionEvery !== 0) return;
   let motion: CouncilMotion | null = null;
-  const sitting = isMember(state, state.playerId) && !player(state).ai;
+  const seated = sitting(state);
   if (!isMember(state, state.playerId)) state.proposal = null;
   if (state.proposal) {
     motion = makeMotion(state, state.proposal.lawId, state.proposal.option, 'player', rand);
     state.proposal = null;
   } else {
-    const houses = houseDefs(state).filter((h) => rival(state, h.id) && isMember(state, h.id));
-    const start = (state.turn / POLITICS.sessionEvery) % houses.length;
-    for (let k = 0; k < houses.length && !motion; k++) {
-      const h = houses[(start + k) % houses.length];
+    // The house with the most influence to spend puts what its head believes in to the vote.
+    const houses = houseDefs(state)
+      .filter((h) => rival(state, h.id) && isMember(state, h.id) && state.factions[h.id].influence >= POLITICS.aiProposeAbove)
+      .sort((a, b) => state.factions[b.id].influence - state.factions[a.id].influence || a.id.localeCompare(b.id));
+    for (const h of houses) {
       const w = wish(state, h.id);
-      if (w) motion = makeMotion(state, w.lawId, w.option, h.id, rand);
+      if (!w) continue;
+      motion = makeMotion(state, w.lawId, w.option, h.id, rand);
+      state.factions[h.id].influence -= POLITICS.proposeCost;
+      break;
     }
   }
   if (!motion) {
     news.push('The council met; no one proposed a change.');
     return;
   }
-  if (!sitting) {
+  if (!seated) {
     // Without you at the table, the members vote among themselves.
     const { forSeats, againstSeats, passes } = tally(motion, 'abstain', false);
     if (passes) state.laws[motion.lawId] = motion.option;

@@ -14,7 +14,8 @@ import { changeOpinion } from './contracts';
 import { charById, chronicle, fullName, livingFamily } from './family';
 import { breakPact } from './spores';
 import { killRivalHead, rival } from './rivals';
-import { endWarWith, joinWar } from './war';
+import { endWarWith, federationJoins, joinWar } from './war';
+import { isMember, rejoin } from './federation';
 import { releaseIn } from './court';
 import { endDeal, makeDeal, offerBlock, wed, type Offer } from './diplomacy';
 import { stateRand } from './rng';
@@ -56,6 +57,9 @@ export type Effect =
   /** An offer from another house, agreed; an agreement ended; two people of different houses wed. */
   | { kind: 'deal'; from: string; offer: Offer }
   | { kind: 'endDeal'; dealId: number }
+  /** Council outcomes: a house let back in; every member joins a war. */
+  | { kind: 'readmit'; houseId: string }
+  | { kind: 'federationWar'; warId: number }
   | { kind: 'wed'; who: number; spouse: number }
   /** A courtier's new wage, a change in loyalty, or their dismissal. */
   | { kind: 'courtier'; who: number; wage?: number; loyalty?: number; dismiss?: boolean }
@@ -148,6 +152,10 @@ export function describe(state: GameState, e: Effect): string | null {
       return 'Your house goes to war at their side';
     case 'deal':
       return null;
+    case 'readmit':
+      return `${state.factions[e.houseId]?.name ?? 'The house'} rejoins the federation`;
+    case 'federationWar':
+      return 'Every member goes to war';
     case 'endDeal':
       return 'The pact is broken';
     case 'wed':
@@ -333,6 +341,14 @@ export function applyEffects(state: GameState, effects: Effect[]) {
       case 'peace':
         endWarWith(state, e.houseId, e.credits);
         break;
+      case 'readmit':
+        if (!isMember(state, e.houseId) && state.factions[e.houseId] && !state.factions[e.houseId].gone) rejoin(state, e.houseId);
+        break;
+      case 'federationWar': {
+        const w = state.wars.find((x) => x.id === e.warId);
+        if (w) federationJoins(state, w, []);
+        break;
+      }
       case 'deal':
         if (!offerBlock(state, e.from, state.playerId, e.offer)) makeDeal(state, e.from, state.playerId, e.offer);
         break;

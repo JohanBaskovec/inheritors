@@ -77,9 +77,16 @@ describe('the council', () => {
     councilSession(s, createRng(1), []);
     expect(s.events.length).toBe(0);
     s.turn = 4;
+    // A house needs influence to spend on a motion.
+    for (const id of ['okafor', 'lindqvist', 'sato', 'demir']) s.factions[id].influence = 3;
+    councilSession(s, createRng(1), []);
+    expect(s.events.length).toBe(0);
+    for (const id of ['okafor', 'lindqvist', 'sato', 'demir']) s.factions[id].influence = 20;
     councilSession(s, createRng(1), []);
     expect(s.events[0].defId).toBe('council');
     expect(s.events[0].council!.votes.length).toBe(4);
+    const proposer = s.events[0].council!.proposer;
+    expect(s.factions[proposer].influence).toBe(20 - POLITICS.proposeCost);
   });
 
   test('your seats decide a close vote', () => {

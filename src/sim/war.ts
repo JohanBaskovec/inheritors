@@ -1,3 +1,4 @@
+import { putToCouncil, readmitMotion, warMotion } from './council';
 import { aidFor, kin, pactsAtWar, pledged } from './diplomacy';
 import { DIPLOMACY } from '../data/diplomacy';
 import { warMinisterBonus } from './court';
@@ -14,7 +15,7 @@ import { changeOpinion } from './contracts';
 import type { Effect } from './effects';
 import { handleDeath } from './events';
 import { ageOf, charById, chronicle, effectiveSkills, fullName, livingFamily } from './family';
-import { bound, isMember, leave, members, rejoin, rejoinBlocked, welcome } from './federation';
+import { bound, isMember, leave, members, rejoin, rejoinBlocked } from './federation';
 import { distance, neighbors, toCoord } from './hex';
 import { totalStock } from './network';
 import { inTruce, opinion, pairKey, shiftOpinion } from './relations';
@@ -235,36 +236,21 @@ export function startWar(state: GameState, attacker: string, defender: string, n
   return war;
 }
 
-/** A member attacked by an outsider calls the other members to arms. The computer's houses answer as their heads would; you get a card. */
-function callToArms(state: GameState, war: War, news: string[], rand: () => number) {
+/** A member attacked by an outsider asks the council to go to war as one; if it passes, every member joins. */
+function callToArms(state: GameState, war: War, news: string[], _rand: () => number) {
   const [attacker] = war.attackers;
   const [defender] = war.defenders;
   if (!isMember(state, defender) || isMember(state, attacker)) return;
+  if (putToCouncil(state, warMotion(state, war), news)) federationJoins(state, war, news);
+}
+
+/** Every member not yet in a war joins it on the side of the member attacked. */
+export function federationJoins(state: GameState, war: War, news: string[]) {
   for (const m of members(state)) {
-    if (m === defender || inWar(war, m) || atWar(state, m, defender)) continue;
-    const f = state.factions[m];
-    if (!f.ai) {
-      const card: PendingEvent = {
-        id: state.nextEventId++,
-        defId: 'call',
-        title: `${state.factions[defender].name} calls the federation to arms`,
-        text: `${state.factions[attacker].name} has attacked ${state.factions[defender].name}. Every member is asked to stand with them.`,
-        subjectId: state.factions[defender].headId,
-        choices: [
-          { label: 'Answer the call', effects: [{ kind: 'joinWar', warId: war.id }, { kind: 'opinion', houseId: defender, amount: POLITICS.federation.answeredOpinion }] },
-          { label: 'Stay out of it', effects: [{ kind: 'opinion', houseId: defender, amount: POLITICS.federation.ignoredOpinion }] },
-        ],
-      };
-      state.events.push(card);
-      continue;
-    }
-    const lean = opinion(state, m, defender) / 100 - opinion(state, m, attacker) / 200;
-    if (inTruce(state, m, attacker) || rand() >= 0.25 + aggression(state, m) * 0.5 + lean) {
-      shiftOpinion(state, defender, m, POLITICS.federation.ignoredOpinion);
-      continue;
-    }
+    if (inWar(war, m) || state.factions[m].kind !== 'house') continue;
+    if (war.attackers.some((a) => isMember(state, a))) continue;
     joinWar(state, war, m, 'defenders');
-    news.push(`${f.name} answered the call and stands with ${nameOf(state, defender)}.`);
+    if (m !== state.playerId) news.push(`${state.factions[m].name} goes to war for ${nameOf(state, war.defenders[0])}, as the council voted.`);
   }
 }
 
@@ -739,8 +725,10 @@ function aiWar(state: GameState, fid: string, rand: () => number, news: string[]
   f.army.target = null;
   // Out of the federation and at peace: ask to come back, unless its head wants war.
   if (!isMember(state, fid) && !rejoinBlocked(state, fid) && aggression(state, fid) < 0.5) {
-    const { yes, no } = welcome(state, fid);
-    if (yes.length >= no.length) news.push(rejoin(state, fid));
+    if (state.events.some((e) => e.council?.kind === 'readmit' && e.council.subject === fid)) return;
+    if (putToCouncil(state, readmitMotion(state, fid), news)) news.push(rejoin(state, fid));
+    // Turned away (or waiting on your vote), it asks again after another spell of peace.
+    else f.leftTurn = state.turn;
     return;
   }
   if (f.army.troops < WAR.ai.minTroops) return;

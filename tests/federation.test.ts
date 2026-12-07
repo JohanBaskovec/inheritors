@@ -44,19 +44,33 @@ describe('the federation and wars between houses', () => {
     expect(reasonsForWar(s, 'sato', 'okafor')).not.toContain('a rare find on their land');
   });
 
-  it('members answer a call to arms when an outsider attacks one of them', () => {
-    let joined = 0;
+  it('when an outsider attacks a member, the council votes on going to war as one; if it passes, every member joins', () => {
+    let passed = 0;
     for (let seed = 1; seed <= 8; seed++) {
       const s = classicGame(4);
+      s.factions[s.playerId].ai = true;
       leave(s, 'demir');
       for (const id of ['okafor', 'lindqvist', 'sato']) warlike(s, id);
-      const w = startWar(s, 'demir', 'okafor', [], createRng(seed));
-      joined += w.defenders.length - 1;
+      const news: string[] = [];
+      const w = startWar(s, 'demir', 'okafor', news, createRng(seed));
       expect(w.attackers).toEqual(['demir']);
-      // You are asked on a card.
-      expect(s.events.some((e) => e.defId === 'call')).toBe(true);
+      expect(news.join(' ')).toMatch(/The council voted on going to war for House Okafor/);
+      if (w.defenders.length > 1) {
+        passed++;
+        expect(w.defenders).toContain(s.playerId);
+      }
     }
-    expect(joined).toBeGreaterThan(4);
+    expect(passed).toBeGreaterThan(4);
+  });
+
+  it('you vote on the call to arms on a card when you sit on the council', () => {
+    const s = classicGame(4);
+    leave(s, 'demir');
+    s.events = [];
+    startWar(s, 'demir', 'okafor', [], createRng(1));
+    const card = s.events.find((e) => e.council?.kind === 'war');
+    expect(card).toBeDefined();
+    expect(card!.choices.map((c) => c.label)).toEqual(['Vote for', 'Vote against', 'Abstain']);
   });
 
   it('wars between the computer’s houses end: tribute when one side wins, white peace when it drags on', () => {
@@ -77,20 +91,38 @@ describe('the federation and wars between houses', () => {
     expect(atWar(s, 'okafor', 'sato')).toBeUndefined();
   });
 
-  it('a house that left comes back once it has been at peace a while, if the members will have it', () => {
+  it('a house that left asks to come back once it has been at peace a while, and the council votes', () => {
     const s = classicGame(4);
+    s.factions[s.playerId].ai = true;
     const head = leader(s, 'lindqvist')!;
     head.traits = ['kind', 'content'];
     head.skills.war = 0;
     head.belief = 'stewards';
     leave(s, 'lindqvist');
     for (const m of members(s)) s.relations[`${m}>lindqvist`] = 30;
+    s.houses.lindqvist.opinion = 30;
     warSeason(s, createRng(1));
     expect(isMember(s, 'lindqvist')).toBe(false);
     s.turn += POLITICS.federation.rejoinAfter;
     const news = warSeason(s, createRng(2));
+    expect(news.join(' ')).toMatch(/council voted on letting House Lindqvist back into the federation: passed/);
     expect(isMember(s, 'lindqvist')).toBe(true);
-    expect(news.join(' ')).toMatch(/welcomed back/);
+  });
+
+  it('turned away by the council, a house waits another spell before asking again', () => {
+    const s = classicGame(4);
+    s.factions[s.playerId].ai = true;
+    const head = leader(s, 'lindqvist')!;
+    head.traits = ['kind', 'content'];
+    head.skills.war = 0;
+    head.belief = 'stewards';
+    leave(s, 'lindqvist');
+    for (const m of members(s)) s.relations[`${m}>lindqvist`] = -50;
+    s.turn += POLITICS.federation.rejoinAfter;
+    const news = warSeason(s, createRng(2));
+    expect(news.join(' ')).toMatch(/failed/);
+    expect(isMember(s, 'lindqvist')).toBe(false);
+    expect(s.factions.lindqvist.leftTurn).toBe(s.turn);
   });
 
   it('outside the federation a house has no council seat and pays no trade tax', async () => {
@@ -103,5 +135,33 @@ describe('the federation and wars between houses', () => {
     leave(s, 'sato');
     expect(rivalSeats(s, 'sato')).toBe(0);
     expect(sellPrice(s, 'sato', 100)).toBeGreaterThan(taxed);
+  });
+});
+
+describe('the council rebuilt', () => {
+  it('seats come from wealth, land and influence, the same for every member', async () => {
+    const { seats } = await import('../src/sim/rivals');
+    const s = classicGame(4);
+    s.factions.sato.credits = 0;
+    s.factions.sato.influence = 0;
+    const base = seats(s, 'sato');
+    s.factions.sato.influence = POLITICS.influencePerSeat;
+    expect(seats(s, 'sato')).toBe(base + 1);
+    let n = 0;
+    for (const t of s.tiles) if (!t.owner && n < POLITICS.landPerSeat) {
+      t.owner = 'sato';
+      n++;
+    }
+    expect(seats(s, 'sato')).toBe(base + 2);
+    s.factions.sato.credits = POLITICS.creditsPerSeat;
+    expect(seats(s, 'sato')).toBe(base + 3);
+  });
+
+  it('the computer’s houses earn influence each season', async () => {
+    const { rivalSeason } = await import('../src/sim/rivals');
+    const s = classicGame(4);
+    const before = s.factions.okafor.influence;
+    rivalSeason(s, createRng(1));
+    expect(s.factions.okafor.influence).toBeGreaterThan(before);
   });
 });
