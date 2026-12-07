@@ -206,7 +206,8 @@ void produce(const Game *g, int f, Production *p) {
     /* Unhappy colonists strike, so fewer of them work. */
     p->striking = h->mood < COL_STRIKE_MOOD;
     p->colonist_workers = p->striking ? (int)floor(h->population * COL_STRIKE_WORKFORCE) : h->population;
-    p->workers = p->colonist_workers;
+    /* Hired Vael work too, for wages, needing no food or housing. */
+    p->workers = p->colonist_workers + (f == g->player ? hired_workers(g) : 0);
     p->employed = 0;
 
     /* 1. Buildings run in priority order (power and food first, trade depots
@@ -729,6 +730,7 @@ void end_turn(Game *g) {
     court_season(g, rep);
     diplomacy_season(g, rep);
     if (!g->over) war_season(g, rep);
+    clan_season(g, rep);
     if (!g->over) roll_random_event(g);
     rep->credits_after = player(g)->credits;
     g->report = *rep;

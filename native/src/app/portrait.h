@@ -16,6 +16,7 @@ typedef struct {
     bool holo;      /* an uploaded mind */
     bool gone;      /* dead: drawn grey and faded */
     bool own_house; /* clothes in the house's colour */
+    bool vael;      /* lichen-patterned skin, eyes lit by the spores */
 } Portrait;
 
 /* Draws a round portrait filling `box`. Portraits are drawn once into a

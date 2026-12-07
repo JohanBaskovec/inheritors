@@ -430,6 +430,24 @@ void mapview_draw(MapView *m, SDL_Renderer *r, const Game *g, const uint8_t *vis
             rect(&p, 1.28f, -1.48f, 1.42f, -0.92f, RGB(0xffffff));
         }
     }
+    /* The Vael villages you have seen: a hut, its ring coloured by what the clan thinks of you. */
+    for (int c = 0; c < g->clan_count; c++) {
+        if (!clan_known(g, c)) continue;
+        int i = g->clans[c].village;
+        if (!on_screen[i]) continue;
+        float x, y;
+        tile_screen(m, w, i, width, height, &x, &y);
+        double o = clan_opinion(g, c, me);
+        uint32_t mood = o >= CLAN_FRIENDLY_AT ? 0x5fd38a : o <= CLAN_HOSTILE_AT ? 0xe0525a : COLOR_VAEL;
+        Pen p = {&b, x, y, (float)R * 0.36f * s};
+        disc(&p, 0, 0, 1.6f, RGBA(mood, 0.95f));
+        disc(&p, 0, 0, 1.42f, RGBA(0x0b1612, 0.92f));
+        if (g->clans[c].guarded) ring(&b, x, y, (float)R * 0.36f * s * 1.95f, (float)R * 0.36f * s * 1.8f, RGBA(COLOR_VAEL, 0.7f));
+        if (!detail) continue;
+        tri(&p, -1.0f, 0.0f, 0.0f, -1.0f, 1.0f, 0.0f, RGB(COLOR_VAEL));
+        rect(&p, -0.65f, 0.0f, 0.65f, 0.75f, RGB(COLOR_VAEL));
+        rect(&p, -0.18f, 0.25f, 0.18f, 0.75f, RGB(0x0b1612));
+    }
     /* Sieges you lay, and sieges laid to you: a red ring on the holding. */
     for (int f = 0; f < g->faction_count; f++) {
         int t = g->factions[f].army.target;

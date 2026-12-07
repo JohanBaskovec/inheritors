@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "game.h"
+#include "hex.h"
 #include "util.h"
 
 #define MINUS "\xe2\x88\x92"
@@ -240,6 +241,102 @@ static void make_arson(Game *g, PendingEvent *e) {
 
 static void make_none(Game *g, PendingEvent *e) { (void)g, (void)e; }
 
+/* --- The Vael ------------------------------------------------------------------------------ */
+
+/* A card from a clan shows you where its village is. */
+static void reveal_village(Game *g, int c) {
+    World *w = &g->world;
+    for (int i = 0; i < world_size(w); i++)
+        if (hex_distance_i(i, g->clans[c].village, w->width) <= 1) w->tiles[i].explored |= (uint8_t)(1u << g->player);
+}
+
+static const char *clan_leader(const Game *g, int c) { return g->clans[c].head >= 0 ? g->people[g->clans[c].head].name : "their leader"; }
+
+static void make_clan_raid(Game *g, PendingEvent *e) {
+    int c = e->subject;
+    reveal_village(g, c);
+    int stock[RES_COUNT];
+    total_stock(g, g->player, stock);
+    int taken = imin(stock[RES_FOOD], CLAN_RAID_TAKE);
+    int odds = imin(85, 40 + player(g)->army.troops * 5);
+    const char *name = g->clans[c].name;
+    snprintf(e->title, sizeof e->title, "Raiders from %s", name);
+    snprintf(e->text, sizeof e->text, "Vael from %s came out of the forest at night and are carrying off your stores. Their leader %s has sent no word.", name,
+             clan_leader(g, c));
+    Choice *fight = add_choice(e, "Drive them off");
+    add_effect(fight, (Effect){.kind = EF_TROOPS, .amount = -1});
+    add_effect(fight, (Effect){.kind = EF_CLAN, .who = (int16_t)c, .amount = -5});
+    add_effect(fight, (Effect){.kind = EF_GOODS, .branch = BRANCH_FAILURE, .what = RES_FOOD, .amount = -taken});
+    fight->percent = odds;
+    fight->roll = roll(g);
+    snprintf(fight->success, sizeof fight->success, "they flee empty-handed");
+    snprintf(fight->failure, sizeof fight->failure, "they get away with %d food", taken);
+    Choice *pay = add_choice(e, "Pay them to leave");
+    add_effect(pay, (Effect){.kind = EF_CREDITS, .amount = -80});
+    add_effect(pay, (Effect){.kind = EF_CLAN, .who = (int16_t)c, .amount = 8});
+    Choice *let = add_choice(e, "Let them take it");
+    add_effect(let, (Effect){.kind = EF_GOODS, .what = RES_FOOD, .amount = -taken});
+    add_effect(let, (Effect){.kind = EF_CLAN, .who = (int16_t)c, .amount = 3});
+}
+
+static void make_clan_beasts(Game *g, PendingEvent *e) {
+    int c = e->subject;
+    reveal_village(g, c);
+    const char *name = g->clans[c].name;
+    snprintf(e->title, sizeof e->title, "%s asks for help", clan_title(g, c));
+    snprintf(e->text, sizeof e->text, "Beasts the Weave did not grow are hunting near the village of %s. %s asks whether your house will stand with them.", name,
+             clan_leader(g, c));
+    Choice *troops = add_choice(e, "Send troops");
+    add_effect(troops, (Effect){.kind = EF_TROOPS, .amount = -2});
+    add_effect(troops, (Effect){.kind = EF_CLAN, .who = (int16_t)c, .amount = 20});
+    Choice *arms = add_choice(e, "Send weapons");
+    add_effect(arms, (Effect){.kind = EF_CREDITS, .amount = -70});
+    add_effect(arms, (Effect){.kind = EF_CLAN, .who = (int16_t)c, .amount = 10});
+    Choice *no = add_choice(e, "It is not our fight");
+    add_effect(no, (Effect){.kind = EF_CLAN, .who = (int16_t)c, .amount = -10});
+}
+
+static bool young_member(const Game *g, int k) {
+    int age = age_of(&g->people[k], g->turn);
+    return family_member(g, k) && g->people[k].fate == FATE_NONE && age >= 10 && age < 30 && !has_trait(&g->people[k], TR_TOUCHED);
+}
+
+/* An elder takes a young member of the family into the forest: they come back
+ * Touched, which (until the spores are ported) is how a family finds a voice for an alliance. */
+static void make_clan_teacher(Game *g, PendingEvent *e) {
+    int c = e->subject;
+    reveal_village(g, c);
+    int list[PEOPLE_MAX], n = 0;
+    for (int k = 0; k < g->people_count; k++)
+        if (young_member(g, k)) list[n++] = k;
+    int pupil = n ? list[rand_int(g, n)] : player(g)->head;
+    e->heir = pupil;
+    const char *name = g->clans[c].name, *who = g->people[pupil].name;
+    snprintf(e->title, sizeof e->title, "An elder of %s", name);
+    snprintf(e->text, sizeof e->text, "An elder of %s offers to take %s into the forest for a season, to learn how the Vael live with the Weave. They will come back changed.",
+             name, who);
+    Choice *go = add_choice(e, "Let them go");
+    add_effect(go, (Effect){.kind = EF_SKILL, .who = (int16_t)pupil, .what = SK_SCIENCE, .amount = 1});
+    add_effect(go, (Effect){.kind = EF_SKILL, .who = (int16_t)pupil, .what = SK_DIPLOMACY, .amount = 1});
+    add_effect(go, (Effect){.kind = EF_TRAIT, .who = (int16_t)pupil, .what = TR_TOUCHED});
+    add_effect(go, (Effect){.kind = EF_CLAN, .who = (int16_t)c, .amount = 10});
+    Choice *no = add_choice(e, "Thank them, and refuse");
+    add_effect(no, (Effect){.kind = EF_CLAN, .who = (int16_t)c, .amount = -3});
+}
+
+static void make_clan_healers(Game *g, PendingEvent *e) {
+    int c = e->subject;
+    reveal_village(g, c);
+    snprintf(e->title, sizeof e->title, "Healers from %s", g->clans[c].name);
+    snprintf(e->text, sizeof e->text, "%s has sent healers with baskets of glowing caps. \"For your sick,\" they say. \"The forest offers.\"", clan_leader(g, c));
+    Choice *welcome = add_choice(e, "Welcome them");
+    add_effect(welcome, (Effect){.kind = EF_MOOD, .amount = 6});
+    add_effect(welcome, (Effect){.kind = EF_GOODS, .what = RES_MEDICINE, .amount = 3});
+    add_effect(welcome, (Effect){.kind = EF_CLAN, .who = (int16_t)c, .amount = 5});
+    Choice *only = add_choice(e, "Accept the medicine only");
+    add_effect(only, (Effect){.kind = EF_GOODS, .what = RES_MEDICINE, .amount = 3});
+}
+
 /* --- Who a random card is about: -1 if it can't happen now, -2 if about no one --------- */
 
 #define ANYONE (-2)
@@ -348,6 +445,28 @@ static int pick_arson(Game *g) {
     return total >= 10 ? pick_house(g, -20, true, true) : CANNOT;
 }
 
+/* A living clan that thinks of you at least (or at most, when `at_most`) this. */
+static int pick_clan(Game *g, int opinion, bool at_most) {
+    int list[CLAN_MAX], n = 0;
+    for (int c = 0; c < g->clan_count; c++) {
+        if (!clan_alive(g, c)) continue;
+        double o = clan_opinion(g, c, g->player);
+        if (at_most ? o <= opinion : o >= opinion) list[n++] = c;
+    }
+    return pick_from(g, list, n);
+}
+
+static int pick_clan_raid(Game *g) { return pick_clan(g, CLAN_HOSTILE_AT, true); }
+static int pick_clan_beasts(Game *g) { return pick_clan(g, CLAN_HOSTILE_AT + 1, false); }
+
+static int pick_clan_teacher(Game *g) {
+    bool any = false;
+    for (int k = 0; k < g->people_count && !any; k++) any = young_member(g, k);
+    return any ? pick_clan(g, CLAN_FRIENDLY_AT, false) : CANNOT;
+}
+
+static int pick_clan_healers(Game *g) { return player(g)->mood < 70 ? pick_clan(g, CLAN_FRIENDLY_AT, false) : CANNOT; }
+
 static const struct {
     int weight;
     int (*pick)(Game *);
@@ -368,6 +487,10 @@ static const struct {
     [EV_INSULT] = {2, pick_insult, make_insult},
     [EV_SMEAR] = {3, pick_smear, make_smear},
     [EV_ARSON] = {2, pick_arson, make_arson},
+    [EV_CLAN_RAID] = {3, pick_clan_raid, make_clan_raid},
+    [EV_CLAN_BEASTS] = {2, pick_clan_beasts, make_clan_beasts},
+    [EV_CLAN_TEACHER] = {2, pick_clan_teacher, make_clan_teacher},
+    [EV_CLAN_HEALERS] = {2, pick_clan_healers, make_clan_healers},
 };
 
 PendingEvent *queue_event(Game *g, int def, int subject) {
@@ -481,6 +604,8 @@ void describe_effect(const Game *g, const PendingEvent *e, const Effect *x, char
         break;
     }
     case EF_PROOF: snprintf(out, n, "A claim on %s, and the other houses think better of you", g->factions[x->who].name); break;
+    case EF_CLAN: snprintf(out, n, "%s opinion %s", x->who >= 0 && x->who < g->clan_count ? clan_title(g, x->who) : "The clan", s); break;
+    case EF_TROOPS: snprintf(out, n, "%s troops", s); break;
     case EF_LAW: {
         char option[32];
         snprintf(option, sizeof option, "%s", LAWS[x->what].options[x->amount].name);
@@ -520,12 +645,13 @@ const char *choice_blocked(const Game *g, int choice) {
     static char why[96];
     if (!g->event_count || choice < 0 || choice >= g->events[0].choice_count) return "That choice is no longer open";
     const Choice *c = &g->events[0].choices[choice];
-    int cost = 0, influence = 0;
+    int cost = 0, influence = 0, troops = 0;
     bool upload = false;
     for (int k = 0; k < c->effect_count; k++) {
         const Effect *x = &c->effects[k];
         if (x->kind == EF_CREDITS && x->amount < 0) cost -= x->amount;
         if (x->kind == EF_INFLUENCE && x->amount < 0) influence -= x->amount;
+        if (x->kind == EF_TROOPS && x->amount < 0) troops -= x->amount;
         upload |= x->kind == EF_FATE && x->what == FATE_UPLOADED;
     }
     if (cost > player_c(g)->credits) {
@@ -536,6 +662,11 @@ const char *choice_blocked(const Game *g, int choice) {
         snprintf(why, sizeof why, "Needs %d influence, you have %d", influence, player_c(g)->influence);
         return why;
     }
+    if (troops > player_c(g)->army.troops) {
+        snprintf(why, sizeof why, "Needs %d troops, you have %d", troops, player_c(g)->army.troops);
+        return why;
+    }
+    if (troops && player_c(g)->army.target >= 0) return "The army is away at a siege";
     if (upload && g->laws[LAW_AI] == AI_BANNED) return "The council has banned uploads";
     for (int k = 0; k < c->effect_count; k++) {
         const Effect *x = &c->effects[k];
@@ -678,6 +809,10 @@ static void apply(Game *g, PendingEvent *e, const Choice *ch) {
             add_chronicle(g, "Proof was found that %s burned your stores.", g->factions[x->who].name);
             break;
         case EF_OPINION: shift_opinion(g, x->who, g->player, x->amount); break;
+        case EF_CLAN:
+            if (clan_alive(g, x->who)) shift_clan(g, x->who, g->player, x->amount);
+            break;
+        case EF_TROOPS: me->army.troops = imax(0, me->army.troops + x->amount); break;
         case EF_LAW: {
             g->laws[x->what] = (int8_t)x->amount;
             char law[32], option[32];

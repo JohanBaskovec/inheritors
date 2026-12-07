@@ -238,6 +238,7 @@ void game_new(Game *g, uint32_t seed) {
         g->market.history[r][0] = (float)RESOURCES[r].base_price;
     }
     g->market.history_len = 1;
+    new_clans(g);
     refresh_seekers(g);
     fog_look(g);
 }

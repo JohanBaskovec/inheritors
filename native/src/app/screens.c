@@ -376,14 +376,15 @@ static void hex_sheet(App *a, float max_h) {
     SHEET_BEGIN(a, "Sheet", max_h) {
         CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
             CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 2)}}) {
-                const char *title = !explored ? "Unexplored" : t->building ? BUILDINGS[t->building].name : TERRAIN[t->terrain].name;
+                const char *title = !explored ? "Unexplored" : t->building ? BUILDINGS[t->building].name : clan_at(g, i) >= 0 ? "Vael village" : TERRAIN[t->terrain].name;
                 text(ui, ui_str(ui, "%s", title), FONT_TITLE, COLOR_TEXT);
                 if (explored) {
                     const char *ground = known ? richness_word(t->rich) : "not surveyed";
                     bool ground_matters = t->terrain != TERRAIN_FOREST;
-                    text(ui, ui_str(ui, "%s%s%s" DOT "hex %d, %d", t->building ? TERRAIN[t->terrain].name : "", t->building && ground_matters ? DOT : "",
-                                    ground_matters ? ground : "", c.col, c.row),
-                         FONT_SMALL, COLOR_MUTED);
+                    char where[96] = "";
+                    if (t->building || clan_at(g, i) >= 0) snprintf(where, sizeof where, "%s", TERRAIN[t->terrain].name);
+                    if (ground_matters) snprintf(where + strlen(where), sizeof where - strlen(where), "%s%s", where[0] ? DOT : "", ground);
+                    text(ui, ui_str(ui, "%s%shex %d, %d", where, where[0] ? DOT : "", c.col, c.row), FONT_SMALL, COLOR_MUTED);
                 }
             }
             button(a, CLAY_STRING("Close"), A_CLOSE_SHEET, 0, true, BTN_NORMAL);
@@ -392,7 +393,18 @@ static void hex_sheet(App *a, float max_h) {
             text(ui, CLAY_STRING("Nobody from your house has seen this land. Claim land or build an outpost nearer to it."), FONT_BODY, COLOR_MUTED);
         } else {
             if (!sees) text(ui, CLAY_STRING("Out of sight: this is how it looked when last seen."), FONT_SMALL, COLOR_MUTED);
-            if (!t->building) text(ui, ui_str(ui, "%s", TERRAIN[t->terrain].description), FONT_BODY, COLOR_TEXT);
+            int village = clan_at(g, i);
+            if (village >= 0) {
+                const Clan *k = &g->clans[village];
+                int o = (int)SDL_round(clan_opinion(g, village, me));
+                text(ui, ui_str(ui, "The village of %s, a Vael clan: %d people under %s, %s.", k->name, k->people, k->head >= 0 ? g->people[k->head].name : "no one",
+                                VAEL_WAYS[clan_way(g, village)].name),
+                     FONT_BODY, COLOR_VAEL);
+                CLAY({.layout = {.childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+                    button(a, CLAY_STRING("Meet them"), A_CLAN, village, true, BTN_NORMAL);
+                    text(ui, ui_str(ui, "%s %s", opinion_word(o), signed_num(ui, o)), FONT_SMALL, o >= 10 ? COLOR_GOOD : o <= -10 ? COLOR_BAD : COLOR_MUTED);
+                }
+            } else if (!t->building) text(ui, ui_str(ui, "%s", TERRAIN[t->terrain].description), FONT_BODY, COLOR_TEXT);
             if (t->rare && known) {
                 text(ui, ui_str(ui, "%s: %s", RARES[t->rare].name, RARES[t->rare].description), FONT_BODY, 0x9ff3ff);
             }
@@ -685,6 +697,11 @@ static void report(App *a, float max_h) {
             for (int k = 0; k < r->politics_count; k++) text(ui, ui_str(ui, "%s", r->politics[k]), FONT_BODY, COLOR_TEXT);
             if (r->influence) row2(ui, CLAY_STRING("Influence"), ui_str(ui, "%s, now %d", signed_num(ui, r->influence), g->factions[g->player].influence), COLOR_TEXT);
         }
+        if (r->clans_count) {
+            divider(ui);
+            heading(ui, "The Vael");
+            for (int k = 0; k < r->clans_count; k++) text(ui, ui_str(ui, "%s", r->clans[k]), FONT_BODY, COLOR_TEXT);
+        }
         divider(ui);
         heading(ui, "Colonists");
         const typeof(r->colonists) *c = &r->colonists;
@@ -745,6 +762,7 @@ static void portrait_of(App *a, const Person *c, float size) {
     up->p.holo = c->fate == FATE_UPLOADED;
     up->p.gone = !alive(c) && !up->p.holo;
     up->p.own_house = c->house == a->game->player;
+    up->p.vael = clan_of(c) >= 0;
     CLAY({.layout = {.sizing = sz}, .custom = {.customData = up}}) {}
 }
 
@@ -763,13 +781,15 @@ static const char *subtitle(App *a, int id) {
     char out[192];
     snprintf(out, sizeof out, "%d", age);
     if (c->household >= 0 && id == g->factions[c->household].head) snprintf(out + strlen(out), sizeof out - strlen(out), DOT "head of the house");
+    int clan = clan_of(c);
+    if (clan >= 0 && clan_alive(g, clan) && id == g->clans[clan].head) snprintf(out + strlen(out), sizeof out - strlen(out), DOT "leader of the clan");
     if (c->spouse >= 0) {
         const Person *s = &g->people[c->spouse];
         snprintf(out + strlen(out), sizeof out - strlen(out), DOT "%s %s", alive(s) ? "married to" : "widowed by", s->name);
     }
     if (c->education >= 0) snprintf(out + strlen(out), sizeof out - strlen(out), DOT "%s", EDUCATION[c->education].name);
     char belief[24];
-    snprintf(belief, sizeof belief, "%s", AGENDAS[c->belief].name);
+    snprintf(belief, sizeof belief, "%s", clan >= 0 ? VAEL_WAYS[c->belief % WAY_COUNT].name : AGENDAS[c->belief].name);
     belief[0] = (char)(belief[0] + 32);
     snprintf(out + strlen(out), sizeof out - strlen(out), DOT "%s", belief);
     return ui_str(&a->ui, "%s", out).chars;
@@ -1083,6 +1103,7 @@ static void character(App *a, float max_h) {
                 text(ui, ui_str(ui, "%s", person_name(a, c)), FONT_TITLE, COLOR_TEXT);
                 text(ui, ui_str(ui, "%s", subtitle(a, id)), FONT_SMALL, COLOR_MUTED);
                 if (c->house == HOUSE_COLONY) text(ui, CLAY_STRING("Born to the colony"), FONT_SMALL, COLOR_MUTED);
+                if (clan_of(c) >= 0) text(ui, ui_str(ui, "Vael, of %s%s", g->clans[clan_of(c)].name, g->clans[clan_of(c)].gone ? ", driven from its village" : ""), FONT_SMALL, COLOR_VAEL);
                 if (c->household >= 0 && c->household != g->player)
                     text(ui, ui_str(ui, "Of %s", g->factions[c->household].name), FONT_SMALL, g->factions[c->household].color);
             }
@@ -1207,6 +1228,9 @@ static void event_card(App *a, float max_h) {
     Game *g = a->game;
     const PendingEvent *e = &g->events[0];
     const Person *subject = e->subject >= 0 && e->subject < g->people_count && about_a_person(e->def) ? &g->people[e->subject] : NULL;
+    /* A clan's card shows its leader; an elder's offer, the pupil. */
+    bool from_clan = e->def >= EV_CLAN_RAID && e->def <= EV_CLAN_HEALERS && e->subject >= 0 && e->subject < g->clan_count;
+    if (from_clan) subject = e->def == EV_CLAN_TEACHER && e->heir >= 0 ? &g->people[e->heir] : g->clans[e->subject].head >= 0 ? &g->people[g->clans[e->subject].head] : NULL;
     SHEET_BEGIN(a, "Event", max_h) {
         CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
             CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
@@ -1217,7 +1241,9 @@ static void event_card(App *a, float max_h) {
         }
         if (subject) {
             CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 14), .childAlignment = {.x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER}}}) {
-                if (e->heir >= 0) {
+                if (from_clan) {
+                    portrait_with_name(a, subject, 72, true);
+                } else if (e->heir >= 0) {
                     portrait_with_name(a, subject, 64, false);
                     text(ui, CLAY_STRING("\xe2\x86\x92"), FONT_TITLE, COLOR_MUTED);
                     portrait_with_name(a, &g->people[e->heir], 80, true);
@@ -1231,7 +1257,7 @@ static void event_card(App *a, float max_h) {
             }
         }
         text(ui, ui_str(ui, "%s", e->text), FONT_BODY, COLOR_TEXT);
-        if (e->heir >= 0) {
+        if (e->heir >= 0 && !from_clan) {
             const Person *h = &g->people[e->heir];
             const char *traits = trait_list(a, h);
             text(ui, ui_str(ui, "%s, %d", h->name, age_of(h, g->turn)), FONT_BOLD, COLOR_TEXT);
@@ -1476,6 +1502,55 @@ static void federation_panel(App *a) {
     }
 }
 
+static const char *clan_tags(App *a, int c) {
+    const Clan *k = &a->game->clans[c];
+    char out[96] = "";
+    if (k->allied) snprintf(out + strlen(out), sizeof out - strlen(out), "%sallies", out[0] ? DOT : "");
+    if (k->guarded) snprintf(out + strlen(out), sizeof out - strlen(out), "%sprotected", out[0] ? DOT : "");
+    if (k->trade) snprintf(out + strlen(out), sizeof out - strlen(out), "%strading", out[0] ? DOT : "");
+    if (k->hired) snprintf(out + strlen(out), sizeof out - strlen(out), "%s%d working for you", out[0] ? DOT : "", k->hired);
+    return ui_str(&a->ui, "%s", out).chars;
+}
+
+/* The Vael villages you have seen, on the Houses tab. */
+static void clans_section(App *a) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    int known = 0, unseen = 0;
+    for (int c = 0; c < g->clan_count; c++) known += clan_known(g, c), unseen += clan_alive(g, c) && !clan_known(g, c);
+    divider(ui);
+    text(ui, CLAY_STRING("The Vael"), FONT_TITLE, COLOR_TEXT);
+    text(ui, CLAY_STRING("Natives of the Weave's forests, tall and slow, with lichen-patterned skin and eyes lit faintly by the spores. Each clan acts as its leader does: they warm to houses that spare their forest, trade, raid the weak and remember who drove their kin out."),
+         FONT_SMALL, COLOR_MUTED);
+    for (int c = 0; c < g->clan_count; c++) {
+        if (!clan_known(g, c)) continue;
+        const Clan *k = &g->clans[c];
+        const Person *lead = k->head >= 0 ? &g->people[k->head] : NULL;
+        int o = (int)SDL_round(clan_opinion(g, c, g->player));
+        Clay_ElementId bid = ui_add_button(ui, A_CLAN, c, true);
+        CLAY({.id = bid,
+              .layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .padding = CLAY_PADDING_ALL(ui_px(ui, 8)), .childGap = ui_px(ui, 10), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
+              .backgroundColor = cc(COLOR_BUTTON_HOVER, Clay_PointerOver(bid) ? 0.6f : 0),
+              .cornerRadius = CLAY_CORNER_RADIUS(10 * ui->scale),
+              .border = {.color = cc(COLOR_VAEL, 0.8f), .width = {3, 0, 0, 0, 0}}}) {
+            if (lead) portrait_of(a, lead, 52);
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 2)}}) {
+                CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
+                    CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) { text(ui, ui_str(ui, "%s", clan_title(g, c)), FONT_BOLD, COLOR_VAEL); }
+                    text(ui, ui_str(ui, "%s %s", opinion_word(o), signed_num(ui, o)), FONT_SMALL, o >= 10 ? COLOR_GOOD : o <= -10 ? COLOR_BAD : COLOR_MUTED);
+                }
+                text(ui, ui_str(ui, "%s" DOT "%s" DOT "%d people" DOT "%d warriors", lead ? lead->name : "No leader", VAEL_WAYS[clan_way(g, c)].name, k->people,
+                                clan_warriors(g, c)),
+                     FONT_SMALL, COLOR_MUTED);
+                const char *tags = clan_tags(a, c);
+                if (tags[0]) text(ui, ui_str(ui, "%s", tags), FONT_SMALL, COLOR_TEAL);
+            }
+        }
+    }
+    if (!known) text(ui, CLAY_STRING("Nobody from your house has found a Vael village yet. They live deep in the forest, away from the landing sites."), FONT_BODY, COLOR_MUTED);
+    else if (unseen) text(ui, CLAY_STRING("Other villages lie unseen in the forest."), FONT_SMALL, COLOR_MUTED);
+}
+
 static void houses(App *a, float max_h) {
     Ui *ui = &a->ui;
     Game *g = a->game;
@@ -1522,6 +1597,7 @@ static void houses(App *a, float max_h) {
                 }
             }
         }
+        clans_section(a);
     }
 }
 
@@ -1798,6 +1874,108 @@ static void house_card(App *a, float max_h) {
     }
 }
 
+/* A Vael clan: who leads it, what it thinks of you and the other houses, and what you can do. */
+static void clan_card(App *a, float max_h) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    int c = a->clan, you = g->player;
+    const Clan *k = &g->clans[c];
+    const VaelWay *way = &VAEL_WAYS[clan_way(g, c)];
+    const Person *lead = k->head >= 0 ? &g->people[k->head] : NULL;
+    SHEET_BEGIN(a, "Clan", max_h) {
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
+                text(ui, ui_str(ui, "%s", clan_title(g, c)), FONT_TITLE, COLOR_VAEL);
+                text(ui, CLAY_STRING("A Vael clan"), FONT_SMALL, COLOR_MUTED);
+            }
+            button(a, CLAY_STRING("Close"), A_CLAN_CLOSE, 0, true, BTN_NORMAL);
+        }
+        Clay_String why = ui_str(ui, "%s", way->text);
+        ((char *)why.chars)[0] = (char)(why.chars[0] + 32);
+        if (lead) text(ui, ui_str(ui, "%s, like their leader %s: %s", way->name, lead->name, why.chars), FONT_BODY, COLOR_TEXT);
+        int o = (int)SDL_round(clan_opinion(g, c, you));
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
+            stat(a, opinion_word(o), ui_str(ui, "opinion %s", signed_num(ui, o)).chars);
+            stat(a, ui_str(ui, "%d", k->people).chars, "people");
+            stat(a, ui_str(ui, "%d", clan_warriors(g, c)).chars, "warriors");
+        }
+        const char *tags = clan_tags(a, c);
+        if (tags[0]) text(ui, ui_str(ui, "With you: %s.", tags), FONT_SMALL, COLOR_TEAL);
+        int near = clan_near_buildings(g, c, you);
+        if (near)
+            text(ui, ui_str(ui, "%s of yours within %d hexes of the village trouble them: " MINUS "%d opinion a season.", plural(a, near, "building"), CLAN_NEAR_RADIUS,
+                            near * CLAN_PER_NEAR_BUILDING),
+                 FONT_SMALL, COLOR_BAD);
+        else text(ui, ui_str(ui, "None of your buildings stand within %d hexes of the village.", CLAN_NEAR_RADIUS), FONT_SMALL, COLOR_MUTED);
+        if (o <= CLAN_HOSTILE_AT) text(ui, CLAY_STRING("They are hostile: expect raids on your stores within their reach."), FONT_SMALL, COLOR_BAD);
+        CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Show on map"), A_GOTO, k->village, true, BTN_NORMAL); }
+
+        heading(ui, "Dealings");
+        option_button(a, A_CLAN_ACT, c * 16 + CA_GIFT, "Send a gift", ui_str(ui, "%d cr", CLAN_GIFT_COST).chars,
+                      ui_str(ui, "Tools, cloth and salt. Opinion +%d; once a season.", CLAN_GIFT_OPINION).chars, can_clan_gift(g, c));
+        int cost = clan_trade_cost(g);
+        if (k->trade)
+            option_button(a, A_CLAN_ACT, c * 16 + CA_STOP_TRADE, "Stop trading", NULL,
+                          ui_str(ui, "Now: %d biomass and %d medicine a season for %d credits.", CLAN_TRADE_BIOMASS, CLAN_TRADE_MEDICINE, cost).chars, NULL);
+        else
+            option_button(a, A_CLAN_ACT, c * 16 + CA_TRADE, "Trade with them", ui_str(ui, "%d cr a season", cost).chars,
+                          ui_str(ui, "%d biomass and %d medicine each season at %d%% of the market price. Opinion +%d a season while it lasts.", CLAN_TRADE_BIOMASS,
+                                 CLAN_TRADE_MEDICINE, (int)(CLAN_TRADE_PRICE_SHARE * 100), CLAN_TRADE_OPINION)
+                              .chars,
+                          can_clan_trade(g, c));
+        option_button(a, A_CLAN_ACT, c * 16 + CA_HIRE, "Hire one of them", ui_str(ui, "%d cr a season", CLAN_WAGE).chars,
+                      ui_str(ui, "Hired Vael work in your buildings for wages, needing no food or housing; they walk home if unpaid or unhappy. %d of %d hired.", k->hired,
+                             max_hire(g, c))
+                          .chars,
+                      can_hire(g, c, 1));
+        if (k->hired) option_button(a, A_CLAN_ACT, c * 16 + CA_LET_GO, "Let one go home", NULL, NULL, NULL);
+        if (!k->allied)
+            option_button(a, A_CLAN_ACT, c * 16 + CA_ALLY, "Alliance", NULL,
+                          ui_str(ui, "%d of their warriors fight beside your army. Needs a Touched member of the family to speak for you and opinion %d; it breaks below %d.",
+                                 (int)SDL_round(k->people * CLAN_ALLY_STRENGTH), CLAN_ALLY_MIN, CLAN_ALLY_KEEP)
+                              .chars,
+                          can_ally(g, c));
+        if (k->guarded)
+            option_button(a, A_CLAN_ACT, c * 16 + CA_UNPROTECT, "Lift your protection", NULL,
+                          ui_str(ui, "Opinion " MINUS "%d; the stewards think less of you.", CLAN_UNPROTECT_OPINION).chars, NULL);
+        else
+            option_button(a, A_CLAN_ACT, c * 16 + CA_PROTECT, "Protect the village", NULL,
+                          ui_str(ui, "Nobody may build, pave or claim land next to it. Opinion +%d, and a little more each season; stewards approve, industrialists don't.",
+                                 CLAN_PROTECT_OPINION)
+                              .chars,
+                          can_protect(g, c));
+        option_button(a, A_CLAN_ACT, c * 16 + CA_DISPLACE, "Drive them out", NULL,
+                      ui_str(ui, "Your army takes the village and the forest there is cut down: +%d biomass, +%d medicine. Every other clan thinks %d less of you; stewards are appalled. Can't be undone.",
+                             CLAN_LOOT_BIOMASS, CLAN_LOOT_MEDICINE, CLAN_DISPLACE_OTHERS)
+                          .chars,
+                      can_displace(g, c));
+
+        char views[300] = "";
+        for (int f = 0; f < g->faction_count; f++) {
+            if (f == you || !g->factions[f].used || g->factions[f].gone) continue;
+            snprintf(views + strlen(views), sizeof views - strlen(views), "%s%s %s", views[0] ? ", " : "", g->factions[f].name,
+                     signed_num(ui, (int)SDL_round(clan_opinion(g, c, f))));
+        }
+        if (views[0]) text(ui, ui_str(ui, "What they think of the other houses: %s.", views), FONT_SMALL, COLOR_MUTED);
+
+        heading(ui, "Their family");
+        if (lead) person_row(a, k->head, ui_str(ui, "Leader" DOT "%d" DOT "%s", age_of(lead, g->turn), way->name).chars);
+        int order[PEOPLE_MAX], n = 0;
+        for (int p = 0; p < g->people_count; p++)
+            if (p != k->head && g->people[p].household == CLAN_HOUSE(c) && alive(&g->people[p])) order[n++] = p;
+        for (int x = 1; x < n; x++)
+            for (int y = x; y > 0 && g->people[order[y]].born < g->people[order[y - 1]].born; y--) {
+                int t = order[y];
+                order[y] = order[y - 1], order[y - 1] = t;
+            }
+        for (int j = 0; j < n; j++) {
+            const Person *x = &g->people[order[j]];
+            const char *role = lead && order[j] == lead->spouse ? "Partner of the leader" : age_of(x, g->turn) < ADULT_AGE ? "Child" : "Of the clan";
+            person_row(a, order[j], ui_str(ui, "%s" DOT "%d" DOT "%s", role, age_of(x, g->turn), VAEL_WAYS[x->belief % WAY_COUNT].name).chars);
+        }
+    }
+}
+
 /* --- The whole screen --------------------------------------------------------------------- */
 
 void app_layout(App *a) {
@@ -1839,6 +2017,7 @@ void app_layout(App *a) {
             else if (a->post_for >= 0 && a->post_for < a->game->people_count) post_picker(a, room);
             else if (a->person >= 0 && a->person < a->game->people_count) character(a, room);
             else if (a->house >= 0 && a->house < a->game->faction_count) house_card(a, room);
+            else if (clan_alive(a->game, a->clan)) clan_card(a, room);
             else if (a->tab == TAB_FAMILY) family(a, room);
             else if (a->tab == TAB_HOUSES) houses(a, room);
             else if (a->tab == TAB_INDUSTRY) industry(a, room);
@@ -1917,7 +2096,7 @@ void app_press(App *a, int action, int arg) {
     case A_TAB:
         a->tab = arg;
         a->show_report = a->show_menu = a->show_events = false;
-        a->person = a->house = a->post_for = -1;
+        a->person = a->house = a->post_for = a->clan = -1;
         break;
     case A_END_TURN:
         a->show_menu = false;
@@ -1971,6 +2150,12 @@ void app_press(App *a, int action, int arg) {
         a->show_events = false;
         break;
     case A_HOUSE_CLOSE: a->house = -1; break;
+    case A_CLAN:
+        a->clan = arg;
+        a->person = a->house = -1;
+        a->show_events = false;
+        break;
+    case A_CLAN_CLOSE: a->clan = -1; break;
     case A_POST_PICK:
         a->post_for = arg;
         a->show_events = false;
@@ -1991,7 +2176,8 @@ void app_press(App *a, int action, int arg) {
     case A_END_DEAL:
     case A_APPOINT:
     case A_DISMISS:
-    case A_SCHEME: {
+    case A_SCHEME:
+    case A_CLAN_ACT: {
         push_undo(a);
         const char *e = NULL;
         switch (action) {
@@ -2015,6 +2201,25 @@ void app_press(App *a, int action, int arg) {
         case A_APPOINT: e = a->post_for >= 0 ? do_appoint(g, a->post_for, (Post){(uint8_t)(arg / 65536), (int16_t)(arg % 65536)}) : "No one to appoint"; break;
         case A_DISMISS: e = do_dismiss(g, arg); break;
         case A_SCHEME: e = do_scheme(g, arg % 16, arg / 16); break;
+        case A_CLAN_ACT: {
+            int c = arg / 16;
+            switch (arg % 16) {
+            case CA_GIFT: e = do_clan_gift(g, c); break;
+            case CA_TRADE: e = do_clan_trade(g, c, true); break;
+            case CA_STOP_TRADE: e = do_clan_trade(g, c, false); break;
+            case CA_HIRE: e = do_hire(g, c, 1); break;
+            case CA_LET_GO: e = do_hire(g, c, -1); break;
+            case CA_ALLY: e = do_ally(g, c); break;
+            case CA_PROTECT: e = do_protect(g, c, true); break;
+            case CA_UNPROTECT: e = do_protect(g, c, false); break;
+            case CA_DISPLACE:
+                e = do_displace(g, c);
+                if (!e) a->clan = -1;
+                break;
+            default: e = "No such dealing";
+            }
+            break;
+        }
         }
         if (!e && action == A_APPOINT) a->post_for = -1;
         if (e) {
@@ -2023,8 +2228,8 @@ void app_press(App *a, int action, int arg) {
             break;
         }
         a->toast[0] = 0;
-        /* A declaration may bring a council card; show it. */
-        if (g->event_count) a->show_events = true;
+        /* A declaration may bring a council card; show it. A clan's dealings bring none. */
+        if (g->event_count && action != A_CLAN_ACT) a->show_events = true;
         app_refresh(a);
         app_save(a);
         break;
@@ -2115,7 +2320,7 @@ void app_press(App *a, int action, int arg) {
         break;
     case A_GOTO:
         a->tab = TAB_WORLD;
-        a->person = a->house = -1;
+        a->person = a->house = a->clan = -1;
         a->selected = arg;
         app_focus(a, arg);
         break;

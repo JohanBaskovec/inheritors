@@ -342,7 +342,7 @@ static int line_of(const Game *g, int id, int household, uint8_t *seen) {
 
 int find_heir(const Game *g, int dead_id) {
     const Person *dead = &g->people[dead_id];
-    int household = dead->household >= 0 ? dead->household : g->player;
+    int household = dead->household != -1 && dead->household != HOUSE_COLONY ? dead->household : g->player;
     uint8_t seen[PEOPLE_MAX] = {0};
     seen[dead_id] = 1;
     int direct = line_of(g, dead_id, household, seen);
@@ -477,6 +477,10 @@ static void births(Game *g, int f, SeasonReport *rep) {
         news(rep, line);
     }
 }
+
+void household_births(Game *g, int f) { births(g, f, NULL); }
+
+void give_trait(uint32_t *traits, int t) { add_trait(traits, t); }
 
 void family_season(Game *g, SeasonReport *rep) {
     int f = g->player;

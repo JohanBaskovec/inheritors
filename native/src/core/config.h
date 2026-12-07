@@ -357,4 +357,51 @@
 #define SCHEME_GIFT_OPINION 10
 #define PROOF_OPINION 3              /* other houses, when you prove a house wronged you */
 
+/* The Vael: native clans in the Weave's forests (src/data/clans.ts). */
+#define CLAN_MAX 4
+#define CLAN_COUNT_MIN 2             /* villages per map, at most CLAN_MAX */
+#define CLAN_CLEAR_OF_SEATS 5        /* hexes from any house's seat */
+#define CLAN_APART 4
+#define CLAN_FOREST_AROUND 3         /* forest neighbours a village needs */
+#define CLAN_PEOPLE_MIN 10
+#define CLAN_PEOPLE_MAX 18
+#define CLAN_PER_NEAR_BUILDING 1     /* opinion lost a season for each building near the village */
+#define CLAN_NEAR_RADIUS 2
+#define CLAN_GIFT_COST 50
+#define CLAN_GIFT_OPINION 12
+#define CLAN_TRADE_MIN 0             /* they trade only at this opinion or better */
+#define CLAN_TRADE_BIOMASS 4
+#define CLAN_TRADE_MEDICINE 1
+#define CLAN_TRADE_PRICE_SHARE 0.6
+#define CLAN_TRADE_OPINION 1
+#define CLAN_HIRE_MIN 20
+#define CLAN_HIRE_SHARE 0.25
+#define CLAN_WAGE 5                  /* credits a season for each hired Vael, who need no food or housing */
+#define CLAN_ALLY_MIN 50
+#define CLAN_ALLY_KEEP 25
+#define CLAN_ALLY_STRENGTH 0.3       /* troops an ally brings, per person of the clan */
+#define CLAN_PROTECT_OPINION 15
+#define CLAN_PROTECT_GROWTH 0.5      /* opinion a season while protected */
+#define CLAN_UNPROTECT_OPINION 20
+#define CLAN_DISPLACE_TROOPS 6
+#define CLAN_DISPLACE_OTHERS 30      /* every other clan's opinion of a house that drives one out */
+#define CLAN_LOOT_BIOMASS 20
+#define CLAN_LOOT_MEDICINE 6
+#define CLAN_HOSTILE_AT (-40)
+#define CLAN_FRIENDLY_AT 30
+#define CLAN_WARRIOR_SHARE 0.3
+#define CLAN_RAID_REACH 6
+#define CLAN_RAID_CHANCE 0.2         /* times the way's raid */
+#define CLAN_RAID_HATRED 0.25        /* more against a house it hates, times its aggression */
+#define CLAN_RAID_TAKE 15
+#define CLAN_RAID_REPEL 1.2          /* a home guard this many times its warriors drives a raid off */
+#define CLAN_RAID_ANGER (-20)        /* the raided house's opinion of the clan */
+#define CLAN_TRADE_PARTNERS 2
+#define CLAN_RETALIATE_STRENGTH 1.5
+#define CLAN_RETALIATE_AGGRESSION 0.3
+#define CLAN_RETALIATE_HATRED (-40)
+#define CLAN_GROW_EVERY 6
+#define CLAN_PEOPLE_CAP 30
+#define CLAN_MATCH_CHANCE 0.08
+
 #endif

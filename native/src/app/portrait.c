@@ -7,6 +7,7 @@
 #include <string.h>
 
 static const unsigned SKIN[] = {0xf1d3bc, 0xe0b48f, 0xc68e63, 0xa26a43, 0x7a4b2c, 0x563321};
+static const unsigned VAEL_SKIN[] = {0x9fb3a0, 0x8fa69a, 0x7b9488, 0x6a8a7e, 0xa8b8a6, 0x5f7d72};
 static const unsigned HAIR[] = {0x1d1712, 0x3b2416, 0x6b4226, 0xa8723c, 0xd6b06a, 0x8c2f1c, 0x2c3e57};
 #define TEAL 0x3fd0c9
 
@@ -213,10 +214,12 @@ static void draw_into(const Pen *base, const Portrait *p) {
     bool holo = p->holo;
     int age = p->age;
     float grey_t = age >= 70 ? 0.85f : age >= 55 ? 0.45f : 0;
-    unsigned skin_hex = SKIN[p->genes[0] % 6];
+    unsigned skin_hex = p->vael ? VAEL_SKIN[p->genes[0] % 6] : SKIN[p->genes[0] % 6];
     unsigned hair_hex = mix(HAIR[p->genes[1] % 7], 0xcfcfcf, grey_t);
     unsigned cloth_hex = p->own_house ? 0xa8732f : 0x5d6670;
     SDL_FColor ink = holo ? color(&pen, TEAL, 1) : color(&pen, 0x1a1410, 1);
+    SDL_FColor eyes = p->vael && !holo ? color(&pen, 0xb8ffe0, 1) : ink;
+    if (p->vael) cloth_hex = 0x3f5a4a;
     SDL_FColor teal = color(&pen, TEAL, 1);
     /* Holograms: outlines only. */
     Style skin = holo ? (Style){.width = 1.4f, .stroke = teal} : (Style){.fill = color(&pen, skin_hex, 1), .filled = true};
@@ -259,17 +262,25 @@ static void draw_into(const Pen *base, const Portrait *p) {
     if (style == 2 && !holo) front_style.fill.a = 0.65f;
     path(&pen, front, front_style);
 
+    /* The Vael: lichen across the brow and cheeks. */
+    if (p->vael && !holo) {
+        SDL_FColor lichen = color(&pen, mix(skin_hex, 0xd9e8c8, 0.45f), 0.8f);
+        disc(&pen, 36, 52, 3.2f, 2.2f, lichen);
+        disc(&pen, 64, 53, 2.6f, 2.0f, lichen);
+        disc(&pen, 46, 33, 3.6f, 1.6f, lichen);
+        disc(&pen, 57, 31, 2.0f, 1.3f, lichen);
+    }
     switch (p->genes[4] % 4) {
     case 0:
-        disc(&pen, 41, 44, 2.6f, 2.6f, ink);
-        disc(&pen, 59, 44, 2.6f, 2.6f, ink);
+        disc(&pen, 41, 44, 2.6f, 2.6f, eyes);
+        disc(&pen, 59, 44, 2.6f, 2.6f, eyes);
         break;
     case 1:
-        disc(&pen, 41, 44, 3.6f, 2, ink);
-        disc(&pen, 59, 44, 3.6f, 2, ink);
+        disc(&pen, 41, 44, 3.6f, 2, eyes);
+        disc(&pen, 59, 44, 3.6f, 2, eyes);
         break;
-    case 2: path(&pen, "M37 44 h8 M55 44 h8", (Style){.width = 2.2f, .stroke = ink}); break;
-    default: path(&pen, "M37 45 Q41 41 45 45 Q41 47 37 45Z M55 45 Q59 41 63 45 Q59 47 55 45Z", (Style){.fill = ink, .filled = true}); break;
+    case 2: path(&pen, "M37 44 h8 M55 44 h8", (Style){.width = 2.2f, .stroke = eyes}); break;
+    default: path(&pen, "M37 45 Q41 41 45 45 Q41 47 37 45Z M55 45 Q59 41 63 45 Q59 47 55 45Z", (Style){.fill = eyes, .filled = true}); break;
     }
     path(&pen, "M44 60 Q50 63 56 60", (Style){.width = 1.6f, .stroke = ink});
     if (age >= 45) {
@@ -307,7 +318,7 @@ void portrait_forget(void) {
 
 static bool same(const Portrait *a, const Portrait *b) {
     return memcmp(a->genes, b->genes, sizeof a->genes) == 0 && a->sex == b->sex && a->age == b->age && a->holo == b->holo && a->gone == b->gone &&
-           a->own_house == b->own_house;
+           a->own_house == b->own_house && a->vael == b->vael;
 }
 
 static SDL_Texture *texture_for(SDL_Renderer *r, const Portrait *p, int size) {

@@ -42,6 +42,8 @@ static const char *claim_block(const Game *g, int index, int f) {
     const Tile *t = tile(g, index);
     if (t->owner == f) return "Already yours";
     if (t->owner != NO_OWNER) return say("Held by %s", g->factions[t->owner].name);
+    const char *village = village_block(g, index);
+    if (village) return village;
     if (!touches_land(g, index, f)) return "Must touch your land";
     return NULL;
 }
@@ -57,7 +59,7 @@ static const char *land_block(const Game *g, int index, int f) {
     if (t->owner != NO_OWNER && t->owner != f) return say("Held by %s", g->factions[t->owner].name);
     if (t->building) return "Hex already has a building";
     if (t->owner != f) return claim_block(g, index, f);
-    return NULL;
+    return village_block(g, index);
 }
 
 const char *can_claim(const Game *g, int index, int f) {

@@ -12,7 +12,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 8
+#define SAVE_VERSION 9
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -86,6 +86,9 @@ typedef struct {
     /* Battles, raids, wars begun and ended. */
     char war[REPORT_NEWS][NEWS_LEN];
     int war_count;
+    /* The Vael clans you know of. */
+    char clans[REPORT_NEWS][NEWS_LEN];
+    int clans_count;
 } SeasonReport;
 
 /* A faction's army: troops are colonists taken from work; drones cost parts and guard at home. */
@@ -142,8 +145,9 @@ typedef struct {
 #define PEOPLE_MAX 800
 #define NOBODY (-1)
 #define NOT_DEAD (-32768)
-/* Whose blood: a faction index, or the colony's notable families. */
+/* Whose blood: a faction index, or the colony's notable families, or a Vael clan's (CLAN_HOUSE). */
 #define HOUSE_COLONY (-2)
+#define CLAN_HOUSE(c) (-3 - (c))
 
 enum { FATE_NONE, FATE_GONE, FATE_UPLOADED };
 enum { SEX_F, SEX_M };
@@ -209,6 +213,8 @@ enum {
     EF_RIVAL,      /* who (a faction), what: RIVAL_SCANDAL (seasons), RIVAL_WEALTH (credits), RIVAL_TROOPS (percent lost) or RIVAL_KILL_HEAD */
     EF_EXPOSED,    /* who (a faction) finds out your scheme `what` */
     EF_PROOF,      /* who (a faction) is proved to have wronged you: a claim on it, and the others side with you */
+    EF_CLAN,       /* who (a clan): its opinion of you, by amount */
+    EF_TROOPS,     /* amount */
 };
 enum { RIVAL_SCANDAL, RIVAL_WEALTH, RIVAL_TROOPS, RIVAL_KILL_HEAD };
 
@@ -243,7 +249,7 @@ typedef struct {
     char note[160];
 } Choice;
 
-enum { EV_FATE, EV_EDUCATION, EV_ILLNESS, EV_PROPOSAL, EV_STRIKE, EV_FESTIVAL, EV_PRODIGY, EV_INVENTOR, EV_ANCESTOR, EV_COUNCIL, EV_WAR, EV_DEAL, EV_CALL, EV_RAISE, EV_SCHEME, EV_GIFT, EV_INSULT, EV_SMEAR, EV_ARSON, EV_COUNT };
+enum { EV_FATE, EV_EDUCATION, EV_ILLNESS, EV_PROPOSAL, EV_STRIKE, EV_FESTIVAL, EV_PRODIGY, EV_INVENTOR, EV_ANCESTOR, EV_COUNCIL, EV_WAR, EV_DEAL, EV_CALL, EV_RAISE, EV_SCHEME, EV_GIFT, EV_INSULT, EV_SMEAR, EV_ARSON, EV_CLAN_RAID, EV_CLAN_BEASTS, EV_CLAN_TEACHER, EV_CLAN_HEALERS, EV_COUNT };
 
 /* A motion before the council and how every member will vote: a change of law,
  * letting a house back into the federation, or going to war as one. */
@@ -342,6 +348,24 @@ typedef struct {
     int spent[RES_COUNT];
 } Market;
 
+/* A Vael clan and its village. Its people are Persons of its household
+ * (CLAN_HOUSE); its leader's belief is its way, a VaelWay. */
+typedef struct {
+    bool used, gone;
+    char name[24];
+    int16_t village;
+    int16_t head;
+    /* Everyone in the village, not just the family the book follows. */
+    int people;
+    /* What it thinks of each house, -100 to 100; and what each house thinks of it. */
+    double opinion[FACTION_MAX];
+    int8_t regard[FACTION_MAX];
+    bool trade, allied, guarded;
+    /* Vael working for you. */
+    int hired;
+    int16_t gift_turn, raid_turn;
+} Clan;
+
 typedef struct {
     World world;
     uint32_t rng;
@@ -389,6 +413,8 @@ typedef struct {
     char offer_answer[FACTION_MAX][NEWS_LEN];
     /* The turn plus one you last plotted against each house (0: never). */
     int16_t schemed[FACTION_MAX];
+    Clan clans[CLAN_MAX];
+    int clan_count;
 } Game;
 
 /* --- Setting up ----------------------------------------------------------- */
@@ -601,6 +627,10 @@ void suitor_for(Game *g, int who, Person *out);
 /* A colony notable of the given age, with one strong skill. */
 void make_notable(Game *g, int age, Person *out);
 double yearly_death_chance(const Person *c, int age);
+/* Births to the couples of a household (a faction's, or a clan's). */
+void household_births(Game *g, int f);
+/* Adds a trait unless its opposite is there. */
+void give_trait(uint32_t *traits, int t);
 
 /* What a house stands for: its head's belief (an AgendaId). */
 int agenda_of(const Game *g, int f);
@@ -851,6 +881,66 @@ SchemeOdds scheme_odds(const Game *g, int scheme, int f);
 const char *can_scheme(const Game *g, int scheme, int f);
 /* Plans a scheme: a card with the cost, the odds and what being found out costs. The dice are rolled now. */
 const char *do_scheme(Game *g, int scheme, int f);
+
+/* --- The Vael (clans.c) ----------------------------------------------------------- */
+
+enum { WAY_REVERENT, WAY_TRADERS, WAY_WARY, WAY_RAIDERS, WAY_COUNT };
+typedef struct {
+    const char *name;
+    const char *text;
+    /* 0 to 1: how readily it fights; how readily it raids and trades; how much the forest's fate moves it; how hard it is to drive out. */
+    double aggression, raid, trade, reverence, defence;
+} VaelWay;
+extern const VaelWay VAEL_WAYS[WAY_COUNT];
+
+/* The clan a person belongs to by blood, or -1. */
+static inline int clan_of(const Person *c) { return c->house <= CLAN_HOUSE(0) && c->house > CLAN_HOUSE(CLAN_MAX) ? CLAN_HOUSE(0) - c->house : -1; }
+/* The villages, deep in the forest, each with a leader, a family and a way of life. */
+void new_clans(Game *g);
+static inline bool clan_alive(const Game *g, int c) { return c >= 0 && c < g->clan_count && g->clans[c].used && !g->clans[c].gone; }
+/* Whether you have seen the village. */
+bool clan_known(const Game *g, int c);
+/* The clan whose village stands on a hex, or -1. */
+int clan_at(const Game *g, int index);
+/* Why nothing may be built, paved or claimed here because of a village, or NULL. */
+const char *village_block(const Game *g, int index);
+int clan_way(const Game *g, int c);
+/* The clan's name to start a sentence: "The Murmur". */
+const char *clan_title(const Game *g, int c);
+double clan_aggression(const Game *g, int c);
+int clan_warriors(const Game *g, int c);
+/* What a clan thinks of a house. */
+double clan_opinion(const Game *g, int c, int f);
+void shift_clan(Game *g, int c, int f, double delta);
+/* Buildings of a house near the village. */
+int clan_near_buildings(const Game *g, int c, int f);
+int hired_workers(const Game *g);
+int clan_wages(const Game *g);
+/* Troops your allied clans bring to a battle. */
+int ally_strength(const Game *g);
+int max_hire(const Game *g, int c);
+/* What a season of a clan's trade costs. */
+int clan_trade_cost(const Game *g);
+/* Touched members of your family, who can speak for an alliance. */
+int voices(const Game *g);
+/* Opinion, trade, wages and alliances, then each clan's family and its life among the houses. */
+void clan_season(Game *g, SeasonReport *rep);
+/* A house drives a clan out by force: the village and its forest are gone, and every other clan turns on that house. */
+void drive_out(Game *g, int c, int f);
+
+const char *can_clan_gift(const Game *g, int c);
+const char *do_clan_gift(Game *g, int c);
+const char *can_clan_trade(const Game *g, int c);
+const char *do_clan_trade(Game *g, int c, bool on);
+/* n hired (negative: let go). */
+const char *can_hire(const Game *g, int c, int n);
+const char *do_hire(Game *g, int c, int n);
+const char *can_ally(const Game *g, int c);
+const char *do_ally(Game *g, int c);
+const char *can_protect(const Game *g, int c);
+const char *do_protect(Game *g, int c, bool on);
+const char *can_displace(const Game *g, int c);
+const char *do_displace(Game *g, int c);
 
 /* --- Event cards (events.c) -------------------------------------------------------- */
 

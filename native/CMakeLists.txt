@@ -39,6 +39,7 @@ add_library(inh_core STATIC
   src/core/diplomacy.c
   src/core/court.c
   src/core/schemes.c
+  src/core/clans.c
 )
 target_include_directories(inh_core PUBLIC src/core)
 target_compile_options(inh_core PRIVATE ${INH_WARNINGS})
@@ -48,7 +49,7 @@ endif()
 
 if(INH_BUILD_TESTS)
   enable_testing()
-  add_executable(test_core tests/test_core.c tests/test_economy.c tests/test_dynasty.c tests/test_rivals.c tests/test_council.c tests/test_war.c tests/test_diplomacy.c tests/test_court.c tests/test_schemes.c)
+  add_executable(test_core tests/test_core.c tests/test_economy.c tests/test_dynasty.c tests/test_rivals.c tests/test_council.c tests/test_war.c tests/test_diplomacy.c tests/test_court.c tests/test_schemes.c tests/test_clans.c)
   target_link_libraries(test_core PRIVATE inh_core)
   target_compile_options(test_core PRIVATE ${INH_WARNINGS})
   add_test(NAME core COMMAND test_core)

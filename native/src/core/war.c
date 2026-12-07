@@ -107,7 +107,8 @@ static double command(const Game *g, int f) {
 
 double field_strength(const Game *g, int f) {
     const Army *a = &g->factions[f].army;
-    return (a->troops + a->drones * DRONE_STRENGTH) * command(g, f);
+    /* Your allied clans fight beside your army. */
+    return (a->troops + a->drones * DRONE_STRENGTH + (f == g->player ? ally_strength(g) : 0)) * command(g, f);
 }
 
 double home_strength(const Game *g, int f) {
@@ -468,6 +469,8 @@ static void commander_risk(Game *g, int f, bool lost, SeasonReport *rep) {
     full_name(g, c, name, sizeof name);
     g->people[id].died = (int16_t)g->turn;
     g->factions[f].army.commander = -1;
+    /* A computer house's commander may hold a post too. */
+    if (g->people[id].post) release_post(g, id);
     if (f == g->player) {
         news(rep, "%s fell in battle.", name);
         handle_death(g, id, rep);

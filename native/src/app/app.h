@@ -63,7 +63,13 @@ enum {
     A_APPOINT,       /* arg: post kind * 65536 + its place; for the person in post_for */
     A_DISMISS,       /* arg: a person at your court */
     A_SCHEME,        /* arg: house * 16 + scheme */
+    A_CLAN,          /* arg: a clan whose card to open */
+    A_CLAN_CLOSE,
+    A_CLAN_ACT,      /* arg: clan * 16 + one of CLAN_ACTS */
 };
+
+/* What you can do with a clan, from its card. */
+enum { CA_GIFT, CA_TRADE, CA_STOP_TRADE, CA_HIRE, CA_LET_GO, CA_ALLY, CA_PROTECT, CA_UNPROTECT, CA_DISPLACE };
 
 /* Market order buttons pack the good, side, field and step into one number. */
 enum { OF_ON, OF_LIMIT, OF_STOCK, OF_PER };
@@ -99,6 +105,8 @@ typedef struct {
     int house;
     /* Choosing a post for this person, or -1. */
     int post_for;
+    /* A Vael clan's card open, or -1. */
+    int clan;
     int market_open;
     char toast[320];
 
