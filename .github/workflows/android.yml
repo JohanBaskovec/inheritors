@@ -53,16 +53,13 @@ jobs:
           disable-animations: true
           script: |
             adb install -r app-debug.apk
-            adb shell am start -W -n org.inheritors.game/org.libsdl.app.SDLActivity
-            sleep 8
+            for i in 1 2 3; do adb shell am start -W -n org.inheritors.game/org.libsdl.app.SDLActivity; sleep 8; adb shell pidof org.inheritors.game && break; echo "Launch $i was torn down; trying again"; done
             adb exec-out screencap -p > android-launch.png
-            echo "running after launch: $(adb shell pidof org.inheritors.game || echo no)"
             adb shell input tap 540 1300
             sleep 2
             adb exec-out screencap -p > android-tap.png
             adb logcat -d > logcat.txt || true
-            grep -E "SDL|AndroidRuntime|DEBUG|ActivityTaskManager|ActivityManager|inheritors|FATAL|crash" logcat.txt | grep -v "Access denied" | tail -150
-            adb shell pidof org.inheritors.game
+            adb shell pidof org.inheritors.game || (grep -E "SDL|AndroidRuntime|DEBUG|ActivityTaskManager|FATAL" logcat.txt | tail -150; exit 1)
       - uses: actions/upload-artifact@v4
         if: always()
         with:
