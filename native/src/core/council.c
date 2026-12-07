@@ -14,6 +14,8 @@
 #include "game.h"
 #include "util.h"
 
+static void news(SeasonReport *rep, const char *fmt, ...);
+
 static int clamp100(int n) { return imax(-100, imin(100, n)); }
 
 static bool in_play(const Game *g, int f) { return f >= 0 && f < g->faction_count && g->factions[f].used && !g->factions[f].gone; }
@@ -136,14 +138,23 @@ static void add_motion_choice(Game *g, PendingEvent *e, const char *label, int y
     int fs, as;
     tally_motion(m, yours, lobby, &fs, &as);
     if (lobby) c->effects[c->effect_count++] = (Effect){.kind = EF_INFLUENCE, .amount = -LOBBY_COST};
-    if (fs > as) {
+    if (fs <= as) {
+        snprintf(c->note, sizeof c->note, "Fails %d seats to %d: nothing changes", fs, as);
+    } else if (m->kind == MOTION_READMIT) {
+        c->effects[c->effect_count++] = (Effect){.kind = EF_READMIT, .who = m->subject};
+        snprintf(c->note, sizeof c->note, "Passes %d seats to %d: %s sits on the council again", fs, as, g->factions[m->subject].name);
+    } else if (m->kind == MOTION_WAR) {
+        c->effects[c->effect_count++] = (Effect){.kind = EF_JOIN_WAR, .amount = m->war};
+        snprintf(c->note, sizeof c->note, "Passes %d seats to %d: every member goes to war", fs, as);
+    } else {
         c->effects[c->effect_count++] = (Effect){.kind = EF_LAW, .what = m->law, .amount = m->option};
         char law[32], option[32];
         snprintf(law, sizeof law, "%s", LAWS[m->law].name);
         snprintf(option, sizeof option, "%s", LAWS[m->law].options[m->option].name);
         lower_first(law), lower_first(option);
         snprintf(c->note, sizeof c->note, "Passes %d seats to %d: %s becomes %s", fs, as, law, option);
-    } else snprintf(c->note, sizeof c->note, "Fails %d seats to %d: nothing changes", fs, as);
+    }
+    if (m->kind != MOTION_LAW) return;
     if (yours == VOTE_ABSTAIN) return;
     int current = g->laws[m->law];
     for (int f = 0; f < g->faction_count && c->effect_count < CHOICE_EFFECTS; f++) {
@@ -160,12 +171,35 @@ static void add_motion_choice(Game *g, PendingEvent *e, const char *label, int y
     }
 }
 
+/* Lobbying is offered only where it would move seats. */
+static void lobby_options(const Motion *m, bool *lobby_for, bool *lobby_against) {
+    int f0, a0, f1, a1;
+    tally_motion(m, VOTE_FOR, false, &f0, &a0);
+    tally_motion(m, VOTE_FOR, true, &f1, &a1);
+    *lobby_for = f1 != f0;
+    tally_motion(m, VOTE_AGAINST, false, &f0, &a0);
+    tally_motion(m, VOTE_AGAINST, true, &f1, &a1);
+    *lobby_against = a1 != a0;
+}
+
 static void motion_card(Game *g, const Motion *m) {
     PendingEvent *e = queue_event(g, EV_COUNCIL, -1);
     if (!e) return;
     e->motion = *m;
-    const LawDef *law = &LAWS[m->law];
     snprintf(e->title, sizeof e->title, "The council meets");
+    if (m->kind != MOTION_LAW) {
+        const char *name = g->factions[m->subject].name;
+        e->subject = head_of(g, m->subject) ? g->factions[m->subject].head : -1;
+        if (m->kind == MOTION_READMIT)
+            snprintf(e->text, sizeof e->text, "%s left the federation and asks to come back. If the members agree, it sits on the council again and may not fight any member.", name);
+        else
+            snprintf(e->text, sizeof e->text, "%s was attacked by an outsider and asks the federation to go to war as one. If the motion passes, every member joins the war, you included.", name);
+        add_motion_choice(g, e, "Vote for", VOTE_FOR, false);
+        add_motion_choice(g, e, "Vote against", VOTE_AGAINST, false);
+        add_motion_choice(g, e, "Abstain", VOTE_ABSTAIN, false);
+        return;
+    }
+    const LawDef *law = &LAWS[m->law];
     char name[32], now[32], to[32];
     snprintf(name, sizeof name, "%s", law->name);
     lower_first(name);
@@ -176,14 +210,8 @@ static void motion_card(Game *g, const Motion *m) {
     if (m->proposer == g->player) snprintf(who, sizeof who, "You propose");
     else snprintf(who, sizeof who, "%s proposes", g->factions[m->proposer].name);
     snprintf(e->text, sizeof e->text, "%s to change %s from %s to %s. %s", who, name, now, to, law->options[m->option].effect);
-    /* Lobbying is offered only where it would move seats. */
-    int f0, a0, f1, a1, f2, a2;
-    tally_motion(m, VOTE_FOR, false, &f0, &a0);
-    tally_motion(m, VOTE_FOR, true, &f1, &a1);
-    bool lobby_for = f1 != f0;
-    tally_motion(m, VOTE_AGAINST, false, &f0, &a0);
-    tally_motion(m, VOTE_AGAINST, true, &f2, &a2);
-    bool lobby_against = a2 != a0;
+    bool lobby_for, lobby_against;
+    lobby_options(m, &lobby_for, &lobby_against);
     if (m->proposer == g->player) {
         add_motion_choice(g, e, "Call the vote", VOTE_FOR, false);
         if (lobby_for) add_motion_choice(g, e, "Lobby the waverers, then vote", VOTE_FOR, true);
@@ -197,6 +225,58 @@ static void motion_card(Game *g, const Motion *m) {
         if (lobby_against) add_motion_choice(g, e, "Lobby the waverers, vote against", VOTE_AGAINST, true);
         add_motion_choice(g, e, "Abstain", VOTE_ABSTAIN, false);
     }
+}
+
+static double aggression_of(const Game *g, int f) {
+    const Person *h = head_of(g, f);
+    return h ? temper_aggression(h) : 0;
+}
+
+Motion readmit_motion(const Game *g, int f) {
+    Motion m;
+    memset(&m, 0, sizeof m);
+    m.kind = MOTION_READMIT, m.subject = (int8_t)f, m.proposer = (int8_t)f;
+    for (int v = 0; v < g->faction_count; v++) {
+        if (v == f || v == g->player || !in_play(g, v) || !g->factions[v].member) continue;
+        m.votes[v].seats = (int8_t)seats_of(g, v);
+        vote_of(opinion_of(g, v, f) + 1, &m.votes[v].vote, &m.votes[v].wavering);
+    }
+    m.player_seats = (int8_t)(sitting(g) && f != g->player ? seats_of(g, g->player) : 0);
+    return m;
+}
+
+Motion war_motion(const Game *g, const War *w) {
+    Motion m;
+    memset(&m, 0, sizeof m);
+    m.kind = MOTION_WAR, m.subject = w->defender, m.proposer = w->defender, m.war = (int16_t)w->id;
+    for (int v = 0; v < g->faction_count; v++) {
+        if (v == g->player || !in_play(g, v) || !g->factions[v].member) continue;
+        m.votes[v].seats = (int8_t)seats_of(g, v);
+        if (v == w->defender) {
+            m.votes[v].vote = VOTE_FOR;
+            continue;
+        }
+        double score = opinion_of(g, v, w->defender) - opinion_of(g, v, w->attacker) / 2.0 + aggression_of(g, v) * CALL_AGGRESSION + CALL_BIAS -
+                       (in_truce(g, v, w->attacker) ? 30 : 0);
+        vote_of((int)js_round(score), &m.votes[v].vote, &m.votes[v].wavering);
+    }
+    m.player_seats = (int8_t)(sitting(g) && !in_war(w, g->player) ? seats_of(g, g->player) : 0);
+    return m;
+}
+
+bool put_to_council(Game *g, const Motion *m, SeasonReport *rep) {
+    char what[96];
+    if (m->kind == MOTION_READMIT) snprintf(what, sizeof what, "letting %s back into the federation", g->factions[m->subject].name);
+    else snprintf(what, sizeof what, "going to war for %s", g->factions[m->subject].name);
+    if (sitting(g) && m->player_seats > 0) {
+        motion_card(g, m);
+        news(rep, "The council meets on %s.", what);
+        return false;
+    }
+    int fs, as;
+    tally_motion(m, VOTE_ABSTAIN, false, &fs, &as);
+    news(rep, "The council voted on %s: %s, %d seats to %d.", what, fs > as ? "passed" : "failed", fs, as);
+    return fs > as;
 }
 
 /* The change a house would most like to make, if any. */

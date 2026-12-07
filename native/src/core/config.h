@@ -179,4 +179,76 @@
 #define BELIEF_LEAN 15          /* how far shared or opposed beliefs move one head's view of another house */
 #define OPINION_KEPT_ON_SUCCESSION 0.5
 
+/* The federation: leaving and coming back. */
+#define LEAVE_OPINION (-20)       /* every member's opinion of a house that leaves */
+#define REJOIN_AFTER 8            /* seasons out, at peace with every member, before asking back */
+#define ANSWERED_OPINION 15       /* the attacked member's opinion of one that joins its war */
+#define CALL_AGGRESSION 30        /* a member's vote on a call to arms leans with its aggression times this */
+#define CALL_BIAS (-10)
+
+/* --- Armies and war (src/data/war.ts) ---------------------------------------------------------- */
+
+#define TROOP_CREDITS 30
+#define TROOP_UPKEEP 3
+#define DRONE_CREDITS 60
+#define DRONE_PARTS 2
+#define DRONE_UPKEEP 2
+#define DRONE_STRENGTH 1.5
+#define COMMAND_PER_WAR 0.04      /* strength per point of the commander's war skill */
+#define DEFENCE 1.25              /* defenders' advantage */
+#define HALL_DEFENCE 1.5          /* ...behind a hall's walls */
+#define WAR_LUCK 0.25             /* each side's strength is scaled by up to this much either way */
+#define WINNER_LOSS_LO 0.1
+#define WINNER_LOSS_HI 0.2
+#define LOSER_LOSS_LO 0.3
+#define LOSER_LOSS_HI 0.45
+#define SIEGE_WINS 2              /* siege battles won before a holding falls */
+#define HALL_SIEGE_WINS 3
+#define COMMANDER_DEATH 0.05
+#define COMMANDER_DEATH_IF_LOST 0.12
+#define NO_CLAIM_INFLUENCE 20     /* declaring war without a claim, under the open law */
+#define NO_CLAIM_OPINION (-10)
+#define WAR_OPINION (-50)         /* opinion of the house that declares war on you */
+#define PEACE_OPINION 10
+#define TRUCE_SEASONS 8
+#define SCORE_BATTLE_WON 10
+#define SCORE_BATTLE_LOST (-10)
+#define SCORE_CAPTURE 35
+#define SCORE_HALL_CAPTURE 50
+#define SCORE_RAID_LOST (-20)
+#define SCORE_RAID_REPELLED 10
+#define WAR_MOOD (-2)             /* colonist mood each season you are at war */
+#define WAR_DEMAND 0.3            /* wartime demand for alloy and parts, as a share of market volume */
+#define RAID_CHANCE_LO 0.25       /* a season, at aggression 0 and 1 */
+#define RAID_CHANCE_HI 0.7
+#define RAID_MIN_TROOPS 4
+#define WHITE_PEACE_SCORE (-10)
+#define WHITE_PEACE_AFTER 6
+#define TRIBUTE_SCORE 40
+#define TRIBUTE_SHARE 0.25
+#define OFFER_SCORE 50            /* a house losing this badly offers terms; winning this well, demands them */
+#define DEMAND_SCORE (-50)
+#define DEMAND_TRIBUTE 300
+#define LOOT_SHARE 0.15           /* of the loser's treasury, when a holding falls; its hall */
+#define HALL_LOOT_SHARE 0.3
+
+/* How the computer's houses make war. */
+#define AI_DECLARE_CHANCE 0.15    /* a season, at aggression 1 with one reason */
+#define AI_WAR_STRENGTH 1.2       /* its army against the target's home guard, before it dares */
+#define AI_WAR_MIN_TROOPS 6
+#define AI_WAR_REACH 4            /* the target's land within this many hexes of its own */
+#define AI_HATRED (-40)           /* hatred enough to be a reason on its own */
+#define AI_MARCH_AT 0.9           /* marches on a holding when its army is this share of the defence there */
+#define AI_PEACE_AFTER 12         /* wars between other factions end in white peace after this, if no one is winning */
+#define AI_AT_WAR_TROOPS 1.5
+/* Rival troops. */
+#define RIVAL_KEEP_COLONISTS 8    /* kept at work, whatever troops it wants */
+#define RIVAL_WORK_SHARE 0.6
+#define RIVAL_START_TROOPS 8
+#define RIVAL_TROOPS_PER_AGGRESSION 12
+#define RIVAL_LANDED_TROOP_SHARE 0.5
+#define RIVAL_FULL_TROOPS_AT 12   /* buildings before it wants its full troops */
+#define RIVAL_TROOP_UPKEEP 2
+#define RIVAL_RECRUIT_ABOVE 1200
+
 #endif

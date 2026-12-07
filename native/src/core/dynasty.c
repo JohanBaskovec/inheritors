@@ -584,6 +584,10 @@ static void matches(Game *g, int f) {
     }
 }
 
+void rival_head_died(Game *g, int f, int dead) {
+    if (f >= 0 && f < g->faction_count && g->factions[f].head == dead) succeed(g, f, dead);
+}
+
 void rival_family_season(Game *g, int f) {
     Faction *house = &g->factions[f];
     if (!house->used || house->gone || house->head < 0) return;

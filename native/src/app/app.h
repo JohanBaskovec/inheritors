@@ -45,6 +45,16 @@ enum {
     A_HOUSE_CLOSE,
     /* arg: law * 4 + option */
     A_PROPOSE,
+    A_RECRUIT,   /* arg: how many */
+    A_DRONES,    /* arg: how many */
+    A_DISBAND,   /* arg: how many troops */
+    A_COMMANDER, /* arg: person, or -1 */
+    A_BESIEGE,   /* the selected hex */
+    A_RECALL,
+    A_DECLARE,   /* arg: faction */
+    A_PEACE,     /* arg: faction * 4 + terms */
+    A_LEAVE_FEDERATION,
+    A_REJOIN,
 };
 
 /* Market order buttons pack the good, side, field and step into one number. */

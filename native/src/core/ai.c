@@ -160,6 +160,8 @@ static bool place(Game *g, int f, int b, PlaceOpts o) {
 
 static bool in_reach(Game *g, int f, int b) { return place(g, f, b, (PlaceOpts){.probe = true, .use_budget = true, .budget = 1 << 30}); }
 
+bool ai_room_to_grow(Game *g, int f) { return in_reach(g, f, B_HABITAT); }
+
 /* --- What it wants ------------------------------------------------------------------------- */
 
 /* Its belief's lines of production that it can build here; food if none. */

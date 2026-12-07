@@ -430,6 +430,15 @@ void mapview_draw(MapView *m, SDL_Renderer *r, const Game *g, const uint8_t *vis
             rect(&p, 1.28f, -1.48f, 1.42f, -0.92f, RGB(0xffffff));
         }
     }
+    /* Sieges you lay, and sieges laid to you: a red ring on the holding. */
+    for (int f = 0; f < g->faction_count; f++) {
+        int t = g->factions[f].army.target;
+        if (t < 0 || g->factions[f].gone || (f != g->player && w->tiles[t].owner != g->player)) continue;
+        float x, y;
+        tile_screen(m, w, t, width, height, &x, &y);
+        float thick = fmaxf(2.0f * s, 1.5f * m->ui_scale);
+        ring(&b, x, y, (float)R * s * 0.86f + thick * 0.5f, (float)R * s * 0.86f - thick * 0.5f, RGB(0xe0525a));
+    }
     if (selected >= 0) {
         float x, y;
         tile_screen(m, w, selected, width, height, &x, &y);

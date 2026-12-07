@@ -116,7 +116,7 @@ static void top_bar(App *a, int top) {
             }
             button(a, CLAY_STRING("Menu"), A_MENU, 0, true, BTN_QUIET);
             button(a, CLAY_STRING("Undo"), A_UNDO, 0, a->undo_count > 0, BTN_NORMAL);
-            if (g->over) button(a, CLAY_STRING("Line ended"), A_END_TURN, 0, false, BTN_PRIMARY);
+            if (g->over) button(a, CLAY_STRING("Game over"), A_END_TURN, 0, false, BTN_PRIMARY);
             else if (g->event_count) button(a, ui_str(ui, "Decide (%d)", g->event_count), A_END_TURN, 0, true, BTN_PRIMARY);
             else button(a, CLAY_STRING("End turn"), A_END_TURN, 0, true, BTN_PRIMARY);
         }
@@ -323,6 +323,40 @@ static void build_option(App *a, int i, int b) {
     }
 }
 
+/* Sieges at a holding: yours, or one laid to you. */
+static void siege_lines(App *a, int i) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    const Tile *t = &g->world.tiles[i];
+    int me = g->player;
+    if (t->owner == me) {
+        for (int f = 0; f < g->faction_count; f++) {
+            const Army *x = &g->factions[f].army;
+            if (f == me || x->target != i || g->factions[f].gone) continue;
+            int need = wins_to_take(g, i);
+            text(ui, ui_str(ui, "Under siege by %s: %d of %d battles lost. Your guard here: %.0f against their %.0f.", g->factions[f].name, x->siege, need,
+                            defence_at(g, i), field_strength(g, f)),
+                 FONT_BODY, COLOR_BAD);
+        }
+        return;
+    }
+    if (t->owner < 0 || !war_between_c(g, me, t->owner)) return;
+    const Army *mine = &player_c(g)->army;
+    int need = wins_to_take(g, i);
+    if (mine->target == i) {
+        text(ui, ui_str(ui, "Your army besieges it: %d of %d battles won. Their guard: %.0f against your %.0f.", mine->siege, need, defence_at(g, i),
+                        field_strength(g, me)),
+             FONT_BODY, COLOR_AMBER);
+        CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Recall the army"), A_RECALL, 0, true, BTN_NORMAL); }
+        return;
+    }
+    text(ui, ui_str(ui, "At war with you. Its guard here: %.0f against your army's %.0f. It falls after %d won battles.", defence_at(g, i), field_strength(g, me), need),
+         FONT_BODY, COLOR_TEXT);
+    const char *why = can_besiege(g, i);
+    CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Besiege"), A_BESIEGE, 0, !why, BTN_PRIMARY); }
+    if (why) text(ui, ui_str(ui, "%s.", why), FONT_SMALL, COLOR_MUTED);
+}
+
 static void hex_sheet(App *a, float max_h) {
     Ui *ui = &a->ui;
     Game *g = a->game;
@@ -359,6 +393,7 @@ static void hex_sheet(App *a, float max_h) {
                     text(ui, CLAY_STRING("Held by"), FONT_SMALL, COLOR_MUTED);
                     button(a, ui_str(ui, "%s", g->factions[t->owner].name), A_HOUSE, t->owner, true, BTN_NORMAL);
                 }
+            if (t->building) siege_lines(a, i);
             if (t->building) building_card(a, i);
             if (t->road) {
                 divider(ui);
@@ -630,6 +665,11 @@ static void report(App *a, float max_h) {
             heading(ui, "The family");
             for (int k = 0; k < r->family_count; k++) text(ui, ui_str(ui, "%s", r->family[k]), FONT_BODY, COLOR_TEXT);
         }
+        if (r->war_count) {
+            divider(ui);
+            heading(ui, "War");
+            for (int k = 0; k < r->war_count; k++) text(ui, ui_str(ui, "%s", r->war[k]), FONT_BODY, COLOR_TEXT);
+        }
         if (r->politics_count || r->influence) {
             divider(ui);
             heading(ui, "The council");
@@ -900,6 +940,7 @@ static void character(App *a, float max_h) {
             if (show) {
                 CLAY({.layout = {.childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
                     button(a, ui_str(ui, "Find a match" DOT "%d cr", MATCHMAKER_FEE), A_MATCH, id, !why, BTN_NORMAL);
+                    if (can_command(g, id) && player_c(g)->army.commander != id) button(a, CLAY_STRING("Lead the army"), A_COMMANDER, id, true, BTN_NORMAL);
                 }
                 if (why) text(ui, ui_str(ui, "%s", why), FONT_SMALL, COLOR_MUTED);
                 else text(ui, CLAY_STRING("A matchmaker finds a specialist from the colony's notable families. You can still say no."), FONT_SMALL, COLOR_MUTED);
@@ -947,7 +988,7 @@ static void choice_button(App *a, int k) {
     }
 }
 
-static bool about_a_person(int def) { return def == EV_FATE || def == EV_EDUCATION || def == EV_ILLNESS || def == EV_PROPOSAL || def == EV_PRODIGY || def == EV_ANCESTOR; }
+static bool about_a_person(int def) { return def == EV_FATE || def == EV_EDUCATION || def == EV_ILLNESS || def == EV_PROPOSAL || def == EV_PRODIGY || def == EV_ANCESTOR || def == EV_WAR; }
 
 static void portrait_with_name(App *a, const Person *c, float size, bool bold) {
     Ui *ui = &a->ui;
@@ -1026,7 +1067,7 @@ static void game_over(App *a, float max_h) {
     Ui *ui = &a->ui;
     Game *g = a->game;
     SHEET_BEGIN(a, "Over", max_h) {
-        text(ui, CLAY_STRING("The line has ended"), FONT_TITLE, COLOR_AMBER);
+        text(ui, CLAY_STRING("The end of the house"), FONT_TITLE, COLOR_AMBER);
         text(ui, ui_str(ui, "%s", g->over_reason), FONT_BODY, COLOR_TEXT);
         text(ui, ui_str(ui, "The house lasted %d years and ended with %d credits.", g->turn / 4, player_c(g)->credits), FONT_BODY, COLOR_MUTED);
         heading(ui, "Last pages of the chronicle");
@@ -1096,7 +1137,9 @@ static void council(App *a) {
         stat(a, ui_str(ui, "%s, year %d", season_name(session), year_of(session)).chars, "next session");
     }
     text(ui, ui_str(ui, "Seats come from credits, land and influence (up to %d). Every spring the council votes on one law. Proposing a change costs %d influence; lobbying wavering houses during a vote costs %d.", SEAT_CAP, PROPOSE_COST, LOBBY_COST), FONT_SMALL, COLOR_MUTED);
-    if (g->proposal_law >= 0)
+    if (!me->member)
+        text(ui, CLAY_STRING("Outside the federation, your house has no seat on the council and cannot propose laws."), FONT_SMALL, COLOR_AMBER);
+    else if (g->proposal_law >= 0)
         text(ui, ui_str(ui, "Your motion at the next session: %s: %s.", LAWS[g->proposal_law].name, LAWS[g->proposal_law].options[g->proposal_option].name), FONT_BODY, COLOR_AMBER);
     else if (me->influence < PROPOSE_COST)
         text(ui, ui_str(ui, "You need %d influence to propose a change; you have %d.", PROPOSE_COST, me->influence), FONT_SMALL, COLOR_MUTED);
@@ -1115,11 +1158,147 @@ static void council(App *a) {
     }
 }
 
+static const char *plural(App *a, int n, const char *word) { return ui_str(&a->ui, "%d %s%s", n, word, n == 1 ? "" : "s").chars; }
+
+static void army_panel(App *a) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    const Faction *me = player_c(g);
+    const Army *x = &me->army;
+    text(ui, CLAY_STRING("Your army"), FONT_TITLE, COLOR_TEXT);
+    CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
+        stat(a, ui_str(ui, "%d", x->troops).chars, "troops");
+        stat(a, ui_str(ui, "%d", x->drones).chars, "drones");
+        stat(a, ui_str(ui, "%.0f", field_strength(g, g->player)).chars, "strength");
+    }
+    const Person *c = commander_of(g, g->player);
+    if (c) {
+        int s[SKILL_COUNT];
+        effective_skills(c, s);
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) {
+                text(ui, ui_str(ui, "Led by %s (war %d: +%d%% strength).", c->name, s[SK_WAR], (int)(s[SK_WAR] * COMMAND_PER_WAR * 100 + 0.5)), FONT_BODY, COLOR_TEXT);
+            }
+            button(a, CLAY_STRING("Relieve"), A_COMMANDER, -1, true, BTN_QUIET);
+        }
+    } else text(ui, CLAY_STRING("No one leads it. Any grown member of the family can, from their character sheet; their war skill adds strength."), FONT_SMALL, COLOR_MUTED);
+    if (x->target >= 0) {
+        const Tile *t = &g->world.tiles[x->target];
+        int need = wins_to_take(g, x->target);
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) {
+                text(ui, ui_str(ui, "Besieging %s's %s: %d of %d battles won. Only drones guard home.", t->owner >= 0 ? g->factions[t->owner].name : "an enemy",
+                                BUILDINGS[t->building].name, x->siege, need),
+                     FONT_BODY, COLOR_AMBER);
+            }
+            button(a, CLAY_STRING("Show"), A_GOTO, x->target, true, BTN_NORMAL);
+            button(a, CLAY_STRING("Recall"), A_RECALL, 0, true, BTN_NORMAL);
+        }
+    } else if (x->troops + x->drones) text(ui, CLAY_STRING("At home, guarding your buildings. To lay a siege, tap an enemy holding on the map."), FONT_SMALL, COLOR_MUTED);
+    CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6), .layoutDirection = CLAY_LEFT_TO_RIGHT}}) {
+        button(a, ui_str(ui, "Recruit 1" DOT "%d cr", TROOP_CREDITS), A_RECRUIT, 1, !can_recruit(g, 1), BTN_NORMAL);
+        button(a, ui_str(ui, "5" DOT "%d cr", 5 * TROOP_CREDITS), A_RECRUIT, 5, !can_recruit(g, 5), BTN_NORMAL);
+        button(a, ui_str(ui, "Drone" DOT "%d cr, %d parts", DRONE_CREDITS, DRONE_PARTS), A_DRONES, 1, !can_build_drones(g, 1), BTN_NORMAL);
+    }
+    if (x->troops) CLAY({.layout = {.childGap = ui_px(ui, 6)}}) { button(a, CLAY_STRING("Send a troop home"), A_DISBAND, 1, true, BTN_QUIET); }
+    text(ui, ui_str(ui, "Troops are colonists taken from work and cost %d credits a season; drones cost machine parts and %d a season, and stay home to guard during a siege. Upkeep now: %d credits a season.", TROOP_UPKEEP, DRONE_UPKEEP, x->troops * TROOP_UPKEEP + x->drones * DRONE_UPKEEP),
+         FONT_SMALL, COLOR_MUTED);
+}
+
+static const char *side_names(App *a, uint8_t mask, int but) {
+    Game *g = a->game;
+    char out[160] = "";
+    for (int f = 0; f < g->faction_count; f++) {
+        if (!(mask >> f & 1) || f == but) continue;
+        snprintf(out + strlen(out), sizeof out - strlen(out), "%s%s", out[0] ? ", " : "", f == g->player ? "you" : g->factions[f].name);
+    }
+    return ui_str(&a->ui, "%s", out).chars;
+}
+
+static void war_rows(App *a) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    int me = g->player;
+    bool any = false, others = false;
+    for (int k = 0; k < WAR_MAX; k++) any |= g->wars[k].on && in_war(&g->wars[k], me), others |= g->wars[k].on && !in_war(&g->wars[k], me);
+    if (!any && !others) return;
+    divider(ui);
+    text(ui, CLAY_STRING("Wars"), FONT_TITLE, COLOR_TEXT);
+    for (int k = 0; k < WAR_MAX; k++) {
+        const War *w = &g->wars[k];
+        if (!w->on || !in_war(w, me)) continue;
+        int foe = opponent_of(w, me), score = score_for(w, me), seasons = g->turn - w->since;
+        const char *how = w->attacker == me ? "your war" : w->defender == me ? "they attacked" : "you joined";
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
+            text(ui, ui_str(ui, "%s", g->factions[foe].name), FONT_BOLD, g->factions[foe].color);
+            text(ui, ui_str(ui, DOT "%s" DOT "%s", how, plural(a, seasons, "season")), FONT_SMALL, COLOR_MUTED);
+        }
+        uint8_t mine = (w->attackers >> me & 1) ? w->attackers : w->defenders, theirs = foes_in(w, me);
+        const char *allies = side_names(a, mine, me), *foes = side_names(a, theirs, foe);
+        if (allies[0] || foes[0])
+            text(ui, ui_str(ui, "%s%s%s%s%s", allies[0] ? "With you: " : "", allies, allies[0] ? ". " : "", foes[0] ? "With them: " : "", foes[0] ? foes : ""), FONT_SMALL, COLOR_MUTED);
+        text(ui, ui_str(ui, "War score %s. Taking holdings and winning battles raise it; raids on you lower it.", signed_num(ui, score)), FONT_SMALL,
+             score > 0 ? COLOR_GOOD : score < 0 ? COLOR_BAD : COLOR_MUTED);
+        PeaceTerms t;
+        peace_terms(g, foe, &t);
+        if (!t.whole) text(ui, CLAY_STRING("You don't lead this war: peace is a separate peace, and the war goes on without you."), FONT_SMALL, COLOR_MUTED);
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
+            button(a, CLAY_STRING("Offer peace"), A_PEACE, foe * 4 + PEACE_WHITE, t.white, BTN_NORMAL);
+            if (t.tribute >= 0) button(a, ui_str(ui, "Demand %d cr", t.tribute), A_PEACE, foe * 4 + PEACE_TRIBUTE, true, BTN_NORMAL);
+            button(a, ui_str(ui, "Pay %d cr", t.yield_cost), A_PEACE, foe * 4 + PEACE_YIELD, player_c(g)->credits >= t.yield_cost, BTN_DANGER);
+        }
+        if (!t.white) text(ui, ui_str(ui, "They think they can still win; they would take white peace once the score is even, or after %d seasons not far behind.", WHITE_PEACE_AFTER), FONT_SMALL, COLOR_MUTED);
+        if (t.tribute < 0) text(ui, ui_str(ui, "They pay tribute once the score is +%d.", TRIBUTE_SCORE), FONT_SMALL, COLOR_MUTED);
+        gap(ui, 4);
+    }
+    if (others) {
+        text(ui, CLAY_STRING("Elsewhere on the planet"), FONT_BOLD, COLOR_TEXT);
+        for (int k = 0; k < WAR_MAX; k++) {
+            const War *w = &g->wars[k];
+            if (!w->on || in_war(w, me)) continue;
+            text(ui, ui_str(ui, "%s against %s, %s; %s.", side_names(a, w->attackers, -1), side_names(a, w->defenders, -1), plural(a, g->turn - w->since, "season"),
+                            w->score > 20 ? "the attackers are winning" : w->score < -20 ? "the defenders are winning" : "neither side is winning"),
+                 FONT_SMALL, COLOR_MUTED);
+        }
+    }
+}
+
+static void federation_panel(App *a) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    bool inside = player_c(g)->member;
+    divider(ui);
+    text(ui, CLAY_STRING("The federation"), FONT_TITLE, COLOR_TEXT);
+    char members[200] = "";
+    for (int f = 0; f < g->faction_count; f++)
+        if (g->factions[f].used && !g->factions[f].gone && g->factions[f].member)
+            snprintf(members + strlen(members), sizeof members - strlen(members), "%s%s", members[0] ? ", " : "", f == g->player ? "you" : g->factions[f].name);
+    text(ui, ui_str(ui, "The founding houses' democratic alliance: its members sit on the council, share its taxes and laws, and never fight each other. Members: %s.", members[0] ? members : "none"),
+         FONT_SMALL, COLOR_MUTED);
+    for (int f = 0; f < g->faction_count; f++)
+        if (f != g->player && g->factions[f].used && !g->factions[f].gone && !g->factions[f].member)
+            text(ui, ui_str(ui, "%s has left the federation: it may fight anyone, and anyone may fight it.", g->factions[f].name), FONT_SMALL, COLOR_BAD);
+    if (inside) {
+        const char *why = can_leave_federation(g);
+        CLAY({.layout = {.childGap = ui_px(ui, 6)}}) { button(a, CLAY_STRING("Leave the federation"), A_LEAVE_FEDERATION, 0, !why, BTN_DANGER); }
+        text(ui, ui_str(ui, "Leaving frees you to fight its members, but costs your council seats, its tax share and %d opinion with every member.", -LEAVE_OPINION), FONT_SMALL, COLOR_MUTED);
+    } else {
+        const char *why = rejoin_blocked(g, g->player);
+        CLAY({.layout = {.childGap = ui_px(ui, 6)}}) { button(a, CLAY_STRING("Ask to come back"), A_REJOIN, 0, !why, BTN_NORMAL); }
+        text(ui, ui_str(ui, "Outside the federation you have no seat and pay no trade tax, and its law of war doesn't bind you. You may ask to come back after %d seasons at peace with every member, if most members think well of you.%s%s%s", REJOIN_AFTER, why ? " " : "", why ? why : "", why ? "." : ""),
+             FONT_SMALL, COLOR_MUTED);
+    }
+}
+
 static void houses(App *a, float max_h) {
     Ui *ui = &a->ui;
     Game *g = a->game;
     SHEET_BEGIN(a, "Houses", max_h) {
         council(a);
+        divider(ui);
+        army_panel(a);
+        war_rows(a);
+        federation_panel(a);
         divider(ui);
         text(ui, CLAY_STRING("The founding houses"), FONT_TITLE, COLOR_TEXT);
         text(ui, CLAY_STRING("Four rival houses landed with yours. Each builds, trades and grows by the same rules, and acts as its head does: what it stands for and how readily it arms or schemes come from who leads it."), FONT_SMALL, COLOR_MUTED);
@@ -1138,6 +1317,7 @@ static void houses(App *a, float max_h) {
                 CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 2)}}) {
                     CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
                         CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) { text(ui, ui_str(ui, "%s", h->name), FONT_BOLD, h->color); }
+                        if (war_between_c(g, g->player, f)) text(ui, CLAY_STRING("at war"), FONT_BOLD, COLOR_BAD);
                         text(ui, ui_str(ui, "%s %s", opinion_word(o), signed_num(ui, o)), FONT_SMALL, o >= 10 ? COLOR_GOOD : o <= -10 ? COLOR_BAD : COLOR_MUTED);
                     }
                     if (lead) {
@@ -1146,7 +1326,8 @@ static void houses(App *a, float max_h) {
                         text(ui, ui_str(ui, "%s" DOT "%s" DOT "%s", lead->name, AGENDAS[lead->belief].name, temper), FONT_SMALL, COLOR_MUTED);
                     }
                     int seats = seats_of(g, f);
-                    text(ui, ui_str(ui, "%d colonists" DOT "%d buildings" DOT "%s" DOT "%d seat%s", h->population, buildings_of(g, f), wealth_word(h->credits), seats, seats == 1 ? "" : "s"),
+                    text(ui, ui_str(ui, "%d colonists" DOT "%d buildings" DOT "%s" DOT "%d troops" DOT "%s", h->population, buildings_of(g, f), wealth_word(h->credits),
+                                    h->army.troops, h->member ? plural(a, seats, "seat") : "outside the federation"),
                          FONT_SMALL, COLOR_MUTED);
                 }
             }
@@ -1194,6 +1375,20 @@ static void house_card(App *a, float max_h) {
             for (int k = 0; k < AGENDAS[lead->belief].focus_count; k++) focus_line[nf++] = AGENDAS[lead->belief].focus[k];
         static const char *PRODUCT[PROD_COUNT] = {"alloy", "machine parts", "food"};
         if (nf) text(ui, ui_str(ui, "Builds its colony around %s%s%s.", PRODUCT[focus_line[0]], nf > 1 ? " and " : "", nf > 1 ? PRODUCT[focus_line[1]] : ""), FONT_SMALL, COLOR_MUTED);
+        /* Its army, and war or peace with you. */
+        text(ui, ui_str(ui, "%s, %s. Its guard at home: %.0f; your army: %.0f.%s", plural(a, h->army.troops, "troop"), plural(a, h->army.drones, "drone"),
+                        home_strength(g, f), field_strength(g, g->player), h->member ? "" : " It has left the federation."),
+             FONT_SMALL, COLOR_MUTED);
+        const War *w = war_between_c(g, g->player, f);
+        if (w) {
+            text(ui, ui_str(ui, "At war with you: score %s. Make peace from the Houses tab; lay sieges from the map.", signed_num(ui, score_for(w, g->player))), FONT_BODY, COLOR_BAD);
+        } else {
+            const char *why = can_declare_war(g, f);
+            CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Declare war"), A_DECLARE, f, !why, BTN_DANGER); }
+            if (why) text(ui, ui_str(ui, "%s.", why), FONT_SMALL, COLOR_MUTED);
+            else if (!(g->claims >> f & 1) && player_c(g)->member)
+                text(ui, ui_str(ui, "Without a claim this costs %d influence, and every other house thinks %d less of you.", NO_CLAIM_INFLUENCE, -NO_CLAIM_OPINION), FONT_SMALL, COLOR_MUTED);
+        }
         if ((g->world.tiles[h->capital].explored >> g->player) & 1)
             CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Show on map"), A_GOTO, h->capital, true, BTN_NORMAL); }
         else text(ui, CLAY_STRING("Nobody from your house has seen its seat yet."), FONT_SMALL, COLOR_MUTED);
@@ -1389,6 +1584,42 @@ void app_press(App *a, int action, int arg) {
         a->show_events = false;
         break;
     case A_HOUSE_CLOSE: a->house = -1; break;
+    case A_RECRUIT:
+    case A_DRONES:
+    case A_DISBAND:
+    case A_COMMANDER:
+    case A_BESIEGE:
+    case A_RECALL:
+    case A_DECLARE:
+    case A_PEACE:
+    case A_LEAVE_FEDERATION:
+    case A_REJOIN: {
+        push_undo(a);
+        const char *e = NULL;
+        switch (action) {
+        case A_RECRUIT: e = do_recruit(g, arg); break;
+        case A_DRONES: e = do_build_drones(g, arg); break;
+        case A_DISBAND: e = do_disband(g, false, arg); break;
+        case A_COMMANDER: e = do_set_commander(g, arg); break;
+        case A_BESIEGE: e = do_besiege(g, a->selected); break;
+        case A_RECALL: e = do_recall(g); break;
+        case A_DECLARE: e = do_declare_war(g, arg); break;
+        case A_PEACE: e = do_make_peace(g, arg / 4, arg % 4); break;
+        case A_LEAVE_FEDERATION: e = do_leave_federation(g); break;
+        case A_REJOIN: e = do_ask_rejoin(g); break;
+        }
+        if (e) {
+            a->undo_count--;
+            snprintf(a->toast, sizeof a->toast, "%s", e);
+            break;
+        }
+        a->toast[0] = 0;
+        /* A declaration may bring a council card; show it. */
+        if (g->event_count) a->show_events = true;
+        app_refresh(a);
+        app_save(a);
+        break;
+    }
     case A_PROPOSE: {
         push_undo(a);
         const char *e = do_propose(g, arg / 4, arg % 4);

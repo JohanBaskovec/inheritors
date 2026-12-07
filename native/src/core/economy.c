@@ -701,6 +701,13 @@ void end_turn(Game *g) {
     for (int f = 0; f < g->faction_count; f++) {
         if (f != g->player && g->factions[f].used && !g->factions[f].gone) blank_report(g, f, &reports[k++]);
     }
+    /* Wars drive up demand for alloy and parts. */
+    bool war = false;
+    for (int k = 0; k < WAR_MAX; k++) war |= g->wars[k].on;
+    if (war) {
+        g->market.spent[RES_ALLOY] += (int)js_round(RESOURCES[RES_ALLOY].volume * WAR_DEMAND);
+        g->market.spent[RES_PARTS] += (int)js_round(RESOURCES[RES_PARTS].volume * WAR_DEMAND);
+    }
     house_seasons(g, reports);
     SeasonReport *rep = &reports[0];
     for (int r = 0; r < RES_COUNT; r++) {
@@ -714,6 +721,7 @@ void end_turn(Game *g) {
     for (int f = 0; f < g->faction_count; f++)
         if (f != g->player) rival_family_season(g, f);
     politics_season(g, rep);
+    if (!g->over) war_season(g, rep);
     if (!g->over) roll_random_event(g);
     rep->credits_after = player(g)->credits;
     g->report = *rep;

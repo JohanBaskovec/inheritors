@@ -106,6 +106,8 @@ static void new_house(Game *g, int f, const char *name, uint32_t color, bool ai,
     h->head = -1;
     h->influence = INFLUENCE_START;
     h->member = true;
+    h->army.commander = -1;
+    h->army.target = -1;
     /* Every house starts out selling its alloy, whatever the price. */
     h->orders[RES_ALLOY].sell = (OrderSide){true, 1, 0, 0};
     if (f >= g->faction_count) g->faction_count = f + 1;
@@ -195,6 +197,9 @@ static void new_rivals(Game *g, const int *names, const int *beliefs, const int 
             break;
         }
         found_family(g, f, beliefs[k]);
+        /* Among houses, they land with half the troops their head wants and recruit the rest as they grow. */
+        g->factions[f].army.troops =
+            (int)js_round((RIVAL_START_TROOPS + temper_aggression(head_of(g, f)) * RIVAL_TROOPS_PER_AGGRESSION) * RIVAL_LANDED_TROOP_SHARE);
     }
 }
 

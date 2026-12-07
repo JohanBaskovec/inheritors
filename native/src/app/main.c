@@ -191,18 +191,22 @@ static float sheet_scroll(void) {
 
 /* The game in a few numbers, as JSON. */
 EMSCRIPTEN_KEEPALIVE const char *inh_state(void) {
-    static char out[768];
+    static char out[1024];
     App *a = the_app;
     const Game *g = a->game;
     int buildings = 0;
     for (int i = 0; i < world_size(&g->world); i++) buildings += g->world.tiles[i].owner == g->player && g->world.tiles[i].building;
+    int wars = 0, score = 0;
+    for (int w = 0; w < WAR_MAX; w++)
+        if (g->wars[w].on && in_war(&g->wars[w], g->player)) wars++, score = score_for(&g->wars[w], g->player);
     snprintf(out, sizeof out,
              "{\"turn\":%d,\"credits\":%d,\"population\":%d,\"buildings\":%d,\"selected\":%d,\"tab\":%d,\"report\":%d,\"undo\":%d,"
              "\"seed\":%u,\"loaded\":%d,\"down\":%d,\"scroll\":%.0f,\"events\":%d,\"showing_events\":%d,\"person\":%d,\"over\":%d,"
-             "\"people\":%d,\"head\":%d,\"house\":%d,\"influence\":%d,\"proposal\":%d,\"laws\":\"%d%d%d%d%d\",\"toast\":\"%.80s\"}",
+             "\"people\":%d,\"head\":%d,\"house\":%d,\"influence\":%d,\"proposal\":%d,\"laws\":\"%d%d%d%d%d\",\"member\":%d,\"troops\":%d,\"target\":%d,\"siege\":%d,\"wars\":%d,\"score\":%d,\"toast\":\"%.80s\"}",
              g->turn, player_c(g)->credits, player_c(g)->population, buildings, a->selected, a->tab, a->show_report, a->undo_count,
              g->world.seed, a->loaded, a->down, sheet_scroll(), g->event_count, a->show_events, a->person, g->over, g->people_count,
-             player_c(g)->head, a->house, player_c(g)->influence, g->proposal_law, g->laws[0], g->laws[1], g->laws[2], g->laws[3], g->laws[4], a->toast);
+             player_c(g)->head, a->house, player_c(g)->influence, g->proposal_law, g->laws[0], g->laws[1], g->laws[2], g->laws[3], g->laws[4],
+             player_c(g)->member, player_c(g)->army.troops, player_c(g)->army.target, player_c(g)->army.siege, wars, score, a->toast);
     return out;
 }
 #endif
@@ -256,7 +260,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     update_size(a);
 
     uint32_t seed = 0;
-    int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1;
+    int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, war = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1;
     bool want_demo = false, want_report = false, want_menu = false;
     for (int k = 1; k < argc; k++) {
         const char *next = k + 1 < argc ? argv[k + 1] : "";
@@ -273,6 +277,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         else if (SDL_strcmp(argv[k], "--person") == 0) person = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--house") == 0) house = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--kill") == 0) kill = SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--war") == 0) war = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--years") == 0) years = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--event") == 0) sscanf(next, "%d:%d", &event_def, &event_subject);
     }
@@ -294,6 +299,18 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
 #endif
     if (want_demo) demo(a);
     if (years > 0) live_years(a, years);
+    if (war > 0 && war < a->game->faction_count) {
+        /* Leave the federation, raise troops, see the enemy's seat and declare war, to look at a war. */
+        Game *g = a->game;
+        do_leave_federation(g);
+        player(g)->credits += 20 * TROOP_CREDITS;
+        int n = player(g)->population - 1 < 20 ? player(g)->population - 1 : 20;
+        do_recruit(g, n);
+        for (int i = 0; i < world_size(&g->world); i++)
+            if (hex_distance_i(i, g->factions[war].capital, g->world.width) <= 2) g->world.tiles[i].explored |= (uint8_t)(1u << g->player);
+        do_declare_war(g, war);
+        g->event_count = 0;
+    }
     if (kill >= 0 && kill < a->game->people_count && alive(&a->game->people[kill])) {
         a->game->people[kill].died = (int16_t)a->game->turn;
         handle_death(a->game, kill, NULL);

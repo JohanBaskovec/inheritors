@@ -19,6 +19,7 @@ void test_economy(void);
 void test_dynasty(void);
 void test_rivals(void);
 void test_council(void);
+void test_war(void);
 
 static void test_rng(void) {
     /* The same sequence as the TypeScript game's mulberry32. */
@@ -103,6 +104,7 @@ int main(void) {
     test_dynasty();
     test_rivals();
     test_council();
+    test_war();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

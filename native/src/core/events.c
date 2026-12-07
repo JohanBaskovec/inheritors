@@ -311,6 +311,12 @@ void describe_effect(const Game *g, const PendingEvent *e, const Effect *x, char
     case EF_MARRY: snprintf(out, n, "%s marries %s", who_name(g, x->who), e ? e->suitor.name : "someone"); break;
     case EF_INFLUENCE: snprintf(out, n, "%s influence", s); break;
     case EF_OPINION: snprintf(out, n, "%s opinion %s", x->who >= 0 && x->who < g->faction_count ? g->factions[x->who].name : "A house", s); break;
+    case EF_PEACE:
+        if (x->amount > 0) snprintf(out, n, "Peace with %s, who pay %d credits", g->factions[x->who].name, x->amount);
+        else snprintf(out, n, "Peace with %s", g->factions[x->who].name);
+        break;
+    case EF_READMIT: snprintf(out, n, "%s rejoins the federation", g->factions[x->who].name); break;
+    case EF_JOIN_WAR: snprintf(out, n, "Every member goes to war"); break;
     case EF_LAW: {
         char option[32];
         snprintf(option, sizeof option, "%s", LAWS[x->what].options[x->amount].name);
@@ -327,9 +333,10 @@ void describe_choice(const Game *g, const PendingEvent *e, const Choice *c, char
     char line[160];
     /* A council vote leads with its outcome; the law it changes is in that line. */
     bool council = e && e->def == EV_COUNCIL;
+    /* ...and so does a readmission or a call to arms, whose effect that line names. */
     if (council && c->note[0]) snprintf(out, n, "%s", c->note);
     for (int k = 0; k < c->effect_count; k++) {
-        if (c->effects[k].branch != BRANCH_ALWAYS || (council && c->effects[k].kind == EF_LAW)) continue;
+        if (c->effects[k].branch != BRANCH_ALWAYS || (council && (c->effects[k].kind == EF_LAW || c->effects[k].kind == EF_READMIT || c->effects[k].kind == EF_JOIN_WAR))) continue;
         describe_effect(g, e, &c->effects[k], line, sizeof line);
         if (!line[0]) continue;
         int len = (int)strlen(out);
@@ -432,6 +439,9 @@ static void apply(Game *g, PendingEvent *e, const Choice *ch) {
                 add_chronicle(g, "%s married %s.", name, other);
             }
             break;
+        case EF_PEACE: end_war_with(g, x->who, x->amount); break;
+        case EF_READMIT: rejoin_federation(g, x->who, NULL); break;
+        case EF_JOIN_WAR: federation_joins(g, x->amount, NULL); break;
         case EF_INFLUENCE: me->influence = imax(0, me->influence + x->amount); break;
         case EF_OPINION: shift_opinion(g, x->who, g->player, x->amount); break;
         case EF_LAW: {

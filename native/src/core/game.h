@@ -12,7 +12,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 4
+#define SAVE_VERSION 5
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -83,7 +83,21 @@ typedef struct {
     char politics[REPORT_NEWS][NEWS_LEN];
     int politics_count;
     int influence;
+    /* Battles, raids, wars begun and ended. */
+    char war[REPORT_NEWS][NEWS_LEN];
+    int war_count;
 } SeasonReport;
+
+/* A faction's army: troops are colonists taken from work; drones cost parts and guard at home. */
+typedef struct {
+    int troops, drones;
+    /* A family member leading it, or -1. */
+    int commander;
+    /* The enemy holding it besieges, or -1 when home. */
+    int target;
+    /* Siege battles won there so far. */
+    int siege;
+} Army;
 
 /* A player in the world. Every faction of a kind runs the same rules; the
  * player's is just the one whose orders come from the screen. */
@@ -112,6 +126,9 @@ typedef struct {
     bool member;
     /* Seasons left of a scandal, which costs a council seat. */
     int scandal;
+    Army army;
+    /* When it last left the federation, or was turned away. */
+    int left_turn;
 } Faction;
 
 /* --- People ------------------------------------------------------------------- */
@@ -166,6 +183,9 @@ enum {
     EF_INFLUENCE,  /* amount */
     EF_OPINION,    /* who (a faction): its opinion of you, by amount */
     EF_LAW,        /* what (a law) becomes option `amount` */
+    EF_PEACE,      /* who (a faction): your war with it ends; amount: credits it pays you (negative: you pay) */
+    EF_READMIT,    /* who (a faction) is let back into the federation */
+    EF_JOIN_WAR,   /* amount: the war every member joins */
 };
 
 /* Effects can depend on the choice's roll. */
@@ -194,11 +214,18 @@ typedef struct {
     char note[96];
 } Choice;
 
-enum { EV_FATE, EV_EDUCATION, EV_ILLNESS, EV_PROPOSAL, EV_STRIKE, EV_FESTIVAL, EV_PRODIGY, EV_INVENTOR, EV_ANCESTOR, EV_COUNCIL, EV_COUNT };
+enum { EV_FATE, EV_EDUCATION, EV_ILLNESS, EV_PROPOSAL, EV_STRIKE, EV_FESTIVAL, EV_PRODIGY, EV_INVENTOR, EV_ANCESTOR, EV_COUNCIL, EV_WAR, EV_COUNT };
 
-/* A motion before the council and how every member will vote. */
+/* A motion before the council and how every member will vote: a change of law,
+ * letting a house back into the federation, or going to war as one. */
 enum { VOTE_AGAINST = -1, VOTE_ABSTAIN = 0, VOTE_FOR = 1 };
+enum { MOTION_LAW, MOTION_READMIT, MOTION_WAR };
 typedef struct {
+    uint8_t kind;
+    /* Readmission: the house asking. War: the member attacked. */
+    int8_t subject;
+    /* War: the war's id. */
+    int16_t war;
     int8_t law, option;
     /* The faction proposing it. */
     int8_t proposer;
@@ -225,6 +252,19 @@ typedef struct {
     /* The council's motion. */
     Motion motion;
 } PendingEvent;
+
+/* A war: two sides, each led by the faction that started it or was attacked, with allies who joined. */
+#define WAR_MAX 8
+typedef struct {
+    bool on;
+    int id;
+    /* Bit per faction on each side; the leaders are on their side too. */
+    uint8_t attackers, defenders;
+    int8_t attacker, defender;
+    int since;
+    /* How the war goes for the attackers, -100 to 100. */
+    int score;
+} War;
 
 #define EVENT_QUEUE 6
 #define CHRONICLE_MAX 160
@@ -279,6 +319,13 @@ typedef struct {
     int8_t opinion[FACTION_MAX][FACTION_MAX];
     /* Your motion for the next session, or law -1. */
     int8_t proposal_law, proposal_option;
+
+    War wars[WAR_MAX];
+    int next_war_id;
+    /* Turn a truce between two factions lasts until. */
+    int16_t truce[FACTION_MAX][FACTION_MAX];
+    /* Houses (bit per faction) you hold a claim on, and that hold one on you. */
+    uint8_t claims, grievances;
 } Game;
 
 /* --- Setting up ----------------------------------------------------------- */
@@ -500,11 +547,15 @@ void temper_word(double aggression, double cunning, char *out, int n);
 int belief_affinity(int a, int b);
 /* Deaths and succession, births, schooling and marriages in a rival house. */
 void rival_family_season(Game *g, int f);
+/* A rival head has died (already marked) outside the family season: the heir takes over. */
+void rival_head_died(Game *g, int f, int dead);
 
 /* --- The computer's houses (ai.c) ----------------------------------------------------------- */
 
 /* A house's moves for the season, made with the same actions as the player's. */
 void ai_moves(Game *g, int f);
+/* Whether the house still has somewhere to put a habitat. */
+bool ai_room_to_grow(Game *g, int f);
 
 /* --- The council and opinion (council.c) ------------------------------------------------ */
 
@@ -531,6 +582,82 @@ void politics_season(Game *g, SeasonReport *rep);
 void tally_motion(const Motion *m, int yours, bool lobby, int *for_seats, int *against_seats);
 /* A house's memory of you on a new head: half kept, coloured by the new head's belief. */
 void opinion_on_succession(Game *g, int f);
+
+/* The council's other motions, and putting them: on a card when you sit, among the members otherwise. Returns whether it passed. */
+Motion readmit_motion(const Game *g, int f);
+Motion war_motion(const Game *g, const War *w);
+bool put_to_council(Game *g, const Motion *m, SeasonReport *rep);
+
+/* --- Armies and war (war.c) ----------------------------------------------------------- */
+
+static inline bool in_war(const War *w, int f) { return ((w->attackers | w->defenders) >> f) & 1; }
+/* The sides against f, as a bit mask. */
+static inline uint8_t foes_in(const War *w, int f) { return (w->attackers >> f) & 1 ? w->defenders : (w->defenders >> f) & 1 ? w->attackers : 0; }
+static inline int score_for(const War *w, int f) { return (w->defenders >> f) & 1 ? -w->score : w->score; }
+/* The leader of the side against f. */
+static inline int opponent_of(const War *w, int f) { return (w->attackers >> f) & 1 ? w->defender : w->attacker; }
+/* The war in which two factions face each other, or NULL. */
+War *war_between(Game *g, int a, int b);
+const War *war_between_c(const Game *g, int a, int b);
+int wars_of(const Game *g, int f);
+/* Every faction at war with f, as a bit mask. */
+uint8_t enemies_of(const Game *g, int f);
+bool in_truce(const Game *g, int a, int b);
+
+const Person *commander_of(const Game *g, int f);
+double field_strength(const Game *g, int f);
+/* What guards a faction's buildings: the whole army, or only drones while it is away. */
+double home_strength(const Game *g, int f);
+/* What an army must beat at a holding: its owner's home guard behind walls. */
+double defence_at(const Game *g, int index);
+/* Troops a computer house wants: its head's temper, growing with its colony. */
+int troop_target(const Game *g, int f);
+
+const char *can_recruit(const Game *g, int n);
+const char *do_recruit(Game *g, int n);
+const char *can_build_drones(const Game *g, int n);
+const char *do_build_drones(Game *g, int n);
+const char *do_disband(Game *g, bool drones, int n);
+/* Whether a person can lead the player's army. */
+bool can_command(const Game *g, int who);
+const char *do_set_commander(Game *g, int who);
+const char *can_besiege(const Game *g, int index);
+const char *do_besiege(Game *g, int index);
+const char *do_recall(Game *g);
+
+/* Halls and a house's seat stand behind stronger walls and take more won battles. */
+bool seat_like(const Game *g, int index);
+int wins_to_take(const Game *g, int index);
+const char *can_declare_war(const Game *g, int f);
+const char *do_declare_war(Game *g, int f);
+
+/* What the other side would take to end your war with f now. */
+typedef struct {
+    bool white;
+    int tribute; /* -1: they won't pay yet */
+    int yield_cost;
+    /* You lead your side: peace ends the war for everyone; otherwise you leave it. */
+    bool whole;
+} PeaceTerms;
+bool peace_terms(const Game *g, int f, PeaceTerms *out);
+enum { PEACE_WHITE, PEACE_TRIBUTE, PEACE_YIELD };
+const char *do_make_peace(Game *g, int f, int terms);
+/* Ends your war with f; positive credits are tribute to you. */
+void end_war_with(Game *g, int f, int credits);
+/* Every member not yet in the war joins the side of the member attacked. */
+void federation_joins(Game *g, int war_id, SeasonReport *rep);
+
+/* The federation. */
+const char *can_leave_federation(const Game *g);
+const char *do_leave_federation(Game *g);
+const char *rejoin_blocked(const Game *g, int f);
+const char *do_ask_rejoin(Game *g);
+void rejoin_federation(Game *g, int f, SeasonReport *rep);
+
+/* Pay, troops, the computer's wars, battles and raids, terms. News goes into the report. */
+void war_season(Game *g, SeasonReport *rep);
+/* Why a house wants war with another, as a sentence part; empty for none. Returns how many reasons. */
+int reasons_for_war(Game *g, int f, int target, char *out, int n);
 
 /* --- Event cards (events.c) -------------------------------------------------------- */
 
