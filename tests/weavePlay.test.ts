@@ -1,8 +1,10 @@
+import { holdings as holdingsOf } from '../src/sim/factions';
+import { rival } from '../src/sim/rivals';
+import { player } from '../src/sim/factions';
 import { describe, expect, test } from 'vitest';
 import { WEAVE_PLAY as W } from '../src/data/weavePlay';
 import { distance, neighbors, toCoord } from '../src/sim/hex';
 import { newGame } from '../src/sim/mapgen';
-import { migrate } from '../src/save/migrate';
 import type { GameState } from '../src/sim/state';
 import {
   canGrow,
@@ -34,12 +36,12 @@ describe('playing the Weave', () => {
     for (let seed = 1; seed <= 8; seed++) {
       const s = newGame(seed, 'weave');
       expect(isWeave(s)).toBe(true);
-      expect(s.headId).toBeNull();
+      expect(player(s).headId).toBeNull();
       const heart = s.mystery.heart!;
       expect(s.tiles[heart].building).toBe('heart');
       expect(s.tiles[heart].terrain).toBe('forest');
       expect(liveHouses(s).length).toBe(4);
-      expect(s.credits).toBe(W.startBiomass);
+      expect(player(s).credits).toBe(W.startBiomass);
       expect(s.weave.initialForests).toBeGreaterThan(newGame(seed).weave.initialForests);
       expect(core(s).has(heart)).toBe(true);
     }
@@ -51,7 +53,7 @@ describe('playing the Weave', () => {
     expect(got.biomass).toBeGreaterThan(0);
     const next = endWeaveTurn(s);
     expect(next.turn).toBe(4);
-    expect(next.credits).toBe(s.credits + got.biomass);
+    expect(player(next).credits).toBe(player(s).credits + got.biomass);
     expect(next.weaveLog!.length).toBe(3);
   });
 
@@ -60,7 +62,7 @@ describe('playing the Weave', () => {
     const plain = s.tiles.findIndex((t, i) => canGrow(s, i) === null && t.terrain === 'plains');
     const g = ok(grow(s, plain));
     expect(g.tiles[plain].terrain).toBe('forest');
-    expect(g.credits).toBe(s.credits - W.growCost);
+    expect(player(g).credits).toBe(player(s).credits - W.growCost);
     const far = s.tiles.findIndex((t, i) => t.terrain === 'plains' && !neighbors(i, s.width, s.height).some((n) => s.tiles[n].terrain === 'forest'));
     expect(canGrow(s, far)).toMatch(/touch/);
     const spot = [...core(s)].find((i) => canGrowOrgan(s, i, 'digester') === null)!;
@@ -70,37 +72,37 @@ describe('playing the Weave', () => {
 
   test('dens near the heart defend it, and dens near a holding overgrow it', () => {
     let s = newGame(3, 'weave');
-    s.credits = 2000;
+    player(s).credits = 2000;
     const heart = s.mystery.heart!;
     const before = heartDefence(s);
     const by = neighbors(heart, s.width, s.height).find((i) => canGrowOrgan(s, i, 'den') === null)!;
     s = ok(growOrgan(s, by, 'den'));
     expect(heartDefence(s)).toBe(before + W.denStrength);
     // A holding at the forest's edge.
-    const [id, r] = liveHouses(s)[0];
-    const h = r.holdings.find((x) => x.kind !== 'hall')!;
+    const [id] = liveHouses(s)[0];
+    const h = holdingsOf(s, id).find((x) => x.kind !== 'hall')!;
     const edge = neighbors(h.index, s.width, s.height).find((n) => !s.tiles[n].owner && !s.tiles[n].building)!;
     s.tiles[edge].terrain = 'forest';
     const weak = overgrowOdds(s, h.index);
     s = ok(growOrgan(s, edge, 'den'));
     expect(overgrowOdds(s, h.index)).toBeGreaterThan(weak);
-    s.rivals[id].troops = 0;
+    rival(s, id)!.army.troops = 0;
     s = ok(overgrow(s, h.index));
     expect(s.tiles[h.index].owner).toBeNull();
     expect(s.tiles[h.index].terrain).toBe('forest');
-    expect(s.rivals[id].holdings.some((x) => x.index === h.index)).toBe(false);
+    expect(holdingsOf(s, id).some((x) => x.index === h.index)).toBe(false);
   });
 
   test('storms frighten, whispers win trust, and trust earns a pact', () => {
     let s = newGame(4, 'weave');
-    s.influence = 60;
+    player(s).influence = 60;
     const [id] = liveHouses(s)[0];
     s = ok(storm(s, id));
-    expect(s.rivals[id].fear).toBe(W.stormFear);
+    expect(rival(s, id)!.fear).toBe(W.stormFear);
     expect(offerPact(s, id).ok).toBe(false);
     for (let k = 0; k < 7; k++) s = ok(whisper(s, id));
     s = ok(offerPact(s, id));
-    expect(s.rivals[id].pact).toBe(true);
+    expect(rival(s, id)!.pact).toBe(true);
   });
 
   test('forest cut off from the heart forms lobes, which may break away', () => {
@@ -113,17 +115,6 @@ describe('playing the Weave', () => {
     expect(core(s).has(far)).toBe(false);
   });
 
-  test('a version 12 save gains the Weave campaign fields', () => {
-    const v12 = structuredClone(newGame(4)) as Partial<GameState> & { version: number };
-    v12.version = 12;
-    delete v12.wild;
-    delete v12.threat;
-    delete v12.weaveLog;
-    const m = migrate(v12)!;
-    expect(m.version).toBe(13);
-    expect(m.wild).toEqual([]);
-    expect(m.threat).toBeNull();
-  });
 });
 
 describe('Weave balance', () => {

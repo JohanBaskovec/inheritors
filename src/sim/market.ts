@@ -3,14 +3,13 @@ import { RESOURCES, TRADE_IDS, type ResourceId } from '../data/resources';
 import type { MarketState, Stock } from './state';
 
 export function newMarket(): MarketState {
-  const market: MarketState = { prices: {}, history: {}, supply: {}, demand: {}, orders: {} };
+  const market: MarketState = { prices: {}, history: {}, supply: {}, demand: {} };
   for (const r of TRADE_IDS) {
     const base = RESOURCES[r].market!.basePrice;
     market.prices[r] = base;
     market.history[r] = [base];
     market.supply[r] = 1;
     market.demand[r] = 1;
-    market.orders[r] = { mode: r === 'alloy' ? 'sell' : 'hold', amount: 0 };
   }
   return market;
 }

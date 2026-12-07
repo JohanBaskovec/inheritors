@@ -1,3 +1,4 @@
+import { player } from '../src/sim/factions';
 import { describe, expect, test } from 'vitest';
 import { newGame } from '../src/sim/mapgen';
 import { diffCues } from '../src/ui/feedback';
@@ -18,7 +19,7 @@ describe('action feedback', () => {
     const next = structuredClone(prev);
     const i = next.tiles.findIndex((t) => t.terrain === 'rock' && !t.building);
     next.tiles[i].building = 'mine';
-    next.credits -= 60;
+    player(next).credits -= 60;
     const cues = diffCues(prev, next, i);
     expect(cues.sounds[0]).toBe('build');
     expect(cues.bursts).toEqual([{ index: i, kind: 'build' }]);
@@ -33,7 +34,7 @@ describe('action feedback', () => {
     cut.tiles[i].terrain = 'plains';
     expect(diffCues(prev, cut, i)).toMatchObject({ sounds: ['chop'], heavy: false });
     const burned = structuredClone(cut);
-    burned.pollution += 5;
+    player(burned).pollution += 5;
     const cues = diffCues(prev, burned, i);
     expect(cues.sounds).toContain('burn');
     expect(cues.bursts[0].kind).toBe('burn');
@@ -54,7 +55,7 @@ describe('action feedback', () => {
     const next = structuredClone(prev);
     next.characters[0].died = next.turn;
     next.laws = { ...next.laws, zz: 'x' };
-    next.army.troops += 5;
+    player(next).army.troops += 5;
     const i = next.tiles.findIndex((t) => t.terrain === 'rock' && !t.building);
     next.tiles[i].building = 'mine';
     expect(diffCues(prev, next, null).sounds.length).toBe(2);

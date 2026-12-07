@@ -1,3 +1,4 @@
+import { player, rivalHouses } from '../sim/factions';
 import { BUILDINGS } from '../data/buildings';
 import type { GameState } from '../sim/state';
 import type { BurstKind } from './mapView';
@@ -34,7 +35,7 @@ export function diffCues(prev: GameState, next: GameState, focus: number | null)
   const sound = (id: SoundId) => {
     if (!sounds.includes(id)) sounds.push(id);
   };
-  const weave = next.factionId === 'weave';
+  const weave = player(next).kind === 'weave';
 
   // The map: what was built, razed, grown or cut.
   if (prev.tiles.length === next.tiles.length) {
@@ -76,7 +77,7 @@ export function diffCues(prev: GameState, next: GameState, focus: number | null)
       if (bursts.length > had) continue;
       if (a.terrain !== b.terrain) {
         if (a.terrain === 'forest') {
-          const burned = next.pollution > prev.pollution;
+          const burned = player(next).pollution > player(prev).pollution;
           sound(burned ? 'burn' : 'chop');
           bursts.push({ index: i, kind: burned ? 'burn' : 'clear' });
           if (burned) heavy = true;
@@ -123,7 +124,7 @@ export function diffCues(prev: GameState, next: GameState, focus: number | null)
     sound('war');
     heavy = true;
   } else if (next.wars.length < prev.wars.length) sound('peace');
-  if (next.army.troops + next.army.drones > prev.army.troops + prev.army.drones) {
+  if (player(next).army.troops + player(next).army.drones > player(prev).army.troops + player(prev).army.drones) {
     sound('recruit');
     light = true;
   }
@@ -153,8 +154,8 @@ export function diffCues(prev: GameState, next: GameState, focus: number | null)
       heavy = true;
       if (focus !== null) bursts.push({ index: focus, kind: 'pulse' });
     }
-    for (const [id, r] of Object.entries(next.rivals)) {
-      const was = prev.rivals[id];
+    for (const [id, r] of Object.entries(next.factions)) {
+      const was = prev.factions[id];
       if (!was) continue;
       if ((!was.pact && r.pact) || (!was.absorbed && r.absorbed)) sound('peace');
       else if ((r.fear ?? 0) > (was.fear ?? 0)) sound('storm');
@@ -163,7 +164,7 @@ export function diffCues(prev: GameState, next: GameState, focus: number | null)
   }
 
   // Money spent or earned, shown where the player was looking.
-  const spent = next.credits - prev.credits;
+  const spent = player(next).credits - player(prev).credits;
   const where = bursts[0]?.index ?? focus;
   if (spent !== 0 && where !== null) {
     const unit = weave ? '' : '¢';
@@ -171,7 +172,7 @@ export function diffCues(prev: GameState, next: GameState, focus: number | null)
     floats.push({ index: where, text: `${spent > 0 ? '+' : '−'}${Math.abs(Math.round(spent))}${unit}`, color });
   }
   if (spent > 0 && !sounds.length) sound('coins');
-  if (!sounds.length && (spent !== 0 || next.influence !== prev.influence)) sound('choose');
+  if (!sounds.length && (spent !== 0 || player(next).influence !== player(prev).influence)) sound('choose');
 
   return { sounds: sounds.slice(0, MAX_SOUNDS), bursts: bursts.slice(0, MAX_BURSTS), floats, heavy, light };
 }
@@ -185,29 +186,29 @@ export function describeAction(prev: GameState, next: GameState): string {
       const a = prev.tiles[i];
       const b = next.tiles[i];
       if (a === b) continue;
-      if (!a.building && b.building) return `${next.factionId === 'weave' ? 'grow' : 'build'} ${nameOf(b.building)}`;
+      if (!a.building && b.building) return `${player(next).kind === 'weave' ? 'grow' : 'build'} ${nameOf(b.building)}`;
       if (a.building && !b.building) return `demolish ${nameOf(a.building)}`;
       if (a.building && a.tier !== b.tier) return `upgrade ${nameOf(a.building)}`;
       if (a.building && !a.paused && b.paused) return `pause ${nameOf(a.building)}`;
       if (a.building && a.paused && !b.paused) return `resume ${nameOf(a.building)}`;
       if (a.road !== b.road) return b.road ? (a.road ? `upgrade ${b.road}` : `build ${b.road}`) : `remove ${a.road}`;
-      if (a.terrain === 'forest' && b.terrain !== 'forest') return next.pollution > prev.pollution ? 'burn forest' : 'clear forest';
+      if (a.terrain === 'forest' && b.terrain !== 'forest') return player(next).pollution > player(prev).pollution ? 'burn forest' : 'clear forest';
       if (a.terrain !== 'forest' && b.terrain === 'forest') return 'grow forest';
     }
   }
-  if (prev.market.orders !== next.market.orders && JSON.stringify(prev.market.orders) !== JSON.stringify(next.market.orders)) return 'market order';
+  if (player(prev).orders !== player(next).orders && JSON.stringify(player(prev).orders) !== JSON.stringify(player(next).orders)) return 'market order';
   if (next.contracts.length > prev.contracts.length) return 'accept contract';
   if (next.offers.length < prev.offers.length) return 'decline offer';
   if (prev.proposal !== next.proposal) return next.proposal ? 'council motion' : 'withdraw motion';
   if (next.wars.length > prev.wars.length) return 'declare war';
   if (next.wars.length < prev.wars.length) return 'make peace';
-  const army = (s: GameState) => s.army.troops + s.army.drones;
+  const army = (s: GameState) => player(s).army.troops + player(s).army.drones;
   if (army(next) > army(prev)) return 'recruit';
   if (army(next) < army(prev)) return 'disband';
-  if (prev.army.target !== next.army.target) return next.army.target === null ? 'recall army' : 'besiege';
-  if (prev.army.commanderId !== next.army.commanderId) return 'commander';
+  if (player(prev).army.target !== player(next).army.target) return player(next).army.target === null ? 'recall army' : 'besiege';
+  if (player(prev).army.commanderId !== player(next).army.commanderId) return 'commander';
   if (JSON.stringify(prev.clans) !== JSON.stringify(next.clans)) return 'clan dealings';
   if (JSON.stringify(prev.spores) !== JSON.stringify(next.spores)) return 'masks';
-  if (JSON.stringify(prev.rivals) !== JSON.stringify(next.rivals)) return next.factionId === 'weave' ? 'spores' : 'dealings';
+  if (JSON.stringify(rivalHouses(prev)) !== JSON.stringify(rivalHouses(next))) return player(next).kind === 'weave' ? 'spores' : 'dealings';
   return 'last action';
 }

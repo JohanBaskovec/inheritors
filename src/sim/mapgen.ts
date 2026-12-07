@@ -4,6 +4,7 @@ import { newWeave } from './weave';
 import { defaultLaws } from '../data/laws';
 import { POLITICS } from '../data/politics';
 import { newRivals } from './rivals';
+import { newFaction } from './factions';
 import { newClans } from './clans';
 import { newMystery } from './mystery';
 import { newFamily } from './dynasty';
@@ -109,20 +110,25 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     stock: {},
   }));
   const start = [landingSite, ...neighbors(landingSite, width, height)];
+  const playerId = faction.kind === 'weave' ? 'weave' : 'varga';
   faction.startingBuildings.forEach((b, k) => {
-    if (start[k] !== undefined) tiles[start[k]].building = b;
+    if (start[k] === undefined) return;
+    tiles[start[k]].building = b;
+    tiles[start[k]].owner = playerId;
   });
   tiles[landingSite].stock = { ...faction.startingStock };
+  const you = newFaction(playerId, faction.kind, faction.name, faction.kind === 'weave' ? '#3fd0c9' : '#ffb347', false, landingSite);
+  you.credits = faction.startingCredits;
+  you.population = faction.startingPopulation;
+  you.influence = POLITICS.startingInfluence;
+  if (faction.kind !== 'weave') you.orders = { alloy: { mode: 'sell', amount: 0 } };
   const state: GameState = {
     version: SAVE_VERSION,
     seed,
     rngState: seed ^ 0x9e3779b9,
-    factionId,
+    playerId,
+    factions: { [playerId]: you },
     turn: 0,
-    credits: faction.startingCredits,
-    population: faction.startingPopulation,
-    mood: 60,
-    pollution: 0,
     market: newMarket(),
     houses: newHouses(),
     contracts: [],
@@ -131,26 +137,18 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     width,
     height,
     tiles,
-    landingSite,
-    builtThisTurn: [],
-    status: {},
-    lastReport: null,
     goalReachedTurn: null,
     characters: [],
-    headId: null,
     nextCharId: 1,
     events: [],
     nextEventId: 1,
     chronicle: [],
     gameOver: null,
-    rivals: {},
     laws: defaultLaws(),
-    influence: POLITICS.startingInfluence,
     proposal: null,
     claims: [],
     grievances: [],
     schemeTurn: {},
-    army: { troops: 0, drones: 0, commanderId: null, target: null, siege: 0 },
     wars: [],
     truces: {},
     weave: { attitude: 0, memory: 0, initialForests: 1, lastChange: 0, pactUntil: 0, communedTurn: -99 },

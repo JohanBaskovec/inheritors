@@ -1,3 +1,4 @@
+import { player } from '../src/sim/factions';
 import { describe, expect, test } from 'vitest';
 import { EVENTS } from '../src/data/events';
 import { WEAVE } from '../src/data/weave';
@@ -6,7 +7,6 @@ import { queueEvent, resolveEvent } from '../src/sim/events';
 import { distance, neighbors, toCoord } from '../src/sim/hex';
 import { newGame } from '../src/sim/mapgen';
 import { createRng } from '../src/sim/rng';
-import { migrate } from '../src/save/migrate';
 import type { GameState } from '../src/sim/state';
 import { endTurn } from '../src/sim/turn';
 import { clearForest, forestCount, forestNeighbours, weaveHealth, weaveSeason } from '../src/sim/weave';
@@ -20,7 +20,7 @@ describe('the Weave', () => {
       const s = newGame(seed);
       expect(forestCount(s)).toBeGreaterThan(0);
       expect(s.weave.initialForests).toBe(forestCount(s));
-      const land = toCoord(s.landingSite, s.width);
+      const land = toCoord(player(s).capital, s.width);
       s.tiles.forEach((t, i) => {
         if (t.terrain === 'forest') expect(distance(land, toCoord(i, s.width))).toBeGreaterThanOrEqual(WEAVE.forestClearOfLanding);
       });
@@ -30,7 +30,7 @@ describe('the Weave', () => {
 
   test('clearing hurts it; burning hurts more, and both are remembered', () => {
     const s = newGame(3);
-    s.credits = 500;
+    player(s).credits = 500;
     const i = forestAt(s);
     const cleared = clearForest(s, i, false);
     const burned = clearForest(s, i, true);
@@ -39,7 +39,7 @@ describe('the Weave', () => {
     expect(cleared.state.weave.attitude).toBe(-WEAVE.clearHarm);
     expect(burned.state.weave.attitude).toBe(-WEAVE.burnHarm);
     expect(burned.state.weave.memory).toBe(WEAVE.burnHarm);
-    expect(burned.state.credits).toBe(500 - WEAVE.burnCost);
+    expect(player(burned.state).credits).toBe(500 - WEAVE.burnCost);
     expect(weaveHealth(burned.state)).toBeLessThan(100);
   });
 
@@ -69,11 +69,11 @@ describe('the Weave', () => {
       return build(x, at(4, 4), 'harvester');
     });
     const fine = endTurn(s);
-    expect(fine.lastReport!.produced.biomass).toBe(3);
+    expect(player(fine).lastReport!.produced.biomass).toBe(3);
     s.weave.attitude = WEAVE.harvestMin - 5;
     const idle = endTurn(s);
-    expect(idle.lastReport!.produced.biomass ?? 0).toBe(0);
-    expect(idle.status[at(4, 4)].reason).toMatch(/withholds/);
+    expect(player(idle).lastReport!.produced.biomass ?? 0).toBe(0);
+    expect(player(idle).status[at(4, 4)].reason).toMatch(/withholds/);
   });
 
   test('a healthy forest creeps into empty land', () => {
@@ -99,15 +99,3 @@ describe('the Weave', () => {
   });
 });
 
-test('a phase 3 save gains forests and the new goods', () => {
-  const v7 = structuredClone(newGame(6)) as Partial<GameState> & { version: number };
-  v7.version = 7;
-  for (const t of v7.tiles!) if (t.terrain === 'forest') t.terrain = 'plains';
-  delete v7.weave;
-  delete v7.market!.prices.biomass;
-  const m = migrate(v7)!;
-  expect(m.version).toBe(13);
-  expect(forestCount(m)).toBeGreaterThan(0);
-  expect(m.market.prices.biomass).toBeGreaterThan(0);
-  expect(m.market.orders.medicine!.mode).toBe('hold');
-});

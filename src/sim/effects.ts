@@ -1,3 +1,4 @@
+import { player, releaseIfEmpty } from './factions';
 import { ENDINGS } from '../data/mystery';
 import { applyEnding } from './mystery';
 import { enforceUndying, mayLead, partsInStore, robotBlocked, takeParts } from './undying';
@@ -10,7 +11,7 @@ import { SKILLS, TRAITS, type SkillId } from '../data/traits';
 import { changeOpinion } from './contracts';
 import { charById, chronicle, fullName, livingFamily } from './family';
 import { breakPact } from './spores';
-import { killRivalHead } from './rivals';
+import { killRivalHead, rival } from './rivals';
 import { endWar } from './war';
 import { stateRand } from './rng';
 import type { Character, GameState } from './state';
@@ -141,11 +142,11 @@ export function describe(state: GameState, e: Effect): string | null {
 /** Whether a choice can be taken right now, e.g. enough credits. */
 export function blocked(state: GameState, effects: Effect[]): string | null {
   const cost = effects.reduce((sum, e) => sum + (e.kind === 'credits' && e.amount < 0 ? -e.amount : 0), 0);
-  if (cost > state.credits) return `Costs ${cost} credits, you have ${state.credits}`;
+  if (cost > player(state).credits) return `Costs ${cost} credits, you have ${player(state).credits}`;
   const influence = effects.reduce((sum, e) => sum + (e.kind === 'influence' && e.amount < 0 ? -e.amount : 0), 0);
-  if (influence > state.influence) return `Needs ${influence} influence, you have ${state.influence}`;
+  if (influence > player(state).influence) return `Needs ${influence} influence, you have ${player(state).influence}`;
   const troops = effects.reduce((sum, e) => sum + (e.kind === 'troops' && e.amount < 0 ? -e.amount : 0), 0);
-  if (troops > state.army.troops) return `Needs ${troops} troops, you have ${state.army.troops}`;
+  if (troops > player(state).army.troops) return `Needs ${troops} troops, you have ${player(state).army.troops}`;
   if (state.laws.ai === 'banned' && effects.some((e) => e.kind === 'fate' && e.fate === 'uploaded')) return 'The council has banned uploads';
   if (effects.some((e) => e.kind === 'fate' && e.fate === 'robot')) {
     const why = robotBlocked(state);
@@ -161,7 +162,7 @@ export function blocked(state: GameState, effects: Effect[]): string | null {
 
 export function addGoods(state: GameState, resource: ResourceId, amount: number) {
   // Delivered to the landing site, or the first building.
-  const at = state.tiles[state.landingSite].building ? state.landingSite : state.tiles.findIndex((t) => t.building);
+  const at = state.tiles[player(state).capital].building ? player(state).capital : state.tiles.findIndex((t) => t.building && t.owner === state.playerId);
   if (at < 0) return;
   const stock = state.tiles[at].stock;
   stock[resource] = Math.max(0, (stock[resource] ?? 0) + amount);
@@ -172,13 +173,13 @@ export function applyEffects(state: GameState, effects: Effect[]) {
     const c = 'who' in e ? charById(state, e.who) : undefined;
     switch (e.kind) {
       case 'credits':
-        state.credits = Math.max(0, state.credits + e.amount);
+        player(state).credits = Math.max(0, player(state).credits + e.amount);
         break;
       case 'mood':
-        state.mood = Math.max(0, Math.min(100, state.mood + e.amount));
+        player(state).mood = Math.max(0, Math.min(100, player(state).mood + e.amount));
         break;
       case 'population':
-        state.population = Math.max(0, state.population + e.amount);
+        player(state).population = Math.max(0, player(state).population + e.amount);
         break;
       case 'goods':
         if (e.resource === 'parts' && e.amount < 0) takeParts(state, -e.amount);
@@ -212,7 +213,7 @@ export function applyEffects(state: GameState, effects: Effect[]) {
             c.wear = 0;
             chronicle(state, `${fullName(state, c)} returned in a robot body.`);
             if (e.lead && mayLead(state)) {
-              state.headId = c.id;
+              player(state).headId = c.id;
               chronicle(state, `${fullName(state, c)} kept the leadership of the house.`);
             }
           }
@@ -226,7 +227,7 @@ export function applyEffects(state: GameState, effects: Effect[]) {
         break;
       case 'head':
         if (c && c.died === null && c.family) {
-          state.headId = c.id;
+          player(state).headId = c.id;
           chronicle(state, `${fullName(state, c)} now leads the house.`);
         }
         break;
@@ -241,7 +242,7 @@ export function applyEffects(state: GameState, effects: Effect[]) {
           c.spouse = spouse.id;
           chronicle(state, `${fullName(state, c)} married ${fullName(state, spouse)}.`);
           // Marrying into a rival house gives a claim on it.
-          if (state.rivals?.[spouse.house] && !state.claims.includes(spouse.house)) state.claims.push(spouse.house);
+          if (rival(state, spouse.house) && !state.claims.includes(spouse.house)) state.claims.push(spouse.house);
         }
         break;
       case 'chance':
@@ -253,13 +254,13 @@ export function applyEffects(state: GameState, effects: Effect[]) {
       case 'note':
         break;
       case 'influence':
-        state.influence = Math.max(0, state.influence + e.amount);
+        player(state).influence = Math.max(0, player(state).influence + e.amount);
         break;
       case 'rival': {
-        const r = state.rivals[e.houseId];
+        const r = rival(state, e.houseId);
         if (!r) break;
-        if (e.wealth) r.wealth = Math.max(0, r.wealth + e.wealth);
-        if (e.troopsShare) r.troops = Math.max(0, Math.round(r.troops * (1 - e.troopsShare)));
+        if (e.wealth) r.credits = Math.max(0, r.credits + e.wealth);
+        if (e.troopsShare) r.army.troops = Math.max(0, Math.round(r.army.troops * (1 - e.troopsShare)));
         if (e.scandal) r.scandal = Math.max(r.scandal, e.scandal);
         if (e.killHead) killRivalHead(state, e.houseId, stateRand(state));
         break;
@@ -283,11 +284,13 @@ export function applyEffects(state: GameState, effects: Effect[]) {
           t.building = null;
           t.tier = 'manual';
           t.stock = {};
+          delete t.paused;
+          releaseIfEmpty(t);
         }
         break;
       }
       case 'troops':
-        state.army.troops = Math.max(0, state.army.troops + e.amount);
+        player(state).army.troops = Math.max(0, player(state).army.troops + e.amount);
         break;
       case 'pact':
         state.weave.pactUntil = state.turn + e.seasons;
@@ -301,10 +304,10 @@ export function applyEffects(state: GameState, effects: Effect[]) {
         if (!state.spores.familyMasks) for (const m of livingFamily(state)) m.exposure = Math.min(100, (m.exposure ?? 0) + e.amount / 2);
         break;
       case 'peace': {
-        const r = state.rivals[e.houseId];
+        const r = rival(state, e.houseId);
         if (!r || !state.wars.some((w) => w.houseId === e.houseId)) break;
-        if (e.credits > 0) state.credits += Math.min(e.credits, r.wealth);
-        r.wealth = Math.max(0, r.wealth - e.credits);
+        if (e.credits > 0) player(state).credits += Math.min(e.credits, r.credits);
+        r.credits = Math.max(0, r.credits - e.credits);
         endWar(state, e.houseId, e.credits > 0 ? `they paid ${e.credits} credits` : e.credits < 0 ? `you paid ${-e.credits} credits` : 'neither side gained');
         break;
       }

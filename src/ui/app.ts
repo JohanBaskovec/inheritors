@@ -1,3 +1,4 @@
+import { player } from '../sim/factions';
 import { COLONISTS } from '../data/colonists';
 import { CONFIG } from '../data/config';
 import { FACTIONS } from '../data/factions';
@@ -47,7 +48,7 @@ const WEAVE_TABS: { id: Tab; label: string }[] = [
   { id: 'newcomers', label: 'Newcomers' },
   { id: 'body', label: 'The Weave' },
 ];
-const home = (s: GameState) => (isWeave(s) && s.mystery.heart !== null ? s.mystery.heart : s.landingSite);
+const home = (s: GameState) => (isWeave(s) && s.mystery.heart !== null ? s.mystery.heart : player(s).capital);
 
 export function startApp(root: HTMLElement, saved: GameState | null, turnStart: SavedTurnStart | null = null) {
   let state: GameState = saved ?? newGame(randomSeed());
@@ -267,7 +268,7 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
     overlay(
       reportCard(
         state,
-        state.lastReport!,
+        player(state).lastReport!,
         (i) => {
           closeOverlay();
           ctx.jumpTo(i);
@@ -423,8 +424,8 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
       h(
         'div',
         { class: 'row' },
-        res(state.credits.toLocaleString(), 'biomass', '', h('em', { class: 'up' }, `(+${got.biomass})`)),
-        res(state.influence, 'spores', '', h('em', { class: 'up' }, `(+${got.spores})`)),
+        res(player(state).credits.toLocaleString(), 'biomass', '', h('em', { class: 'up' }, `(+${got.biomass})`)),
+        res(player(state).influence, 'spores', '', h('em', { class: 'up' }, `(+${got.spores})`)),
         res(`${Math.round(share * 100)}%`, 'forest', share < 0.4 ? 'warn' : ''),
         res(`${done}/${a.total}`, 'answered'),
       ),
@@ -450,8 +451,8 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
   function renderTopbar() {
     if (isWeave(state)) return renderWeaveTopbar();
     const stock = totalStock(state);
-    const homes = housing(state, FACTIONS[state.factionId].baseHousing);
-    const progress = Math.min(1, state.credits / CONFIG.goalCredits);
+    const homes = housing(state, FACTIONS[player(state).kind].baseHousing);
+    const progress = Math.min(1, player(state).credits / CONFIG.goalCredits);
     const left = CONFIG.goalSeasons - state.turn;
     const goalText =
       state.goalReachedTurn !== null
@@ -459,7 +460,7 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
         : left > 0
           ? `Goal ${CONFIG.goalCredits.toLocaleString()} cr · ${left} seasons left`
           : `Goal ${CONFIG.goalCredits.toLocaleString()} cr · out of time`;
-    const foodNeed = Math.ceil(state.population * COLONISTS.foodPerColonist);
+    const foodNeed = Math.ceil(player(state).population * COLONISTS.foodPerColonist);
     const f = forecast(state);
     const crewShort = Object.values(f.status).some((st) => st.reason?.includes('crew'));
     const food = f.net.food ?? 0;
@@ -467,16 +468,16 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
       h(
         'div',
         { class: 'row' },
-        res(state.credits.toLocaleString(), 'credits'),
-        res(`${state.population}/${homes}`, 'colonists', state.population > homes ? 'warn' : '', h('em', { class: f.idle ? 'up' : crewShort ? 'down' : 'flat' }, `(${f.idle})`)),
+        res(player(state).credits.toLocaleString(), 'credits'),
+        res(`${player(state).population}/${homes}`, 'colonists', player(state).population > homes ? 'warn' : '', h('em', { class: f.idle ? 'up' : crewShort ? 'down' : 'flat' }, `(${f.idle})`)),
         res(stock.food ?? 0, 'food', (stock.food ?? 0) < foodNeed ? 'warn' : '', h('em', { class: food > 0 ? 'up' : food < 0 ? 'down' : 'flat' }, `(${signed(food)})`)),
-        res(state.mood, 'mood', state.mood < COLONISTS.strikeMood ? 'warn' : ''),
+        res(player(state).mood, 'mood', player(state).mood < COLONISTS.strikeMood ? 'warn' : ''),
       ),
       h(
         'div',
         { class: 'row' },
         h('div', { class: 'date' }, dateLabel(state.turn)),
-        res(state.influence, 'influence', 'small'),
+        res(player(state).influence, 'influence', 'small'),
         h(
           'div',
           { class: 'goal' },
@@ -546,7 +547,7 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
   }
 
   function showIntro() {
-    const f = FACTIONS[state.factionId];
+    const f = FACTIONS[player(state).kind];
     overlay(
       h(
         'div',
@@ -616,7 +617,7 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
           'div',
           { class: 'body' },
           h('h1', null, 'Menu'),
-          h('p', { class: 'muted' }, `${FACTIONS[state.factionId].name} · map seed ${state.seed} · version 0.7.0 (forecast and undo)`),
+          h('p', { class: 'muted' }, `${FACTIONS[player(state).kind].name} · map seed ${state.seed} · version 0.7.0 (forecast and undo)`),
           h('p', { class: 'muted' }, 'The game saves after every action.'),
           h('div', { class: 'toggles' }, toggle('Sound', 'sound'), toggle('Vibration', 'vibration')),
           h(

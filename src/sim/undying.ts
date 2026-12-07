@@ -1,3 +1,4 @@
+import { player } from './factions';
 import { ROBOTS } from '../data/undying';
 import { ageOf, charById, chronicle, findHeir, fullName, livingFamily } from './family';
 import type { Character, GameState } from './state';
@@ -25,7 +26,7 @@ export function robotBlocked(state: GameState): string | null {
 export const mayLead = (state: GameState) => state.laws.undying === 'full';
 
 export function partsInStore(state: GameState): number {
-  return state.tiles.reduce((sum, t) => sum + (t.stock.parts ?? 0), 0);
+  return state.tiles.reduce((sum, t) => sum + (t.owner === state.playerId ? (t.stock.parts ?? 0) : 0), 0);
 }
 
 /** Takes up to `n` machine parts from any store; returns how many it found. */
@@ -33,6 +34,7 @@ export function takeParts(state: GameState, n: number): number {
   let taken = 0;
   for (const t of state.tiles) {
     if (taken >= n) break;
+    if (t.owner !== state.playerId) continue;
     const have = t.stock.parts ?? 0;
     const take = Math.min(have, n - taken);
     if (take > 0) {
@@ -47,16 +49,16 @@ export function takeParts(state: GameState, n: number): number {
 export function stepDown(state: GameState, c: Character): Character | null {
   const heir = findHeir(state, c.id);
   if (!heir) return null;
-  state.headId = heir.id;
+  player(state).headId = heir.id;
   chronicle(state, `${fullName(state, c)} handed the house to ${fullName(state, heir)}, ${ageOf(heir, state.turn)}.`);
   return heir;
 }
 
 /** After a law change: the undying give up what they may no longer hold. */
 export function enforceUndying(state: GameState) {
-  const lead = charById(state, state.headId);
+  const lead = charById(state, player(state).headId);
   if (isRobot(lead) && !mayLead(state)) stepDown(state, lead!);
-  if (state.laws.undying === 'none' && isRobot(charById(state, state.army.commanderId))) state.army.commanderId = null;
+  if (state.laws.undying === 'none' && isRobot(charById(state, player(state).army.commanderId))) player(state).army.commanderId = null;
 }
 
 /**

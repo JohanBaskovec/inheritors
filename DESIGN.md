@@ -523,6 +523,10 @@ Start with the smallest playable version and add one system per phase, playing t
 - **Meanwhile:** schemes, the council and wars keep working between the new factions in their current form until Phases 7 and 8. The Vael keep their current rules until Phase 7. The Weave campaign stays playable: its newcomers become the real rival houses, and their reactions to the Weave (fear, trust, the Touched, marching on the heart) become part of their AI.
 - **Balance checks:** AI-only games over 100 seasons on 12 maps: no faction collapses below its starting colonists without a war, prices stay within sane bounds, land gets claimed. A bot playing your house with the AI's planner should keep pace with the rival houses.
 
+**Phase 6 progress:**
+
+- **Done: faction records (6.1).** Every faction has a record in `state.factions` (`src/sim/factions.ts`): treasury, colonists, mood, influence, pollution, capital, head and heir, army, market orders, its last report. `state.playerId` names the one played from the screen. Every building and road hex has an owner. The rival houses' halls and holdings are real buildings on hexes they own, and the house's hall is its capital. Networks, the season forecast, housing, stored goods and the economic actions (build, roads, upgrade, demolish, pause, market orders) take the acting faction, defaulting to the player. Behaviour is unchanged: the balance bot plays the same games as before. In the Weave campaign only the order of some random draws moved. Saves are version 14; older saves are discarded.
+
 **Open question, orbital port:** the Trade section has an orbital port shipping goods "to the homeworld", but the backstory says the expedition lost contact with its home galaxy. Options: drop the port, make it trade with the orbiting expedition ships instead, or keep it for the orbital visitors who arrive mid-campaign. Not built until decided.
 
 **Working with Claude Code:**

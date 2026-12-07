@@ -1,3 +1,5 @@
+import { rival } from '../src/sim/rivals';
+import { player } from '../src/sim/factions';
 import { describe, expect, test } from 'vitest';
 import { EVENTS } from '../src/data/events';
 import { SCHEME_BY_ID } from '../src/data/schemes';
@@ -12,8 +14,8 @@ import type { GameState } from '../src/sim/state';
 
 function rich(seed = 4): GameState {
   const s = newGame(seed);
-  s.credits = 2000;
-  s.influence = 50;
+  player(s).credits = 2000;
+  player(s).influence = 50;
   return s;
 }
 
@@ -37,7 +39,7 @@ describe('schemes', () => {
     const s = rich();
     const after = plotted(s, 'gifts', 'okafor', true, false);
     expect(after.houses.okafor.opinion).toBe(s.houses.okafor.opinion + 10);
-    expect(after.credits).toBe(s.credits - SCHEME_BY_ID.gifts.credits);
+    expect(player(after).credits).toBe(player(s).credits - SCHEME_BY_ID.gifts.credits);
   });
 
   test('a skilled head plots better; a paranoid target is harder', () => {
@@ -64,10 +66,10 @@ describe('schemes', () => {
 
   test('rumours cost a house a seat for a year', () => {
     const s = rich();
-    s.rivals.sato.wealth = 3100; // 3 seats
+    rival(s, 'sato')!.credits = 3100; // 3 seats
     const seats = rivalSeats(s, 'sato');
     const after = plotted(s, 'rumours', 'sato', true, false);
-    expect(after.rivals.sato.scandal).toBe(4);
+    expect(rival(after, 'sato')!.scandal).toBe(4);
     expect(rivalSeats(after, 'sato')).toBe(seats - 1);
     expect(after.houses.sato.opinion).toBe(s.houses.sato.opinion);
   });
@@ -75,7 +77,7 @@ describe('schemes', () => {
   test('a failed and exposed sabotage hands them a claim on you', () => {
     const s = rich();
     const after = plotted(s, 'sabotage', 'demir', false, true);
-    expect(after.rivals.demir.wealth).toBe(s.rivals.demir.wealth);
+    expect(rival(after, 'demir')!.credits).toBe(rival(s, 'demir')!.credits);
     expect(after.grievances).toContain('demir');
     expect(after.houses.demir.opinion).toBeLessThan(s.houses.demir.opinion);
     expect(after.houses.okafor.opinion).toBeLessThan(s.houses.okafor.opinion);
@@ -83,11 +85,11 @@ describe('schemes', () => {
 
   test('an accident kills the head of a house', () => {
     const s = rich();
-    const old = s.rivals.lindqvist.headId;
-    const heir = s.rivals.lindqvist.heirId;
+    const old = rival(s, 'lindqvist')!.headId;
+    const heir = rival(s, 'lindqvist')!.heirId;
     const after = plotted(s, 'accident', 'lindqvist', true, false);
     expect(after.characters.find((c) => c.id === old)!.died).not.toBeNull();
-    expect(after.rivals.lindqvist.headId).toBe(heir);
+    expect(rival(after, 'lindqvist')!.headId).toBe(heir);
   });
 
   test('the shown odds are the same whether or not it will work', () => {
@@ -105,7 +107,7 @@ describe('schemes', () => {
 test('proof of arson gives you a claim', () => {
   const s = rich();
   s.houses.demir.opinion = -50;
-  s.tiles[s.landingSite].stock = { food: 30 };
+  s.tiles[player(s).capital].stock = { food: 30 };
   const card = queueEvent(s, 'arson', { houseId: 'demir' }, createRng(1));
   const chance = card.choices[0].effects.find((e) => e.kind === 'chance')!;
   if (chance.kind === 'chance') chance.roll = 0;
@@ -113,6 +115,6 @@ test('proof of arson gives you a claim', () => {
   expect(r.ok).toBe(true);
   if (!r.ok) return;
   expect(r.state.claims).toContain('demir');
-  expect(r.state.tiles[s.landingSite].stock.food).toBe(20);
+  expect(r.state.tiles[player(s).capital].stock.food).toBe(20);
   expect(EVENTS.smear.pick!(r.state, () => 0)).toEqual({ houseId: 'demir' });
 });

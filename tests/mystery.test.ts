@@ -1,9 +1,9 @@
+import { player } from '../src/sim/factions';
 import { describe, expect, test } from 'vitest';
 import { MYSTERY } from '../src/data/mystery';
 import { resolveEvent } from '../src/sim/events';
 import { newGame } from '../src/sim/mapgen';
 import { createRng } from '../src/sim/rng';
-import { migrate } from '../src/save/migrate';
 import { covenantBlocked, mysterySeason, pathFor, weaveDead } from '../src/sim/mystery';
 import { canCommune, exposureGain } from '../src/sim/spores';
 import type { GameState } from '../src/sim/state';
@@ -25,7 +25,7 @@ function advance(s: GameState, choice = 0, seasons = 80): GameState {
 }
 
 function touchHead(s: GameState) {
-  s.characters.find((c) => c.id === s.headId)!.traits.push('touched');
+  s.characters.find((c) => c.id === player(s).headId)!.traits.push('touched');
 }
 
 describe('the mystery of the Weave', () => {
@@ -88,12 +88,12 @@ describe('the mystery of the Weave', () => {
 
   test('the last fire kills the Weave, and its forest withers', () => {
     let s = finale(1, (x) => {
-      x.army.troops = MYSTERY.fireTroops;
-      x.credits = 1000;
+      player(x).army.troops = MYSTERY.fireTroops;
+      player(x).credits = 1000;
     });
     expect(s.mystery.ending).toBe('last_fire');
     expect(weaveDead(s)).toBe(true);
-    expect(s.army.troops).toBe(0);
+    expect(player(s).army.troops).toBe(0);
     expect(s.spores.colony).toBe(0);
     expect(canCommune(s)).toMatch(/silent/);
     expect(exposureGain(s)).toBe(0);
@@ -112,11 +112,3 @@ describe('the mystery of the Weave', () => {
   });
 });
 
-test('a version 11 save gains the mystery', () => {
-  const v11 = structuredClone(newGame(4)) as Partial<GameState> & { version: number };
-  v11.version = 11;
-  delete v11.mystery;
-  const m = migrate(v11)!;
-  expect(m.version).toBe(13);
-  expect(m.mystery.chapter).toBe(0);
-});

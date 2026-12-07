@@ -1,3 +1,4 @@
+import { player } from './factions';
 import { BUILDINGS } from '../data/buildings';
 import { CLANS } from '../data/clans';
 import { hiredWorkers } from './clans';
@@ -16,7 +17,7 @@ export function exposureGain(state: GameState): number {
   if (weaveDead(state)) return 0;
   let gain = 0;
   state.tiles.forEach((t, i) => {
-    if (!t.building) return;
+    if (!t.building || t.owner !== state.playerId) return;
     const crew = recipeAt(state, i).crew;
     if (t.building === 'harvester') gain += crew * SPORES.perHarvesterCrew;
     else if (crew && neighbors(i, state.width, state.height).some((n) => state.tiles[n].terrain === 'forest')) gain += crew * SPORES.perEdgeCrew;
@@ -26,7 +27,7 @@ export function exposureGain(state: GameState): number {
 }
 
 export function maskCost(state: GameState): number {
-  return (state.spores.masks ? Math.ceil(state.population * SPORES.maskCostPerColonist) : 0) + (state.spores.familyMasks ? SPORES.familyMaskCost : 0);
+  return (state.spores.masks ? Math.ceil(player(state).population * SPORES.maskCostPerColonist) : 0) + (state.spores.familyMasks ? SPORES.familyMaskCost : 0);
 }
 
 /** Family members who hear the Weave. */
@@ -55,7 +56,7 @@ export function sporeSeason(state: GameState, rand: () => number): string[] {
   const s = state.spores;
   const cost = maskCost(state);
   if (cost) {
-    if (state.credits >= cost) state.credits -= cost;
+    if (player(state).credits >= cost) player(state).credits -= cost;
     else {
       s.masks = false;
       s.familyMasks = false;
@@ -66,13 +67,13 @@ export function sporeSeason(state: GameState, rand: () => number): string[] {
   const gain = raw * (s.masks ? SPORES.maskShare : 1);
   s.colony = Math.max(0, Math.min(100, Math.round((s.colony + gain - SPORES.decay) * 10) / 10));
 
-  const maxTouched = Math.floor(state.population * SPORES.touchedShareMax);
+  const maxTouched = Math.floor(player(state).population * SPORES.touchedShareMax);
   if (s.colony >= SPORES.touchedAt && s.touched < maxTouched && rand() < SPORES.touchChance) {
     s.touched += 1;
     news.push(s.touched === 1 ? 'A colonist has begun to speak for the forest. The Touched are among you.' : 'Another colonist has become Touched.');
     if (s.touched === 1) chronicle(state, 'The first of your colonists became Touched.');
   }
-  s.touched = Math.min(s.touched, state.population);
+  s.touched = Math.min(s.touched, player(state).population);
   if (s.touched) state.weave.attitude = Math.min(100, state.weave.attitude + s.touched * SPORES.attitudePerTouched);
 
   const familyGain = s.familyMasks ? 0 : raw * SPORES.familyShare + (s.colony >= SPORES.whispersAt ? 1 : 0);

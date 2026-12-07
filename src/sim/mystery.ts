@@ -1,3 +1,4 @@
+import { player, rivalIds } from './factions';
 import { ENDINGS, MYSTERY } from '../data/mystery';
 import { SPORES } from '../data/weave';
 import { changeOpinion } from './contracts';
@@ -15,7 +16,7 @@ export const weaveDead = (state: GameState) => state.mystery?.ending === 'last_f
 
 /** The forest hex farthest from the landing site: where the Weave's heart lies. */
 function findHeart(state: GameState): number | null {
-  const land = toCoord(state.landingSite, state.width);
+  const land = toCoord(player(state).capital, state.width);
   let best: number | null = null;
   let far = -1;
   state.tiles.forEach((t, i) => {
@@ -116,11 +117,11 @@ export function applyEnding(state: GameState, id: string) {
     changeOpinion(state, 'lindqvist', -30);
   } else if (id === 'green_dream') {
     for (const c of livingFamily(state)) if (c.fate !== 'robot' && !c.traits.includes('touched')) c.traits.push('touched');
-    state.spores.touched = Math.max(state.spores.touched, Math.floor(state.population * SPORES.touchedShareMax));
+    state.spores.touched = Math.max(state.spores.touched, Math.floor(player(state).population * SPORES.touchedShareMax));
     state.spores.masks = false;
     state.spores.familyMasks = false;
     w.attitude = Math.min(100, w.attitude + 40);
-    for (const h of Object.keys(state.rivals)) changeOpinion(state, h, -20);
+    for (const h of rivalIds(state)) changeOpinion(state, h, -20);
   }
   chronicle(state, `${ENDINGS[id].name}. ${ENDINGS[id].text}`);
 }

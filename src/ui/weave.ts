@@ -1,3 +1,4 @@
+import { holdings, player, rivalHouses } from '../sim/factions';
 // Screens for playing the Weave.
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { HOUSE_BY_ID } from '../data/houses';
@@ -6,8 +7,8 @@ import { TERRAIN } from '../data/terrain';
 import { WEAVE_PLAY as W } from '../data/weavePlay';
 import type { ActionResult } from '../sim/actions';
 import { fullName } from '../sim/family';
-import { rivalHead } from '../sim/rivals';
-import type { GameState, Rival } from '../sim/state';
+import { rival, rivalHead } from '../sim/rivals';
+import type { Faction, GameState } from '../sim/state';
 import {
   answered,
   canGrow,
@@ -50,7 +51,7 @@ function stat(value: string, label: string) {
   return h('div', { class: 'stat' }, h('b', null, value), h('span', null, label));
 }
 
-function standing(r: Rival): string {
+function standing(r: Faction): string {
   if (r.fled) return 'fled the surface';
   if (r.absorbed) return 'absorbed: part of you now';
   if (r.pact) return 'bound by a pact';
@@ -59,8 +60,8 @@ function standing(r: Rival): string {
 
 export function threatLine(state: GameState): string | null {
   if (!state.threat) return null;
-  const r = state.rivals[state.threat.houseId];
-  return `${houseName(state.threat.houseId)} is marching on your heart with ${r?.troops ?? 0} troops. They arrive at the end of this year. Your heart's defence: ${heartDefence(state)}.`;
+  const r = rival(state, state.threat.houseId);
+  return `${houseName(state.threat.houseId)} is marching on your heart with ${r?.army.troops ?? 0} troops. They arrive at the end of this year. Your heart's defence: ${heartDefence(state)}.`;
 }
 
 /** The hex panel when playing the Weave. */
@@ -69,14 +70,14 @@ export function weaveHexPanel(ctx: Ctx, index: number, close: HTMLElement): HTML
   const tile = state.tiles[index];
   const parts: Node[] = [];
   const clan = state.clans.find((c) => !c.gone && c.village === index);
-  if (tile.owner && state.rivals[tile.owner]) {
-    const r = state.rivals[tile.owner];
-    const hold = r.holdings.find((x) => x.index === index);
+  const r = tile.owner ? rival(state, tile.owner) : undefined;
+  if (tile.owner && r) {
+    const hold = tile.building ? { index, kind: tile.building } : undefined;
     const lead = rivalHead(state, tile.owner);
     parts.push(
       h('header', null, h('h2', null, `${houseName(tile.owner)}: ${hold ? BUILDINGS[hold.kind].name.toLowerCase() : 'holding'}`), close),
       h('p', { class: 'muted' }, `${HOUSE_BY_ID[tile.owner].agenda}, led by ${lead ? fullName(state, lead) : 'no one'}. ${standing(r)[0].toUpperCase()}${standing(r).slice(1)}.`),
-      h('p', null, `Touched ${Math.round(r.touched ?? 0)}% · fear ${Math.round(r.fear ?? 0)} · trust ${Math.round(r.trust ?? 0)} · ${r.troops} troops.`),
+      h('p', null, `Touched ${Math.round(r.touched ?? 0)}% · fear ${Math.round(r.fear ?? 0)} · trust ${Math.round(r.trust ?? 0)} · ${r.army.troops} troops.`),
       option(
         'Overgrow it',
         `${W.overgrowCost} biomass`,
@@ -151,15 +152,17 @@ export function newcomersView(state: GameState, apply: (r: ActionResult) => void
       h('p', { class: 'muted' }, `Answer every house to win: drive it off (overgrow its hall once it fears you), absorb it (its colonists all Touched), or bind it with a pact. You have answered ${a.fled + a.absorbed + a.pacts} of ${a.total}.`),
       t ? h('div', { class: 'status warn' }, t) : null,
     ),
-    ...Object.entries(state.rivals).map(([id, r]) => {
+    ...rivalHouses(state).map((r) => {
+      const id = r.id;
       const lead = rivalHead(state, id);
-      const hall = r.holdings.find((x) => x.kind === 'hall');
+      const held = holdings(state, id);
+      const hall = held.find((x) => x.kind === 'hall');
       const active = !r.fled && !r.absorbed;
       return h(
         'section',
         { class: 'panel weave' },
         h('div', { class: 'clan-head' }, h('b', { style: `color:${HOUSE_BY_ID[id].color}` }, houseName(id)), h('span', { class: 'muted' }, standing(r))),
-        h('p', { class: 'muted' }, `${HOUSE_BY_ID[id].agenda}${lead && !r.fled ? `, led by ${fullName(state, lead)}` : ''}. ${r.holdings.length} holdings, ${r.troops} troops.`),
+        h('p', { class: 'muted' }, `${HOUSE_BY_ID[id].agenda}${lead && !r.fled ? `, led by ${fullName(state, lead)}` : ''}. ${held.length} holdings, ${r.army.troops} troops.`),
         r.fled
           ? null
           : h('div', { class: 'stats' }, stat(`${Math.round(r.touched ?? 0)}%`, 'Touched'), stat(`${Math.round(r.fear ?? 0)}`, 'fear'), stat(`${Math.round(r.trust ?? 0)}`, 'trust'), stat(r.pact ? 'yes' : 'no', 'pact')),
@@ -167,9 +170,9 @@ export function newcomersView(state: GameState, apply: (r: ActionResult) => void
           ? h(
               'div',
               { class: 'options' },
-              option('Spore storm', `${W.stormCost} spores`, `They lose ${W.stormWealth} wealth and ${Math.round(W.stormTroops * 100)}% of their troops. Fear +${W.stormFear}, Touched +${W.stormTouched}, trust ${W.stormTrust}.`, state.influence < W.stormCost ? `Needs ${W.stormCost} spores` : null, () => apply(storm(state, id))),
-              option('Send dreams', `${W.whisperCost} spores`, `Whisper to their heirs in their sleep. Trust +${W.whisperTrust}, Touched +${W.whisperTouched}. Trust fades by ${W.trustDrift} a year.`, state.influence < W.whisperCost ? `Needs ${W.whisperCost} spores` : null, () => apply(whisper(state, id))),
-              r.pact ? null : option('Offer a pact', `${W.pactCost} spores`, 'They swear never to cut your forest again, and count as answered.', pactBlocked(r) ?? (state.influence < W.pactCost ? `Needs ${W.pactCost} spores` : null), () => apply(offerPact(state, id))),
+              option('Spore storm', `${W.stormCost} spores`, `They lose ${W.stormWealth} wealth and ${Math.round(W.stormTroops * 100)}% of their troops. Fear +${W.stormFear}, Touched +${W.stormTouched}, trust ${W.stormTrust}.`, player(state).influence < W.stormCost ? `Needs ${W.stormCost} spores` : null, () => apply(storm(state, id))),
+              option('Send dreams', `${W.whisperCost} spores`, `Whisper to their heirs in their sleep. Trust +${W.whisperTrust}, Touched +${W.whisperTouched}. Trust fades by ${W.trustDrift} a year.`, player(state).influence < W.whisperCost ? `Needs ${W.whisperCost} spores` : null, () => apply(whisper(state, id))),
+              r.pact ? null : option('Offer a pact', `${W.pactCost} spores`, 'They swear never to cut your forest again, and count as answered.', pactBlocked(r) ?? (player(state).influence < W.pactCost ? `Needs ${W.pactCost} spores` : null), () => apply(offerPact(state, id))),
             )
           : null,
         hall ? h('div', { class: 'actions' }, h('button', { onclick: () => onShowOnMap(hall.index) }, 'Show their hall')) : null,

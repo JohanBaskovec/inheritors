@@ -1,3 +1,4 @@
+import { player } from '../sim/factions';
 import { CLANS, NATIVES } from '../data/clans';
 import { hiredWorkers, livingClans, wages } from '../sim/clans';
 import { weaveMood } from '../data/weave';
@@ -129,7 +130,7 @@ export function reportCard(state: GameState, r: SeasonReport, onShow: (index: nu
       h(
         'div',
         { class: 'status ok' },
-        `Goal reached: ${CONFIG.goalCredits.toLocaleString()} credits in ${state.goalReachedTurn} seasons. The colony will remember ${FACTIONS[state.factionId].name}.`,
+        `Goal reached: ${CONFIG.goalCredits.toLocaleString()} credits in ${state.goalReachedTurn} seasons. The colony will remember ${FACTIONS[player(state).kind].name}.`,
       ),
     );
   }

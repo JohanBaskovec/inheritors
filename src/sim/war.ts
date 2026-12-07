@@ -1,3 +1,4 @@
+import { holdings, player, releaseIfEmpty } from './factions';
 import { allyStrength } from './clans';
 import { BUILDINGS } from '../data/buildings';
 import { DYNASTY } from '../data/dynasty';
@@ -10,7 +11,7 @@ import { handleDeath } from './events';
 import { ageOf, charById, chronicle, effectiveSkills, fullName, livingFamily } from './family';
 import { distance, toCoord } from './hex';
 import { totalStock } from './network';
-import { aggression } from './rivals';
+import { aggression, rival } from './rivals';
 import type { GameState, PendingEvent, War } from './state';
 
 const clone = (s: GameState) => structuredClone(s);
@@ -22,24 +23,24 @@ export function warWith(state: GameState, houseId: string): War | undefined {
 
 /** Multiplier from the commander's war skill. */
 export function command(state: GameState): number {
-  const c = charById(state, state.army.commanderId);
+  const c = charById(state, player(state).army.commanderId);
   return c && c.died === null ? 1 + effectiveSkills(c).war * WAR.commandPerWar : 1;
 }
 
 /** The army's fighting strength in the field, with its commander. */
 export function fieldStrength(state: GameState): number {
-  return (state.army.troops + state.army.drones * WAR.droneStrength + allyStrength(state)) * command(state);
+  return (player(state).army.troops + player(state).army.drones * WAR.droneStrength + allyStrength(state)) * command(state);
 }
 
 /** What guards your buildings: everything, unless the army is away at a siege (drones stay home then). */
 export function homeStrength(state: GameState): number {
-  const a = state.army;
+  const a = player(state).army;
   return a.target === null ? fieldStrength(state) : a.drones * WAR.droneStrength;
 }
 
 export function canRecruit(state: GameState, n: number): string | null {
-  if (state.credits < n * WAR.troopCredits) return `Costs ${n * WAR.troopCredits} credits, you have ${state.credits}`;
-  if (state.population - n * WAR.troopColonists < 1) return 'Not enough colonists';
+  if (player(state).credits < n * WAR.troopCredits) return `Costs ${n * WAR.troopCredits} credits, you have ${player(state).credits}`;
+  if (player(state).population - n * WAR.troopColonists < 1) return 'Not enough colonists';
   return null;
 }
 
@@ -48,14 +49,14 @@ export function recruit(state: GameState, n: number): ActionResult {
   const error = canRecruit(state, n);
   if (error) return fail(error);
   const next = clone(state);
-  next.credits -= n * WAR.troopCredits;
-  next.population -= n * WAR.troopColonists;
-  next.army.troops += n;
+  player(next).credits -= n * WAR.troopCredits;
+  player(next).population -= n * WAR.troopColonists;
+  player(next).army.troops += n;
   return { ok: true, state: next };
 }
 
 export function canBuildDrones(state: GameState, n: number): string | null {
-  if (state.credits < n * WAR.droneCredits) return `Costs ${n * WAR.droneCredits} credits, you have ${state.credits}`;
+  if (player(state).credits < n * WAR.droneCredits) return `Costs ${n * WAR.droneCredits} credits, you have ${player(state).credits}`;
   const parts = totalStock(state).parts ?? 0;
   if (parts < n * WAR.droneParts) return `Needs ${n * WAR.droneParts} machine parts, you have ${parts}`;
   return null;
@@ -66,7 +67,7 @@ export function buildDrones(state: GameState, n: number): ActionResult {
   const error = canBuildDrones(state, n);
   if (error) return fail(error);
   const next = clone(state);
-  next.credits -= n * WAR.droneCredits;
+  player(next).credits -= n * WAR.droneCredits;
   let parts = n * WAR.droneParts;
   for (const t of next.tiles) {
     const take = Math.min(parts, t.stock.parts ?? 0);
@@ -75,17 +76,17 @@ export function buildDrones(state: GameState, n: number): ActionResult {
       parts -= take;
     }
   }
-  next.army.drones += n;
+  player(next).army.drones += n;
   return { ok: true, state: next };
 }
 
 /** Sends troops home as colonists, or scraps drones. */
 export function disband(state: GameState, kind: 'troops' | 'drones', n: number): ActionResult {
-  if (state.army[kind] < n) return fail(`You have ${state.army[kind]} ${kind}`);
+  if (player(state).army[kind] < n) return fail(`You have ${player(state).army[kind]} ${kind}`);
   const next = clone(state);
-  next.army[kind] -= n;
-  if (kind === 'troops') next.population += n * WAR.troopColonists;
-  if (next.army.troops + next.army.drones === 0) next.army.target = null;
+  player(next).army[kind] -= n;
+  if (kind === 'troops') player(next).population += n * WAR.troopColonists;
+  if (player(next).army.troops + player(next).army.drones === 0) player(next).army.target = null;
   return { ok: true, state: next };
 }
 
@@ -97,17 +98,17 @@ export function commanders(state: GameState) {
 export function setCommander(state: GameState, id: number | null): ActionResult {
   if (id !== null && !commanders(state).some((c) => c.id === id)) return fail('They cannot lead the army');
   const next = clone(state);
-  next.army.commanderId = id;
+  player(next).army.commanderId = id;
   return { ok: true, state: next };
 }
 
 export function canDeclareWar(state: GameState, houseId: string): string | null {
-  if (!state.rivals[houseId]) return 'No such house';
+  if (!rival(state, houseId)) return 'No such house';
   if (warWith(state, houseId)) return 'Already at war';
   if ((state.truces[houseId] ?? 0) > state.turn) return `Truce until season ${state.truces[houseId]}`;
   if (state.claims.includes(houseId)) return null;
   if (state.laws.war !== 'open') return 'You need a claim on them (the law allows wars on claims only)';
-  if (state.influence < WAR.noClaimInfluence) return `Without a claim, war costs ${WAR.noClaimInfluence} influence; you have ${state.influence}`;
+  if (player(state).influence < WAR.noClaimInfluence) return `Without a claim, war costs ${WAR.noClaimInfluence} influence; you have ${player(state).influence}`;
   return null;
 }
 
@@ -119,7 +120,7 @@ export function declareWar(state: GameState, houseId: string): ActionResult {
   if (next.claims.includes(houseId)) {
     next.claims = next.claims.filter((h) => h !== houseId);
   } else {
-    next.influence -= WAR.noClaimInfluence;
+    player(next).influence -= WAR.noClaimInfluence;
     for (const h of HOUSES) if (h.id !== houseId) changeOpinion(next, h.id, WAR.noClaimOpinion);
   }
   next.houses[houseId].opinion = Math.min(next.houses[houseId].opinion, WAR.warOpinion);
@@ -132,8 +133,8 @@ export function canBesiege(state: GameState, index: number): string | null {
   const owner = state.tiles[index].owner;
   if (!owner) return 'Not a rival holding';
   if (!warWith(state, owner)) return `You are not at war with ${HOUSE_BY_ID[owner].name}`;
-  if (state.army.troops + state.army.drones === 0) return 'You have no army';
-  if (state.army.target === index) return 'Already besieging it';
+  if (player(state).army.troops + player(state).army.drones === 0) return 'You have no army';
+  if (player(state).army.target === index) return 'Already besieging it';
   return null;
 }
 
@@ -142,16 +143,16 @@ export function besiege(state: GameState, index: number): ActionResult {
   const error = canBesiege(state, index);
   if (error) return fail(error);
   const next = clone(state);
-  next.army.target = index;
-  next.army.siege = 0;
+  player(next).army.target = index;
+  player(next).army.siege = 0;
   return { ok: true, state: next };
 }
 
 export function recall(state: GameState): ActionResult {
-  if (state.army.target === null) return fail('The army is already home');
+  if (player(state).army.target === null) return fail('The army is already home');
   const next = clone(state);
-  next.army.target = null;
-  next.army.siege = 0;
+  player(next).army.target = null;
+  player(next).army.siege = 0;
   return { ok: true, state: next };
 }
 
@@ -160,7 +161,7 @@ export function peaceTerms(state: GameState, houseId: string) {
   const w = warWith(state, houseId);
   if (!w) return null;
   const seasons = state.turn - w.since;
-  const tribute = Math.round(state.rivals[houseId].wealth * WAR.tributeShare);
+  const tribute = Math.round(rival(state, houseId)!.credits * WAR.tributeShare);
   return {
     white: w.score >= 0 || (w.score >= WAR.whitePeaceScore && seasons >= WAR.whitePeaceAfter),
     tribute: w.score >= WAR.tributeScore ? tribute : null,
@@ -173,10 +174,10 @@ export function endWar(state: GameState, houseId: string, how: string) {
   state.wars = state.wars.filter((w) => w.houseId !== houseId);
   state.truces[houseId] = state.turn + WAR.truceSeasons;
   changeOpinion(state, houseId, WAR.peaceOpinion);
-  const t = state.army.target;
+  const t = player(state).army.target;
   if (t !== null && (state.tiles[t].owner === houseId || state.tiles[t].owner === null)) {
-    state.army.target = null;
-    state.army.siege = 0;
+    player(state).army.target = null;
+    player(state).army.siege = 0;
   }
   chronicle(state, `Peace with ${HOUSE_BY_ID[houseId].name}: ${how}.`);
 }
@@ -186,15 +187,15 @@ export function makePeace(state: GameState, houseId: string, terms: 'white' | 't
   if (!t) return fail('Not at war with them');
   if (terms === 'white' && !t.white) return fail('They think they can still win');
   if (terms === 'tribute' && t.tribute === null) return fail(`They won't pay until the war goes better for you`);
-  if (terms === 'yield' && state.credits < t.yieldCost) return fail(`Costs ${t.yieldCost} credits, you have ${state.credits}`);
+  if (terms === 'yield' && player(state).credits < t.yieldCost) return fail(`Costs ${t.yieldCost} credits, you have ${player(state).credits}`);
   const next = clone(state);
   if (terms === 'tribute') {
-    next.credits += t.tribute!;
-    next.rivals[houseId].wealth -= t.tribute!;
+    player(next).credits += t.tribute!;
+    rival(next, houseId)!.credits -= t.tribute!;
     endWar(next, houseId, `they paid ${t.tribute} credits`);
   } else if (terms === 'yield') {
-    next.credits -= t.yieldCost;
-    next.rivals[houseId].wealth += t.yieldCost;
+    player(next).credits -= t.yieldCost;
+    rival(next, houseId)!.credits += t.yieldCost;
     endWar(next, houseId, `you paid ${t.yieldCost} credits`);
   } else {
     endWar(next, houseId, 'neither side gained');
@@ -208,64 +209,62 @@ const lossShare = ([lo, hi]: [number, number], rand: () => number) => lo + rand(
 const luck = (rand: () => number) => 1 + WAR.luck * (rand() * 2 - 1);
 
 function loseArmy(state: GameState, share: number) {
-  state.army.troops -= Math.round(state.army.troops * share);
-  state.army.drones -= Math.round(state.army.drones * share);
+  player(state).army.troops -= Math.round(player(state).army.troops * share);
+  player(state).army.drones -= Math.round(player(state).army.drones * share);
 }
 
 function commanderRisk(state: GameState, lost: boolean, rand: () => number, news: string[]) {
-  const c = charById(state, state.army.commanderId);
+  const c = charById(state, player(state).army.commanderId);
   if (!c || c.died !== null) return;
   if (rand() < (lost ? WAR.commanderDeathIfLost : WAR.commanderDeath)) {
     c.died = state.turn;
-    state.army.commanderId = null;
+    player(state).army.commanderId = null;
     news.push(`${fullName(state, c)} fell in battle.`);
     handleDeath(state, c, news);
   }
 }
 
 function capture(state: GameState, index: number, war: War, news: string[]) {
-  const r = state.rivals[war.houseId];
-  const holding = r.holdings.find((x) => x.index === index)!;
-  r.holdings = r.holdings.filter((x) => x.index !== index);
+  const r = rival(state, war.houseId)!;
   const tile = state.tiles[index];
-  tile.owner = null;
-  tile.building = holding.kind;
+  const holding = { index, kind: tile.building! };
+  tile.owner = state.playerId;
   tile.tier = 'manual';
   tile.road = null;
   tile.stock = {};
   war.score += holding.kind === 'hall' ? WAR.score.hallCapture : WAR.score.capture;
-  const loot = Math.round(r.wealth * (holding.kind === 'hall' ? WAR.hallLoot : WAR.loot));
-  r.wealth -= loot;
-  state.credits += loot;
-  state.army.target = null;
-  state.army.siege = 0;
+  const loot = Math.round(r.credits * (holding.kind === 'hall' ? WAR.hallLoot : WAR.loot));
+  r.credits -= loot;
+  player(state).credits += loot;
+  player(state).army.target = null;
+  player(state).army.siege = 0;
   const line = `Your army took ${HOUSE_BY_ID[war.houseId].name}'s ${BUILDINGS[holding.kind].name.toLowerCase()} and ${loot} credits of loot.`;
   chronicle(state, line);
   news.push(line);
 }
 
 function siegeBattle(state: GameState, war: War, rand: () => number, news: string[]) {
-  const index = state.army.target!;
-  const r = state.rivals[war.houseId];
-  const holding = r.holdings.find((x) => x.index === index);
+  const index = player(state).army.target!;
+  const r = rival(state, war.houseId)!;
+  const holding = holdings(state, war.houseId).find((x) => x.index === index);
   if (!holding) {
-    state.army.target = null;
+    player(state).army.target = null;
     return;
   }
   const house = HOUSE_BY_ID[war.houseId];
-  const defence = r.troops * (holding.kind === 'hall' ? WAR.hallDefence : WAR.defence);
+  const defence = r.army.troops * (holding.kind === 'hall' ? WAR.hallDefence : WAR.defence);
   const won = fieldStrength(state) * luck(rand) > defence * luck(rand);
   if (won) {
-    loseArmy(state, r.troops ? lossShare(WAR.winnerLoss, rand) : 0);
-    r.troops -= Math.round(r.troops * lossShare(WAR.loserLoss, rand));
-    state.army.siege += 1;
+    loseArmy(state, r.army.troops ? lossShare(WAR.winnerLoss, rand) : 0);
+    r.army.troops -= Math.round(r.army.troops * lossShare(WAR.loserLoss, rand));
+    player(state).army.siege += 1;
     war.score += WAR.score.battleWon;
     const need = holding.kind === 'hall' ? WAR.hallSiegeWins : WAR.siegeWins;
-    news.push(`Siege of ${house.name}'s ${BUILDINGS[holding.kind].name.toLowerCase()}: a victory (${Math.min(state.army.siege, need)} of ${need}).`);
-    if (state.army.siege >= need) capture(state, index, war, news);
+    news.push(`Siege of ${house.name}'s ${BUILDINGS[holding.kind].name.toLowerCase()}: a victory (${Math.min(player(state).army.siege, need)} of ${need}).`);
+    if (player(state).army.siege >= need) capture(state, index, war, news);
   } else {
     loseArmy(state, lossShare(WAR.loserLoss, rand));
-    r.troops -= Math.round(r.troops * lossShare(WAR.winnerLoss, rand));
+    r.army.troops -= Math.round(r.army.troops * lossShare(WAR.winnerLoss, rand));
     war.score += WAR.score.battleLost;
     news.push(`Siege of ${house.name}'s ${BUILDINGS[holding.kind].name.toLowerCase()}: your army was thrown back.`);
   }
@@ -273,34 +272,36 @@ function siegeBattle(state: GameState, war: War, rand: () => number, news: strin
 }
 
 function raid(state: GameState, war: War, rand: () => number, news: string[]) {
-  const r = state.rivals[war.houseId];
+  const r = rival(state, war.houseId)!;
   const house = HOUSE_BY_ID[war.houseId];
-  const hall = r.holdings[0]?.index ?? state.landingSite;
+  const hall = r.capital >= 0 && state.tiles[r.capital].owner === r.id ? r.capital : (holdings(state, r.id)[0]?.index ?? player(state).capital);
   const coord = (i: number) => toCoord(i, state.width);
   const targets = state.tiles
-    .flatMap((t, i) => (t.building ? [i] : []))
+    .flatMap((t, i) => (t.building && t.owner === state.playerId ? [i] : []))
     .sort((a, b) => distance(coord(a), coord(hall)) - distance(coord(b), coord(hall)))
     .slice(0, 3);
   if (!targets.length) return;
   const target = targets[Math.floor(rand() * targets.length)];
   const name = BUILDINGS[state.tiles[target].building!].name.toLowerCase();
   const home = homeStrength(state);
-  const repelled = home * WAR.defence * luck(rand) >= r.troops * luck(rand);
-  const armyHome = state.army.target === null;
+  const repelled = home * WAR.defence * luck(rand) >= r.army.troops * luck(rand);
+  const armyHome = player(state).army.target === null;
   if (repelled) {
-    r.troops -= Math.round(r.troops * lossShare(WAR.loserLoss, rand));
+    r.army.troops -= Math.round(r.army.troops * lossShare(WAR.loserLoss, rand));
     if (home > 0) loseArmy(state, lossShare(WAR.winnerLoss, rand) * (armyHome ? 1 : 0.5));
     war.score += WAR.score.raidRepelled;
     news.push(`${house.name} raided your ${name}; your guards drove them off.`);
   } else {
-    r.troops -= Math.round(r.troops * lossShare(WAR.winnerLoss, rand));
+    r.army.troops -= Math.round(r.army.troops * lossShare(WAR.winnerLoss, rand));
     if (home > 0) loseArmy(state, lossShare(WAR.loserLoss, rand) * (armyHome ? 1 : 0.5));
     const tile = state.tiles[target];
     tile.building = null;
     tile.tier = 'manual';
     tile.stock = {};
+    delete tile.paused;
+    releaseIfEmpty(tile);
     war.score += WAR.score.raidLost;
-    state.mood = Math.max(0, state.mood - 5);
+    player(state).mood = Math.max(0, player(state).mood - 5);
     const line = `${house.name} raided and burned your ${name}.`;
     chronicle(state, line);
     news.push(line);
@@ -309,7 +310,7 @@ function raid(state: GameState, war: War, rand: () => number, news: string[]) {
 }
 
 function warCard(state: GameState, title: string, text: string, houseId: string, choices: PendingEvent['choices']): PendingEvent {
-  const card: PendingEvent = { id: state.nextEventId++, defId: 'war', title, text, subjectId: state.rivals[houseId].headId, choices };
+  const card: PendingEvent = { id: state.nextEventId++, defId: 'war', title, text, subjectId: rival(state, houseId)!.headId, choices };
   state.events.push(card);
   return card;
 }
@@ -320,19 +321,19 @@ function warCard(state: GameState, title: string, text: string, houseId: string,
  */
 export function warSeason(state: GameState, rand: () => number): string[] {
   const news: string[] = [];
-  const a = state.army;
+  const a = player(state).army;
   const upkeep = a.troops * WAR.troopUpkeep + a.drones * WAR.droneUpkeep;
   if (upkeep) {
-    if (state.credits >= upkeep) {
-      state.credits -= upkeep;
+    if (player(state).credits >= upkeep) {
+      player(state).credits -= upkeep;
     } else {
       // Unpaid troops go home; unpaid drones are left to rust.
-      const deserters = Math.ceil((upkeep - state.credits) / WAR.troopUpkeep);
+      const deserters = Math.ceil((upkeep - player(state).credits) / WAR.troopUpkeep);
       const left = Math.min(a.troops, deserters);
       a.troops -= left;
-      state.population += left;
+      player(state).population += left;
       if (left < deserters) a.drones = Math.max(0, a.drones - (deserters - left));
-      state.credits = 0;
+      player(state).credits = 0;
       news.push(`Unpaid, ${left} troops went home.`);
     }
   }
@@ -340,17 +341,17 @@ export function warSeason(state: GameState, rand: () => number): string[] {
 
   for (const war of [...state.wars]) {
     const house = HOUSE_BY_ID[war.houseId];
-    const r = state.rivals[war.houseId];
+    const r = rival(state, war.houseId)!;
     const target = a.target;
     if (target !== null && state.tiles[target].owner === war.houseId) siegeBattle(state, war, rand, news);
     if (state.gameOver) return news;
     const [lo, hi] = WAR.raidChance;
-    if (r.troops >= WAR.raidMinTroops && rand() < lo + (hi - lo) * aggression(state, war.houseId)) raid(state, war, rand, news);
+    if (r.army.troops >= WAR.raidMinTroops && rand() < lo + (hi - lo) * aggression(state, war.houseId)) raid(state, war, rand, news);
     if (state.gameOver) return news;
     war.score = Math.max(-100, Math.min(100, war.score));
     const pending = state.events.some((e) => e.defId === 'war' && e.subjectId === r.headId);
     if (!pending && war.score >= WAR.offerScore) {
-      const tribute = Math.round(r.wealth * WAR.tributeShare);
+      const tribute = Math.round(r.credits * WAR.tributeShare);
       warCard(state, `${house.name} sues for peace`, `Beaten, ${house.name} offers ${tribute} credits to end the war.`, war.houseId, [
         { label: 'Accept', effects: [{ kind: 'peace', houseId: war.houseId, credits: tribute }] },
         { label: 'Fight on', effects: [{ kind: 'note', text: 'The war goes on' }] },
@@ -362,22 +363,22 @@ export function warSeason(state: GameState, rand: () => number): string[] {
       ]);
     }
   }
-  if (state.wars.length) state.mood = Math.max(0, state.mood + WAR.warMood);
+  if (state.wars.length) player(state).mood = Math.max(0, player(state).mood + WAR.warMood);
 
   // Hostile, stronger houses with a cause declare war on you.
   for (const house of HOUSES) {
-    const r = state.rivals[house.id];
+    const r = rival(state, house.id);
     if (!r || warWith(state, house.id) || (state.truces[house.id] ?? 0) > state.turn) continue;
     const cause = state.grievances.includes(house.id) || state.laws.war === 'open';
     const hostile = (state.houses[house.id]?.opinion ?? 0) <= WAR.declareOpinion;
-    const stronger = r.troops >= homeStrength(state) * WAR.declareStrength + 2;
+    const stronger = r.army.troops >= homeStrength(state) * WAR.declareStrength + 2;
     if (cause && hostile && stronger && rand() < WAR.declareChance * (0.5 + aggression(state, house.id))) {
       state.grievances = state.grievances.filter((h) => h !== house.id);
       state.wars.push({ houseId: house.id, since: state.turn, score: 0, attacker: house.id });
       const line = `${house.name} declared war on your house.`;
       chronicle(state, line);
       news.push(line);
-      warCard(state, `${house.name} declares war`, `${house.name} marches with ${r.troops} troops. Raise troops, build drones, or buy peace.`, house.id, [
+      warCard(state, `${house.name} declares war`, `${house.name} marches with ${r.army.troops} troops. Raise troops, build drones, or buy peace.`, house.id, [
         { label: 'To arms', effects: [{ kind: 'note', text: 'Manage the war from the Houses tab' }] },
         { label: `Buy peace at once`, effects: [{ kind: 'credits', amount: -WAR.demandTribute }, { kind: 'peace', houseId: house.id, credits: -WAR.demandTribute }] },
       ]);

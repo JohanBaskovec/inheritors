@@ -1,4 +1,4 @@
-import { HOUSE_BY_ID } from '../data/houses';
+import { holdings, player } from '../sim/factions';
 import type { BuildingId } from '../data/buildings';
 import { TIER_LIST } from '../data/tiers';
 import { hexAt, hexCenter, inBounds, neighbors, toCoord, toIndex } from '../sim/hex';
@@ -603,11 +603,13 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
       if (!linked(i)) continue;
       const a = center(i);
       for (const n of neighbors(i, s.width, s.height)) {
-        if (n < i || !linked(n)) continue;
+        if (n < i || !linked(n) || s.tiles[n].owner !== s.tiles[i].owner) continue;
         const b = center(n);
+        const own = s.tiles[i].owner === s.playerId;
         const rail = (isRail(i) || isRail(n)) && !(s.tiles[i].road === 'road' || s.tiles[n].road === 'road');
         const touching = s.tiles[i].building !== null && s.tiles[n].building !== null;
-        ctx.strokeStyle = rail ? COLORS.amber : COLORS.amberDim;
+        ctx.strokeStyle = own ? (rail ? COLORS.amber : COLORS.amberDim) : (s.factions[s.tiles[i].owner ?? '']?.color ?? '#888');
+        ctx.globalAlpha = own ? 1 : 0.45;
         ctx.lineWidth = rail ? 3 : touching ? 3 : 4;
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
@@ -630,9 +632,11 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
             ctx.stroke();
           }
         }
+        ctx.globalAlpha = 1;
       }
       if (s.tiles[i].road) {
-        ctx.fillStyle = isRail(i) ? COLORS.amber : COLORS.amberDim;
+        const own = s.tiles[i].owner === s.playerId;
+        ctx.fillStyle = own ? (isRail(i) ? COLORS.amber : COLORS.amberDim) : (s.factions[s.tiles[i].owner ?? '']?.color ?? '#888');
         ctx.beginPath();
         ctx.arc(a.x, a.y, 4, 0, Math.PI * 2);
         ctx.fill();
@@ -640,9 +644,9 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
     }
 
     // Landing site glow (not when playing the Weave: the newcomers' landing is not yours).
-    const weave = s.factionId === 'weave';
+    const weave = player(s).kind === 'weave';
     if (!weave) {
-      const land = center(s.landingSite);
+      const land = center(player(s).capital);
       hexPath(land.x, land.y, R - 3);
       ctx.strokeStyle = 'rgba(255, 179, 71, 0.35)';
       ctx.lineWidth = 3;
@@ -657,10 +661,10 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
     }
 
     // Problems show as soon as they exist: the forecast of the coming season.
-    const live = s.factionId === 'weave' ? null : forecast(s).status;
+    const live = player(s).kind === 'weave' ? null : forecast(s).status;
     for (let i = 0; i < s.tiles.length; i++) {
       const b = s.tiles[i].building;
-      if (!b) continue;
+      if (!b || s.tiles[i].owner !== s.playerId) continue;
       const { x, y } = center(i);
       if (s.tiles[i].paused) ctx.globalAlpha = 0.4;
       drawGlyph(b, x, y, ORGANS.has(b) ? COLORS.teal : COLORS.amber);
@@ -677,9 +681,10 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
     }
 
     // Rival holdings, in each house's colours.
-    for (const [houseId, rival] of Object.entries(s.rivals ?? {})) {
-      const color = HOUSE_BY_ID[houseId]?.color ?? '#888';
-      for (const hold of rival.holdings) {
+    for (const f of Object.values(s.factions)) {
+      if (f.id === s.playerId) continue;
+      const color = f.color;
+      for (const hold of holdings(s, f.id)) {
         const { x, y } = center(hold.index);
         hexPath(x, y, R - 3);
         ctx.strokeStyle = color;
@@ -738,8 +743,9 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
     }
 
     // Your army at its siege: crossed swords over the hex.
-    if (s.army && s.army.target !== null) {
-      const { x, y } = center(s.army.target);
+    const siegeAt = player(s).army.target;
+    if (siegeAt !== null) {
+      const { x, y } = center(siegeAt);
       ctx.save();
       ctx.translate(x + R * 0.5, y - R * 0.55);
       ctx.fillStyle = '#1d150b';

@@ -1,3 +1,4 @@
+import { player } from './factions';
 import { LAW_EFFECTS } from '../data/laws';
 import { DYNASTY } from '../data/dynasty';
 import { FACTIONS } from '../data/factions';
@@ -14,7 +15,7 @@ export function charById(state: GameState, id: number | null): Character | undef
 }
 
 export function head(state: GameState): Character | undefined {
-  return charById(state, state.headId);
+  return charById(state, player(state).headId);
 }
 
 export function livingFamily(state: GameState): Character[] {
@@ -31,11 +32,11 @@ export function childrenOf(state: GameState, id: number): Character[] {
 
 /** The player's house id, e.g. 'varga'. */
 export function playerHouseId(state: GameState): string {
-  return FACTIONS[state.factionId].name.replace(/^House /, '').toLowerCase();
+  return FACTIONS[player(state).kind].name.replace(/^House /, '').toLowerCase();
 }
 
 export function houseName(state: GameState, houseId: string): string {
-  if (houseId === playerHouseId(state)) return FACTIONS[state.factionId].name.replace(/^House /, '');
+  if (houseId === playerHouseId(state)) return FACTIONS[player(state).kind].name.replace(/^House /, '');
   if (houseId === 'colony') return '';
   return HOUSE_BY_ID[houseId]?.name.replace(/^House /, '') ?? '';
 }

@@ -1,3 +1,4 @@
+import { player } from '../src/sim/factions';
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/data/config';
 import { newGame } from '../src/sim/mapgen';
@@ -11,7 +12,7 @@ describe('balance', () => {
     const results = [];
     for (let seed = 1; seed <= 12; seed++) {
       const end = playBot(seed, CONFIG.goalSeasons, newGame(seed));
-      results.push({ seed, credits: end.credits, pop: end.population, mood: end.mood, goal: end.goalReachedTurn });
+      results.push({ seed, credits: player(end).credits, pop: player(end).population, mood: player(end).mood, goal: end.goalReachedTurn });
     }
     const reached = results.filter((r) => r.goal !== null);
     const average = results.reduce((sum, r) => sum + r.credits, 0) / results.length;

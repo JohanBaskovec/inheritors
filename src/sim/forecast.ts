@@ -49,7 +49,8 @@ export interface Production {
  * their upkeep. Reads the state and changes nothing, so the same code runs the real
  * season and forecasts it for the interface.
  */
-export function produce(state: GameState): Production {
+export function produce(state: GameState, fid: string = state.playerId): Production {
+  const f = state.factions[fid];
   const status: Record<number, BuildingStatus> = {};
   const stopped: Production['stopped'] = [];
   const produced: Stock = {};
@@ -62,13 +63,13 @@ export function produce(state: GameState): Production {
   const byOrder = (a: number, b: number) => ORDER.get(state.tiles[a].building!)! - ORDER.get(state.tiles[b].building!)! || a - b;
 
   // Unhappy colonists strike, so fewer of them work. Hired Vael work too.
-  const striking = state.mood < COLONISTS.strikeMood;
-  const hired = hiredWorkers(state);
-  const colonistWorkers = striking ? Math.floor(state.population * COLONISTS.strikeWorkforce) : state.population;
+  const striking = f.mood < COLONISTS.strikeMood;
+  const hired = fid === state.playerId ? hiredWorkers(state) : 0;
+  const colonistWorkers = striking ? Math.floor(f.population * COLONISTS.strikeWorkforce) : f.population;
   const workers = colonistWorkers + hired;
   let employed = 0;
   const staffed = new Set<number>();
-  const nets: NetSeason[] = findNetworks(state).map((net) => ({ net, flow: new NetFlow(net, (i) => state.tiles[i].stock), made: {}, used: {} }));
+  const nets: NetSeason[] = findNetworks(state, fid).map((net) => ({ net, flow: new NetFlow(net, (i) => state.tiles[i].stock), made: {}, used: {} }));
   const netOf = new Map<number, NetSeason>();
   for (const ns of nets) for (const i of ns.net.buildings) netOf.set(i, ns);
   const depots: Production['depots'] = [];
@@ -76,7 +77,7 @@ export function produce(state: GameState): Production {
   // 1. Buildings run in priority order (power and food first, trade depots
   // last). A building takes its crew and inputs only if it can run: one that
   // stops takes nothing, and what it would have used goes to the next.
-  const allBuildings = state.tiles.flatMap((t, i) => (t.building ? [i] : [])).sort(byOrder);
+  const allBuildings = state.tiles.flatMap((t, i) => (t.building && t.owner === fid ? [i] : [])).sort(byOrder);
   for (const i of allBuildings) {
     if (state.tiles[i].paused) {
       status[i] = { running: false, paused: true, reason: 'paused' };
@@ -124,7 +125,7 @@ export function produce(state: GameState): Production {
   }
 
   // 2. Colonists eat from wherever food is, fullest store first. They walk; no freight.
-  const foodNeeded = Math.ceil(state.population * COLONISTS.foodPerColonist);
+  const foodNeeded = Math.ceil(f.population * COLONISTS.foodPerColonist);
   let foodEaten = 0;
   const foodPools = nets.flatMap((n) => n.flow.pools).sort((a, b) => (b.food ?? 0) - (a.food ?? 0));
   for (const pool of foodPools) {
@@ -165,7 +166,7 @@ export function forecast(state: GameState): Forecast {
   if (hit) return hit;
   const p = produce(state);
   const stockNow: Stock = {};
-  for (const t of state.tiles) for (const [r, n] of Object.entries(t.stock)) add(stockNow, r as ResourceId, n);
+  for (const t of state.tiles) if (t.owner === state.playerId) for (const [r, n] of Object.entries(t.stock)) add(stockNow, r as ResourceId, n);
   const stockAfter: Stock = {};
   const netOf = new Map<number, NetSeason>();
   for (const ns of p.nets) {

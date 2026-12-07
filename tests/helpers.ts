@@ -4,6 +4,7 @@ import { build, buildRoad, demolish, setOrder, upgrade, upgradeRoad } from '../s
 import { toIndex } from '../src/sim/hex';
 import { newHouses } from '../src/sim/contracts';
 import { newMarket } from '../src/sim/market';
+import { newFaction, player } from '../src/sim/factions';
 import type { GameState, Tile } from '../src/sim/state';
 import { SAVE_VERSION } from '../src/sim/state';
 
@@ -24,16 +25,18 @@ export function blankState(
     owner: null,
     stock: {},
   }));
+  const you = newFaction('varga', 'house', 'House Varga', '#ffb347', false, 0);
+  you.credits = credits;
+  you.population = population;
+  you.influence = 5;
+  you.orders = { alloy: { mode: 'sell', amount: 0 } };
   return {
     version: SAVE_VERSION,
     seed: 1,
     rngState: 1,
-    factionId: 'house',
+    playerId: 'varga',
+    factions: { varga: you },
     turn: 0,
-    credits,
-    population,
-    mood: 60,
-    pollution: 0,
     market: newMarket(),
     houses: newHouses(),
     contracts: [],
@@ -42,26 +45,18 @@ export function blankState(
     width,
     height,
     tiles,
-    landingSite: 0,
-    builtThisTurn: [],
-    status: {},
-    lastReport: null,
     goalReachedTurn: null,
     characters: [],
-    headId: null,
     nextCharId: 1,
     events: [],
     nextEventId: 1,
     chronicle: [],
     gameOver: null,
-    rivals: {},
     laws: defaultLaws(),
-    influence: 5,
     proposal: null,
     claims: [],
     grievances: [],
     schemeTurn: {},
-    army: { troops: 0, drones: 0, commanderId: null, target: null, siege: 0 },
     wars: [],
     truces: {},
     weave: { attitude: 0, memory: 0, initialForests: 0, lastChange: 0, pactUntil: 0, communedTurn: -99 },
@@ -73,6 +68,9 @@ export function blankState(
     weaveLog: null,
   };
 }
+
+/** Shorthand for the player's faction record. */
+export { player };
 
 type Step = (s: GameState) => ReturnType<typeof build>;
 

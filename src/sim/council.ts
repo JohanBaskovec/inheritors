@@ -1,9 +1,10 @@
+import { player } from './factions';
 import { HOUSES, HOUSE_BY_ID, lawPreference } from '../data/houses';
 import { LAWS, LAW_BY_ID } from '../data/laws';
 import { POLITICS } from '../data/politics';
 import type { ActionResult } from './actions';
 import type { Effect } from './effects';
-import { playerSeats, rivalSeats } from './rivals';
+import { playerSeats, rival, rivalSeats } from './rivals';
 import type { CouncilMotion, EventChoice, GameState, PendingEvent } from './state';
 
 const optionName = (lawId: string, option: string) => LAW_BY_ID[lawId].options.find((o) => o.id === option)!.name;
@@ -15,7 +16,7 @@ export function motionTitle(lawId: string, option: string): string {
 /** How each rival house will vote, before you have your say. */
 export function makeMotion(state: GameState, lawId: string, option: string, proposer: string, rand: () => number): CouncilMotion {
   const current = state.laws[lawId];
-  const votes = HOUSES.filter((h) => state.rivals[h.id]).map((h) => {
+  const votes = HOUSES.filter((h) => rival(state, h.id)).map((h) => {
     let score = (lawPreference(h, lawId, option) - lawPreference(h, lawId, current)) * 10 + Math.round(rand() * 8 - 4);
     if (proposer === 'player') score += Math.round((state.houses[h.id]?.opinion ?? 0) / 5);
     if (proposer === h.id) score = 100;
@@ -54,7 +55,7 @@ function choice(state: GameState, m: CouncilMotion, label: string, yours: 'for' 
   if (yours !== 'abstain') {
     const current = state.laws[m.lawId];
     for (const h of HOUSES) {
-      if (!state.rivals[h.id]) continue;
+      if (!rival(state, h.id)) continue;
       if (h.id === m.proposer) {
         effects.push({ kind: 'opinion', houseId: h.id, amount: yours === 'for' ? POLITICS.opinionProposer : -POLITICS.opinionProposer });
         continue;
@@ -124,7 +125,7 @@ export function councilSession(state: GameState, rand: () => number, news: strin
     motion = makeMotion(state, state.proposal.lawId, state.proposal.option, 'player', rand);
     state.proposal = null;
   } else {
-    const houses = HOUSES.filter((h) => state.rivals[h.id]);
+    const houses = HOUSES.filter((h) => rival(state, h.id));
     const start = (state.turn / POLITICS.sessionEvery) % houses.length;
     for (let k = 0; k < houses.length && !motion; k++) {
       const h = houses[(start + k) % houses.length];
@@ -145,7 +146,7 @@ export function canPropose(state: GameState, lawId: string, option: string): str
   if (!LAW_BY_ID[lawId]?.options.some((o) => o.id === option)) return 'No such law';
   if (state.laws[lawId] === option) return 'Already the law';
   if (state.proposal) return 'You already have a motion before the council';
-  if (state.influence < POLITICS.proposeCost) return `Needs ${POLITICS.proposeCost} influence, you have ${state.influence}`;
+  if (player(state).influence < POLITICS.proposeCost) return `Needs ${POLITICS.proposeCost} influence, you have ${player(state).influence}`;
   return null;
 }
 
@@ -153,7 +154,7 @@ export function propose(state: GameState, lawId: string, option: string): Action
   const error = canPropose(state, lawId, option);
   if (error) return { ok: false, error };
   const next = structuredClone(state);
-  next.influence -= POLITICS.proposeCost;
+  player(next).influence -= POLITICS.proposeCost;
   next.proposal = { lawId, option };
   return { ok: true, state: next };
 }

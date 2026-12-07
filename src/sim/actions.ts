@@ -1,3 +1,4 @@
+import { releaseIfEmpty } from './factions';
 import { HOUSE_BY_ID } from '../data/houses';
 import { houseEffects } from './family';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
@@ -27,11 +28,11 @@ export function roadCost(state: GameState, kind: RoadId): number {
   return Math.round(ROADS[kind].cost * houseEffects(state).buildFactor);
 }
 
-export function canBuild(state: GameState, index: number, id: BuildingId): string | null {
+export function canBuild(state: GameState, index: number, id: BuildingId, fid: string = state.playerId): string | null {
   const tile = state.tiles[index];
   const def = BUILDINGS[id];
-  if (!FACTIONS[state.factionId].buildable.includes(id)) return 'Not available to your faction';
-  if (tile.owner) return `Held by ${HOUSE_BY_ID[tile.owner]?.name ?? 'another house'}`;
+  if (!FACTIONS[state.factions[fid].kind].buildable.includes(id)) return 'Not available to your faction';
+  if (tile.owner && tile.owner !== fid) return `Held by ${state.factions[tile.owner]?.name ?? HOUSE_BY_ID[tile.owner]?.name ?? 'another house'}`;
   if (tile.building) return 'Hex already has a building';
   const village = villageBlock(state, index);
   if (village) return village;
@@ -39,63 +40,66 @@ export function canBuild(state: GameState, index: number, id: BuildingId): strin
     return `Needs ${def.terrain.join(' or ')}`;
   }
   const cost = buildCost(state, id);
-  if (state.credits < cost) return `Costs ${cost} credits, you have ${state.credits}`;
+  if (state.factions[fid].credits < cost) return `Costs ${cost} credits, you have ${state.factions[fid].credits}`;
   return null;
 }
 
-export function build(state: GameState, index: number, id: BuildingId): ActionResult {
-  const error = canBuild(state, index, id);
+export function build(state: GameState, index: number, id: BuildingId, fid: string = state.playerId): ActionResult {
+  const error = canBuild(state, index, id, fid);
   if (error) return { ok: false, error };
   const next = clone(state);
   const tile = next.tiles[index];
   tile.building = id;
   tile.tier = 'manual';
   tile.road = null;
-  next.credits -= buildCost(state, id);
-  next.builtThisTurn.push(id);
+  tile.owner = fid;
+  next.factions[fid].credits -= buildCost(state, id);
+  next.factions[fid].builtThisTurn.push(id);
   return { ok: true, state: next };
 }
 
-export function canBuildRoad(state: GameState, index: number): string | null {
+export function canBuildRoad(state: GameState, index: number, fid: string = state.playerId): string | null {
   const tile = state.tiles[index];
-  if (!FACTIONS[state.factionId].canBuildRoads) return 'Your faction cannot build roads';
-  if (tile.owner) return `Held by ${HOUSE_BY_ID[tile.owner]?.name ?? 'another house'}`;
+  if (!FACTIONS[state.factions[fid].kind].canBuildRoads) return 'Your faction cannot build roads';
+  if (tile.owner && tile.owner !== fid) return `Held by ${state.factions[tile.owner]?.name ?? HOUSE_BY_ID[tile.owner]?.name ?? 'another house'}`;
   if (tile.building) return 'Hex already has a building';
   const village = villageBlock(state, index);
   if (village) return village;
   if (tile.road) return 'Hex already has a road';
   if (tile.terrain === 'forest') return 'Clear the forest first';
-  if (state.credits < roadCost(state, 'road')) {
-    return `Costs ${roadCost(state, 'road')} credits, you have ${state.credits}`;
+  if (state.factions[fid].credits < roadCost(state, 'road')) {
+    return `Costs ${roadCost(state, 'road')} credits, you have ${state.factions[fid].credits}`;
   }
   return null;
 }
 
-export function buildRoad(state: GameState, index: number): ActionResult {
-  const error = canBuildRoad(state, index);
+export function buildRoad(state: GameState, index: number, fid: string = state.playerId): ActionResult {
+  const error = canBuildRoad(state, index, fid);
   if (error) return { ok: false, error };
   const next = clone(state);
   next.tiles[index].road = 'road';
-  next.credits -= roadCost(state, 'road');
+  next.tiles[index].owner = fid;
+  next.factions[fid].credits -= roadCost(state, 'road');
   return { ok: true, state: next };
 }
 
-export function canUpgradeRoad(state: GameState, index: number): string | null {
+export function canUpgradeRoad(state: GameState, index: number, fid: string = state.playerId): string | null {
+  if (state.tiles[index].owner !== fid) return 'Not yours';
   const road = state.tiles[index].road;
   const to = road ? ROADS[road].upgradesTo : undefined;
   if (!to) return 'Cannot be upgraded';
-  if (state.credits < roadCost(state, to)) return `Costs ${roadCost(state, to)} credits, you have ${state.credits}`;
+  if (state.factions[fid].credits < roadCost(state, to)) return `Costs ${roadCost(state, to)} credits, you have ${state.factions[fid].credits}`;
   return null;
 }
 
 /** Upgrades a road hex, e.g. road to rail. */
-export function upgradeRoad(state: GameState, index: number): ActionResult {
-  const error = canUpgradeRoad(state, index);
+export function upgradeRoad(state: GameState, index: number, fid: string = state.playerId): ActionResult {
+  const error = canUpgradeRoad(state, index, fid);
   if (error) return { ok: false, error };
   const next = clone(state);
   const to = ROADS[state.tiles[index].road!].upgradesTo!;
   next.tiles[index].road = to;
-  next.credits -= roadCost(state, to);
+  next.factions[fid].credits -= roadCost(state, to);
   return { ok: true, state: next };
 }
 
@@ -111,11 +115,12 @@ export function upgradeCost(state: GameState, index: number): { credits: number;
   };
 }
 
-export function canUpgrade(state: GameState, index: number): string | null {
+export function canUpgrade(state: GameState, index: number, fid: string = state.playerId): string | null {
+  if (state.tiles[index].owner !== fid) return 'Not yours';
   const cost = upgradeCost(state, index);
   if (!cost) return 'Cannot be upgraded further';
   if (state.laws.robotics === 'banned' && nextTier(state.tiles[index].tier)?.id === 'automated') return 'The council has banned automation';
-  if (state.credits < cost.credits) return `Costs ${cost.credits} credits, you have ${state.credits}`;
+  if (state.factions[fid].credits < cost.credits) return `Costs ${cost.credits} credits, you have ${state.factions[fid].credits}`;
   const net = networkOf(state, index);
   const parts = net ? (networkStock(state, net.buildings).parts ?? 0) : 0;
   if (parts < cost.parts) return `Needs ${cost.parts} machine parts in this network, has ${parts}`;
@@ -123,14 +128,14 @@ export function canUpgrade(state: GameState, index: number): string | null {
 }
 
 /** Moves a building up one automation tier, paying credits and machine parts from its network. */
-export function upgrade(state: GameState, index: number): ActionResult {
-  const error = canUpgrade(state, index);
+export function upgrade(state: GameState, index: number, fid: string = state.playerId): ActionResult {
+  const error = canUpgrade(state, index, fid);
   if (error) return { ok: false, error };
   const cost = upgradeCost(state, index)!;
   const next = clone(state);
   const tile = next.tiles[index];
   tile.tier = nextTier(tile.tier)!.id;
-  next.credits -= cost.credits;
+  next.factions[fid].credits -= cost.credits;
   let parts = cost.parts;
   for (const i of networkOf(next, index)!.buildings) {
     const have = next.tiles[i].stock.parts ?? 0;
@@ -151,43 +156,46 @@ export function demolishRefund(state: GameState, index: number): number {
  * Removes the building or road on a tile. Goods stored on a demolished
  * building move to another building in its network, if there is one.
  */
-export function demolish(state: GameState, index: number): ActionResult {
+export function demolish(state: GameState, index: number, fid: string = state.playerId): ActionResult {
   const tile = state.tiles[index];
   if (!tile.building && !tile.road) return { ok: false, error: 'Nothing to demolish' };
+  if (tile.owner !== fid) return { ok: false, error: 'Not yours' };
   const next = clone(state);
   const t = next.tiles[index];
-  next.credits += demolishRefund(state, index);
+  next.factions[fid].credits += demolishRefund(state, index);
   if (t.building) {
     const heir = networkOf(state, index)?.buildings.find((i) => i !== index);
     if (heir !== undefined) {
       const dest = next.tiles[heir].stock;
       for (const [r, n] of Object.entries(t.stock)) dest[r as ResourceId] = (dest[r as ResourceId] ?? 0) + n;
     }
-    const k = next.builtThisTurn.indexOf(t.building);
-    if (k >= 0) next.builtThisTurn.splice(k, 1);
+    const k = next.factions[fid].builtThisTurn.indexOf(t.building);
+    if (k >= 0) next.factions[fid].builtThisTurn.splice(k, 1);
     t.building = null;
     delete t.paused;
     t.tier = 'manual';
     t.stock = {};
-    delete next.status[index];
+    delete next.factions[fid].status[index];
   } else {
     t.road = null;
   }
+  releaseIfEmpty(t);
   return { ok: true, state: next };
 }
 
 /** Whether a building can be switched off: anything with a crew or inputs. */
-export function canPause(state: GameState, index: number): string | null {
+export function canPause(state: GameState, index: number, fid: string = state.playerId): string | null {
   const b = state.tiles[index].building;
   if (!b) return 'No building here';
+  if (state.tiles[index].owner !== fid) return 'Not yours';
   const def = BUILDINGS[b];
   if (def.housing || (!def.crew && !Object.keys(def.inputs).length)) return 'Nothing to switch off';
   return null;
 }
 
 /** Switches a building off or back on. A paused building needs no crew and makes nothing. */
-export function setPaused(state: GameState, index: number, paused: boolean): ActionResult {
-  const error = canPause(state, index);
+export function setPaused(state: GameState, index: number, paused: boolean, fid: string = state.playerId): ActionResult {
+  const error = canPause(state, index, fid);
   if (error) return { ok: false, error };
   const next = clone(state);
   if (paused) next.tiles[index].paused = true;
@@ -195,8 +203,8 @@ export function setPaused(state: GameState, index: number, paused: boolean): Act
   return { ok: true, state: next };
 }
 
-export function setOrder(state: GameState, resource: ResourceId, order: MarketOrder): ActionResult {
+export function setOrder(state: GameState, resource: ResourceId, order: MarketOrder, fid: string = state.playerId): ActionResult {
   const next = clone(state);
-  next.market.orders[resource] = { mode: order.mode, amount: Math.max(0, Math.round(order.amount)) };
+  next.factions[fid].orders[resource] = { mode: order.mode, amount: Math.max(0, Math.round(order.amount)) };
   return { ok: true, state: next };
 }

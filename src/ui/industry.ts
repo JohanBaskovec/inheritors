@@ -1,3 +1,4 @@
+import { player } from '../sim/factions';
 import { BUILDING_LIST, BUILDINGS } from '../data/buildings';
 import { COLONISTS } from '../data/colonists';
 import { FACTIONS } from '../data/factions';
@@ -19,9 +20,9 @@ function delta(before: number, now: number): Node | string {
 export function industryView(ctx: Ctx): HTMLElement {
   const state = ctx.state();
   const was = ctx.seasonStart();
-  const report = state.lastReport;
-  const homes = housing(state, FACTIONS[state.factionId].baseHousing);
-  const foodNeed = Math.ceil(state.population * COLONISTS.foodPerColonist);
+  const report = player(state).lastReport;
+  const homes = housing(state, FACTIONS[player(state).kind].baseHousing);
+  const foodNeed = Math.ceil(player(state).population * COLONISTS.foodPerColonist);
   const c = report?.colonists;
   const now = forecast(state);
   const then = forecast(was);
@@ -33,10 +34,10 @@ export function industryView(ctx: Ctx): HTMLElement {
     h(
       'div',
       { class: 'stats' },
-      stat(`${state.population}`, `of ${homes} homes`, state.population > homes ? 'warn' : ''),
+      stat(`${player(state).population}`, `of ${homes} homes`, player(state).population > homes ? 'warn' : ''),
       stat(delta(then.employed, now.employed), `working of ${now.workers}`),
       stat(delta(then.idle, now.idle), 'free', now.idle ? 'ok' : ''),
-      stat(`${state.mood}`, 'mood', state.mood < COLONISTS.strikeMood ? 'warn' : ''),
+      stat(`${player(state).mood}`, 'mood', player(state).mood < COLONISTS.strikeMood ? 'warn' : ''),
       stat(`${foodNeed}`, 'food a season'),
       stat(delta(then.pollution, now.pollution), 'pollution a season'),
     ),
@@ -73,7 +74,7 @@ export function industryView(ctx: Ctx): HTMLElement {
         }),
       ),
     ),
-    h('p', { class: 'muted' }, `Power can't be stored: its net is what's spare. Goods over ${CONFIG.storageCap} per site are lost. Pollution so far: ${state.pollution}.`),
+    h('p', { class: 'muted' }, `Power can't be stored: its net is what's spare. Goods over ${CONFIG.storageCap} per site are lost. Pollution so far: ${player(state).pollution}.`),
   );
 
   const groups = BUILDING_LIST.map((def) => ({
@@ -94,7 +95,7 @@ export function industryView(ctx: Ctx): HTMLElement {
           const st = now.status[i];
           const tier = BUILDINGS[def.id].upgradable ? TIERS[state.tiles[i].tier].name : '';
           const crew = recipeAt(state, i).crew;
-          const fresh = !state.status[i];
+          const fresh = !player(state).status[i];
           const line = !st ? (fresh ? 'New' : 'Working') : st.paused ? 'Paused' : st.running ? (fresh ? 'New · works this season' : 'Working') : `Will stop: ${st.reason}`;
           const bad = st && !st.running && !st.paused;
           return h(

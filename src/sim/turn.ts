@@ -1,3 +1,4 @@
+import { player } from './factions';
 import { COLONISTS } from '../data/colonists';
 import { CONFIG } from '../data/config';
 import { CONTRACTS } from '../data/contracts';
@@ -38,7 +39,7 @@ export function endTurn(state: GameState): GameState {
   if (state.gameOver) return state;
   const next = structuredClone(state);
   const effects = houseEffects(next);
-  const faction = FACTIONS[next.factionId];
+  const faction = FACTIONS[player(next).kind];
   const rand = () => {
     const [value, s] = rngNext(next.rngState);
     next.rngState = s;
@@ -46,9 +47,9 @@ export function endTurn(state: GameState): GameState {
   };
   const report: SeasonReport = {
     turn: state.turn,
-    creditsBefore: state.credits,
-    creditsAfter: state.credits,
-    finished: [...state.builtThisTurn],
+    creditsBefore: player(state).credits,
+    creditsAfter: player(state).credits,
+    finished: [...player(state).builtThisTurn],
     produced: {},
     consumed: {},
     trades: [],
@@ -56,8 +57,8 @@ export function endTurn(state: GameState): GameState {
     stopped: [],
     prices: [],
     colonists: {
-      before: state.population,
-      after: state.population,
+      before: player(state).population,
+      after: player(state).population,
       born: 0,
       arrived: 0,
       left: 0,
@@ -66,7 +67,7 @@ export function endTurn(state: GameState): GameState {
       workers: 0,
       employed: 0,
       striking: false,
-      mood: state.mood,
+      mood: player(state).mood,
       moodReasons: [],
     },
     pollution: 0,
@@ -90,7 +91,7 @@ export function endTurn(state: GameState): GameState {
   report.pollution = p.pollution;
   const { striking, hired, colonistWorkers, workers, employed, foodNeeded, foodEaten, depots } = p;
   const flows = p.nets.map((n) => n.flow);
-  for (const t of next.tiles) t.stock = {};
+  for (const t of next.tiles) if (t.owner === next.playerId) t.stock = {};
 
   const startCapacity = new Map(depots.map((d) => [d.i, d.capacity]));
 
@@ -137,17 +138,17 @@ export function endTurn(state: GameState): GameState {
     if (c.kind === 'supply') {
       result.moved = shipOut(c.resource, c.amount);
       result.credits = result.moved * c.price;
-      next.credits += result.credits;
+      player(next).credits += result.credits;
     } else {
-      const afford = Math.floor(next.credits / c.price);
+      const afford = Math.floor(player(next).credits / c.price);
       result.moved = shipIn(c.resource, Math.min(c.amount, afford));
       result.credits = -result.moved * c.price;
-      next.credits += result.credits;
+      player(next).credits += result.credits;
     }
     const short = c.amount - result.moved;
     if (short > 0) {
-      result.penalty = Math.min(next.credits, Math.ceil(short * c.price * CONTRACTS.shortfallPenalty));
-      next.credits -= result.penalty;
+      result.penalty = Math.min(player(next).credits, Math.ceil(short * c.price * CONTRACTS.shortfallPenalty));
+      player(next).credits -= result.penalty;
       changeOpinion(next, c.houseId, CONTRACTS.opinionShort);
     } else {
       changeOpinion(next, c.houseId, CONTRACTS.opinionKept);
@@ -164,7 +165,7 @@ export function endTurn(state: GameState): GameState {
   const sold: Stock = {};
   const bought: Stock = {};
   for (const r of TRADE_IDS) {
-    const order = next.market.orders[r];
+    const order = player(next).orders[r];
     if (!order || order.mode === 'hold') continue;
     const market = tradePrice(next.market, r);
     if (order.mode === 'sell') {
@@ -183,15 +184,15 @@ export function endTurn(state: GameState): GameState {
       }
       if (n) {
         add(sold, r, n);
-        next.credits += n * price;
+        player(next).credits += n * price;
         report.trades.push({ resource: r, amount: n, price });
       }
     } else {
       const price = Math.max(1, Math.round(market * effects.buyFactor));
-      const n = shipIn(r, Math.floor(next.credits / price), order.amount);
+      const n = shipIn(r, Math.floor(player(next).credits / price), order.amount);
       if (n) {
         add(bought, r, n);
-        next.credits -= n * price;
+        player(next).credits -= n * price;
         report.trades.push({ resource: r, amount: -n, price });
       }
     }
@@ -219,7 +220,7 @@ export function endTurn(state: GameState): GameState {
   }
 
   // 6. Population: mood, births, departures and survivor pods.
-  const pop = next.population;
+  const pop = player(next).population;
   const homes = housing(next, faction.baseHousing);
   const shortfall = foodNeeded - foodEaten;
   const reasons: string[] = [];
@@ -249,21 +250,21 @@ export function endTurn(state: GameState): GameState {
     target += effects.mood;
     reasons.push(`${head(next)!.name}'s manner ${effects.mood > 0 ? '+' : '−'}${Math.abs(effects.mood)}`);
   }
-  next.mood = Math.min(100, Math.max(0, Math.round(next.mood + (target - next.mood) / 2)));
+  player(next).mood = Math.min(100, Math.max(0, Math.round(player(next).mood + (target - player(next).mood) / 2)));
 
   let left = 0;
   if (shortfall > 0) left += Math.ceil((shortfall / COLONISTS.foodPerColonist) * COLONISTS.starveLoss);
-  if (next.mood < COLONISTS.leaveMood) left += 1;
+  if (player(next).mood < COLONISTS.leaveMood) left += 1;
   left = Math.min(left, pop);
   let born = 0;
-  if (shortfall === 0 && next.mood >= COLONISTS.growthMood && pop > 0 && pop < homes) {
+  if (shortfall === 0 && player(next).mood >= COLONISTS.growthMood && pop > 0 && pop < homes) {
     born = Math.min(homes - pop, Math.max(1, Math.floor(pop * COLONISTS.growthRate)));
   }
   const arrived = rand() < COLONISTS.podChance ? COLONISTS.podSize : 0;
-  next.population = pop - left + born + arrived;
+  player(next).population = pop - left + born + arrived;
   report.colonists = {
     before: pop,
-    after: next.population,
+    after: player(next).population,
     born,
     arrived,
     left,
@@ -272,7 +273,7 @@ export function endTurn(state: GameState): GameState {
     workers,
     employed,
     striking,
-    mood: next.mood,
+    mood: player(next).mood,
     moodReasons: reasons,
   };
 
@@ -289,31 +290,31 @@ export function endTurn(state: GameState): GameState {
     return { resource: r, price, change: price - before[r] };
   });
 
-  next.pollution += report.pollution;
-  report.creditsAfter = next.credits;
+  player(next).pollution += report.pollution;
+  report.creditsAfter = player(next).credits;
   next.turn += 1;
   report.newOffers = refreshOffers(next, rand);
   report.family = familySeason(next, rand);
-  const influenceBefore = next.influence;
+  const influenceBefore = player(next).influence;
   report.politics = rivalSeason(next, rand);
   councilSession(next, rand, report.politics);
-  report.influence = next.influence - influenceBefore;
+  report.influence = player(next).influence - influenceBefore;
   if (!next.gameOver) report.war = warSeason(next, rand);
   report.weave = [...weaveSeason(next, report.pollution, rand), ...sporeSeason(next, rand)];
   report.clans = clanSeason(next);
   if (!next.gameOver) report.weave.push(...mysterySeason(next, rand));
-  report.creditsAfter = next.credits;
+  report.creditsAfter = player(next).credits;
   if (!next.gameOver) rollRandomEvent(next, rand);
-  next.builtThisTurn = [];
-  next.status = status;
+  player(next).builtThisTurn = [];
+  player(next).status = status;
   if (
     next.goalReachedTurn === null &&
-    next.credits >= CONFIG.goalCredits &&
+    player(next).credits >= CONFIG.goalCredits &&
     next.turn <= CONFIG.goalSeasons
   ) {
     next.goalReachedTurn = next.turn;
     report.goalReachedThisSeason = true;
   }
-  next.lastReport = report;
+  player(next).lastReport = report;
   return next;
 }

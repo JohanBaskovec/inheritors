@@ -1,3 +1,4 @@
+import { player } from './factions';
 import { WEAVE } from '../data/weave';
 import type { ActionResult } from './actions';
 import { chronicle } from './family';
@@ -44,7 +45,7 @@ export function plantForests(state: GameState, threshold = WEAVE.forestThreshold
   let count = 0;
   state.tiles.forEach((t, i) => {
     if (t.terrain !== 'plains' || t.building || t.road || t.owner || noise[i] <= threshold) return;
-    if (distance(coord(i), coord(state.landingSite)) < WEAVE.forestClearOfLanding) return;
+    if (distance(coord(i), coord(player(state).capital)) < WEAVE.forestClearOfLanding) return;
     if (built.some((b) => distance(coord(i), coord(b)) < 2)) return;
     t.terrain = 'forest';
     count++;
@@ -74,7 +75,7 @@ function hurt(state: GameState, amount: number) {
 /** Buildings that hurt the Weave by standing next to its forest. */
 export function forestNeighbours(state: GameState): number[] {
   return state.tiles.flatMap((t, i) => {
-    if (!t.building || WEAVE.gentle.includes(t.building)) return [];
+    if (!t.building || t.owner !== state.playerId || WEAVE.gentle.includes(t.building)) return [];
     return neighbors(i, state.width, state.height).some((n) => state.tiles[n].terrain === 'forest') ? [i] : [];
   });
 }
@@ -87,7 +88,7 @@ export function canClear(state: GameState, index: number, burn: boolean): string
   if (village) return village;
   if (state.mystery?.heart === index && !state.mystery.ending) return 'The heart of the Weave is not cut down with axes';
   const cost = burn ? WEAVE.burnCost : WEAVE.clearCost;
-  if (state.credits < cost) return `Costs ${cost} credits, you have ${state.credits}`;
+  if (player(state).credits < cost) return `Costs ${cost} credits, you have ${player(state).credits}`;
   return null;
 }
 
@@ -99,9 +100,9 @@ export function clearForest(state: GameState, index: number, burn: boolean): Act
   breakPact(next);
   clansHearClearing(next, index);
   next.tiles[index].terrain = 'plains';
-  next.credits -= burn ? WEAVE.burnCost : WEAVE.clearCost;
+  player(next).credits -= burn ? WEAVE.burnCost : WEAVE.clearCost;
   hurt(next, burn ? WEAVE.burnHarm : WEAVE.clearHarm);
-  if (burn) next.pollution += WEAVE.burnPollution;
+  if (burn) player(next).pollution += WEAVE.burnPollution;
   if (burn && next.weave.memory - WEAVE.burnHarm < 1) chronicle(next, 'Your house burned the Weave for the first time.');
   return { ok: true, state: next };
 }
@@ -127,7 +128,7 @@ export function weaveSeason(state: GameState, pollution: number, rand: () => num
     let spread = 0;
     const free = (i: number) => {
       const t = state.tiles[i];
-      return t.terrain === 'plains' && !t.building && !t.road && !t.owner && i !== state.landingSite;
+      return t.terrain === 'plains' && !t.building && !t.road && !t.owner && i !== player(state).capital;
     };
     for (let i = 0; i < state.tiles.length && spread < WEAVE.spreadMax; i++) {
       if (state.tiles[i].terrain !== 'forest' || rand() >= WEAVE.spreadChance) continue;

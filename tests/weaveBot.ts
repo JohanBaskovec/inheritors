@@ -1,3 +1,5 @@
+import { holdings as holdingsOf } from '../src/sim/factions';
+import { player } from '../src/sim/factions';
 // A simple player for the Weave campaign, for balance checks.
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
 import { WEAVE_PLAY as W } from '../src/data/weavePlay';
@@ -44,7 +46,7 @@ export function weaveYear(s: GameState): GameState {
   }
   const heart = s.mystery.heart!;
   const targets = liveHouses(s).filter(([, r]) => !r.absorbed && !r.pact);
-  const holdings = targets.flatMap(([, r]) => r.holdings.map((h) => h.index));
+  const holdings = targets.flatMap(([id]) => holdingsOf(s, id).map((h) => h.index));
   // Defend the heart when threatened, and keep one den by it.
   const heartDens = () => s.tiles.filter((t, i) => t.building === 'den' && distance(toCoord(i, s.width), toCoord(heart, s.width)) <= W.denRadius).length;
   if (s.threat || heartDens() === 0) {
@@ -67,11 +69,11 @@ export function weaveYear(s: GameState): GameState {
   // Spores: pacts, then whispers.
   for (const [id, r] of liveHouses(s)) {
     if (!pactBlocked(r)) s = tryAct(s, (x) => offerPact(x, id));
-    else if (!r.absorbed && !r.pact && (r.trust ?? 0) < W.pactTrust && s.influence >= W.whisperCost + 4) s = tryAct(s, (x) => whisper(x, id));
+    else if (!r.absorbed && !r.pact && (r.trust ?? 0) < W.pactTrust && player(s).influence >= W.whisperCost + 4) s = tryAct(s, (x) => whisper(x, id));
   }
   // Grow into open plains next to the forest, a few a year.
   let grown = 0;
-  for (let i = 0; i < s.tiles.length && grown < 3 && s.credits > 120; i++) {
+  for (let i = 0; i < s.tiles.length && grown < 3 && player(s).credits > 120; i++) {
     if (canGrow(s, i) === null && neighbors(i, s.width, s.height).some((n) => core(s).has(n))) {
       s = tryAct(s, (x) => grow(x, i));
       grown++;

@@ -1,3 +1,4 @@
+import { player } from '../src/sim/factions';
 import { describe, expect, test } from 'vitest';
 import { SPORES } from '../src/data/weave';
 import { build } from '../src/sim/actions';
@@ -5,7 +6,6 @@ import { resolveEvent } from '../src/sim/events';
 import { livingFamily } from '../src/sim/family';
 import { newGame } from '../src/sim/mapgen';
 import { createRng } from '../src/sim/rng';
-import { migrate } from '../src/save/migrate';
 import { canCommune, commune, exposureGain, hearsWeave, maskCost, setMasks, sporeSeason } from '../src/sim/spores';
 import type { GameState } from '../src/sim/state';
 import { clearForest } from '../src/sim/weave';
@@ -14,13 +14,13 @@ import { apply, at } from './helpers';
 /** A real game with a harvester working in its forest. */
 function harvesting(): GameState {
   const s = newGame(5);
-  s.credits = 2000;
+  player(s).credits = 2000;
   const i = s.tiles.findIndex((t) => t.terrain === 'forest');
   return apply(s, (x) => build(x, i, 'harvester'));
 }
 
 function touchHead(s: GameState) {
-  const head = s.characters.find((c) => c.id === s.headId)!;
+  const head = s.characters.find((c) => c.id === player(s).headId)!;
   head.traits.push('touched');
   return head;
 }
@@ -33,16 +33,16 @@ describe('spores', () => {
     const bare = s.spores.colony;
     expect(bare).toBeGreaterThan(0);
     const masked = apply(harvesting(), (x) => setMasks(x, 'colony', true));
-    expect(maskCost(masked)).toBe(Math.ceil(masked.population * SPORES.maskCostPerColonist));
-    const before = masked.credits;
+    expect(maskCost(masked)).toBe(Math.ceil(player(masked).population * SPORES.maskCostPerColonist));
+    const before = player(masked).credits;
     for (let k = 0; k < 10; k++) sporeSeason(masked, createRng(k));
     expect(masked.spores.colony).toBeLessThan(bare);
-    expect(masked.credits).toBe(before - 10 * maskCost(masked));
+    expect(player(masked).credits).toBe(before - 10 * maskCost(masked));
   });
 
   test('masks come off when there is no money for them', () => {
     const s = apply(harvesting(), (x) => setMasks(x, 'colony', true));
-    s.credits = 0;
+    player(s).credits = 0;
     const news = sporeSeason(s, createRng(1));
     expect(s.spores.masks).toBe(false);
     expect(news.join(' ')).toMatch(/masks/);
@@ -50,7 +50,7 @@ describe('spores', () => {
 
   test('a family member who breathes enough becomes Touched', () => {
     const s = harvesting();
-    const head = s.characters.find((c) => c.id === s.headId)!;
+    const head = s.characters.find((c) => c.id === player(s).headId)!;
     head.exposure = SPORES.personTouchedAt - 0.5;
     expect(hearsWeave(s)).toBe(false);
     sporeSeason(s, createRng(1));
@@ -66,7 +66,7 @@ describe('spores', () => {
     const s = harvesting();
     s.spores.colony = 100;
     for (let k = 0; k < 200; k++) sporeSeason(s, () => 0);
-    expect(s.spores.touched).toBe(Math.floor(s.population * SPORES.touchedShareMax));
+    expect(s.spores.touched).toBe(Math.floor(player(s).population * SPORES.touchedShareMax));
   });
 });
 
@@ -119,16 +119,3 @@ describe('communion', () => {
   });
 });
 
-test('a phase 4 weave save gains spores', () => {
-  const v8 = structuredClone(newGame(6)) as Partial<GameState> & { version: number };
-  v8.version = 8;
-  delete v8.spores;
-  const w = v8.weave as Partial<GameState['weave']>;
-  delete w.pactUntil;
-  delete w.communedTurn;
-  const m = migrate(v8)!;
-  expect(m.version).toBe(13);
-  expect(m.spores).toEqual({ colony: 0, touched: 0, masks: false, familyMasks: false });
-  expect(m.weave.pactUntil).toBe(0);
-  expect(canCommune(m)).toMatch(/Touched/);
-});

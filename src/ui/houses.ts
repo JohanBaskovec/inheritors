@@ -1,3 +1,4 @@
+import { holdings, player } from '../sim/factions';
 import { CHAPTERS, ENDINGS, MYSTERY } from '../data/mystery';
 import type { ActionResult } from '../sim/actions';
 import { clansPanel } from './clans';
@@ -15,7 +16,7 @@ import { SPORES, WEAVE, sporeStage, weaveMood } from '../data/weave';
 import { canCommune, hearsWeave, maskCost, pactActive, voices } from '../sim/spores';
 import { forestCount, forestNeighbours, weaveHealth } from '../sim/weave';
 import { ageOf, charById, effectiveSkills, fullName, livingFamily } from '../sim/family';
-import { influenceIncome, playerSeats, rivalHead, rivalSeats } from '../sim/rivals';
+import { influenceIncome, playerSeats, rival, rivalHead, rivalSeats } from '../sim/rivals';
 import { dateLabel, type GameState } from '../sim/state';
 import { h } from './dom';
 import { signed } from './format';
@@ -56,9 +57,9 @@ export interface HouseActions {
 }
 
 function armyPanel(state: GameState, actions: HouseActions): HTMLElement {
-  const a = state.army;
+  const a = player(state).army;
   const target = a.target !== null ? state.tiles[a.target] : null;
-  const holding = target?.owner ? state.rivals[target.owner]?.holdings.find((x) => x.index === a.target) : undefined;
+  const holding = target?.owner && target.owner !== state.playerId && target.building ? { index: a.target!, kind: target.building } : undefined;
   const need = holding?.kind === 'hall' ? WAR.hallSiegeWins : WAR.siegeWins;
   const upkeep = a.troops * WAR.troopUpkeep + a.drones * WAR.droneUpkeep;
   const btn = (label: string, why: string | null, onclick: () => void) => h('button', { disabled: !!why, title: why ?? '', onclick }, label);
@@ -137,7 +138,7 @@ function warsPanel(state: GameState, actions: HouseActions): HTMLElement | null 
             { disabled: t.tribute === null, title: t.tribute === null ? `They pay once the score is +${WAR.tributeScore}` : '', onclick: () => actions.onPeace(w.houseId, 'tribute') },
             t.tribute === null ? 'Demand tribute' : `Demand ${t.tribute} cr`,
           ),
-          h('button', { class: 'danger', disabled: state.credits < t.yieldCost, onclick: () => actions.onPeace(w.houseId, 'yield') }, `Pay ${t.yieldCost} cr for peace`),
+          h('button', { class: 'danger', disabled: player(state).credits < t.yieldCost, onclick: () => actions.onPeace(w.houseId, 'yield') }, `Pay ${t.yieldCost} cr for peace`),
         ),
       );
     }),
@@ -155,7 +156,7 @@ export function housesView(state: GameState, actions: HouseActions): HTMLElement
       'div',
       { class: 'stats' },
       stat(`${seats}/${total}`, 'your seats'),
-      stat(`${state.influence}`, `influence (+${influenceIncome(state)})`),
+      stat(`${player(state).influence}`, `influence (+${influenceIncome(state)})`),
       stat(dateLabel(nextSession(state.turn)).split(',')[0], `next session, ${dateLabel(nextSession(state.turn)).split(', ')[1]}`),
     ),
     h(
@@ -195,7 +196,7 @@ export function housesView(state: GameState, actions: HouseActions): HTMLElement
     h(
       'div',
       { class: 'people' },
-      ...HOUSES.filter((x) => state.rivals[x.id]).map((house) => {
+      ...HOUSES.filter((x) => rival(state, x.id)).map((house) => {
         const lead = rivalHead(state, house.id);
         const o = state.houses[house.id]?.opinion ?? 0;
         return h(
@@ -206,7 +207,7 @@ export function housesView(state: GameState, actions: HouseActions): HTMLElement
             'span',
             { class: 'who' },
             h('b', { style: `color:${house.color}` }, house.name),
-            h('small', { class: 'muted' }, `${house.agenda} · ${plural(rivalSeats(state, house.id), 'seat')} · ${state.rivals[house.id].troops} troops`),
+            h('small', { class: 'muted' }, `${house.agenda} · ${plural(rivalSeats(state, house.id), 'seat')} · ${rival(state, house.id)!.army.troops} troops`),
           ),
           h('span', { class: `traits ${o <= -10 ? 'down' : o >= 10 ? 'up' : 'muted'}` }, `${opinionWord(o)} ${signed(o)}`),
         );
@@ -231,9 +232,9 @@ function stat(value: string, label: string) {
 /** A rival house's card: its head and heir, what it wants, how it sees you. */
 export function houseCard(state: GameState, houseId: string, actions: HouseActions & { onClose(): void }): HTMLElement {
   const house = HOUSE_BY_ID[houseId];
-  const r = state.rivals[houseId];
+  const r = rival(state, houseId)!;
   const lead = charById(state, r.headId);
-  const heir = charById(state, r.heirId);
+  const heir = charById(state, r.heirId ?? null);
   const o = state.houses[houseId]?.opinion ?? 0;
   const wants = LAWS.flatMap((law) =>
     law.options.filter((op) => lawPreference(house, law.id, op.id) > 0).map((op) => `${law.name}: ${op.name.toLowerCase()}`),
@@ -262,8 +263,8 @@ export function houseCard(state: GameState, houseId: string, actions: HouseActio
         { class: 'stats' },
         stat(`${opinionWord(o)}`, `opinion ${signed(o)}`),
         stat(`${rivalSeats(state, houseId)}`, 'council seats'),
-        stat(`${r.troops}`, 'troops'),
-        stat(wealthWord(r.wealth), 'treasury'),
+        stat(`${r.army.troops}`, 'troops'),
+        stat(wealthWord(r.credits), 'treasury'),
       ),
       h('h3', null, 'Family'),
       h('div', { class: 'people' }, member(lead, 'Head of the house'), member(heir, 'Heir')),
@@ -283,7 +284,7 @@ export function houseCard(state: GameState, houseId: string, actions: HouseActio
               { class: 'option', disabled: !!canDeclareWar(state, houseId), onclick: () => actions.onDeclareWar(houseId) },
               h('span', { class: 'name' }, 'Declare war'),
               h('span', { class: 'cost' }, state.claims.includes(houseId) ? 'uses your claim' : `${WAR.noClaimInfluence} influence`),
-              h('span', { class: 'detail' }, `Their opinion falls to ${WAR.warOpinion}. ${r.troops} troops defend them; you have ${Math.round(fieldStrength(state))} strength.`),
+              h('span', { class: 'detail' }, `Their opinion falls to ${WAR.warOpinion}. ${r.army.troops} troops defend them; you have ${Math.round(fieldStrength(state))} strength.`),
               canDeclareWar(state, houseId) ? h('span', { class: 'why' }, canDeclareWar(state, houseId)) : null,
             ),
           ),
@@ -312,7 +313,7 @@ export function houseCard(state: GameState, houseId: string, actions: HouseActio
       'div',
       { class: 'foot' },
       h('button', { onclick: actions.onClose }, 'Close'),
-      r.holdings.length ? h('button', { onclick: () => actions.onShowOnMap(r.holdings[0].index) }, 'Show on map') : null,
+      holdings(state, houseId).length ? h('button', { onclick: () => actions.onShowOnMap(holdings(state, houseId)[0].index) }, 'Show on map') : null,
     ),
   );
 }
@@ -340,7 +341,7 @@ function sporesSection(state: GameState, actions: HouseActions): HTMLElement[] {
     h(
       'p',
       { class: 'muted' },
-      `Harvesters and crews at the forest's edge breathe the most. Colony masks cut it to a fifth for ${Math.ceil(state.population * SPORES.maskCostPerColonist)} cr a season; family masks cost ${SPORES.familyMaskCost}. A family member who breathes enough becomes Touched, and only the Touched can speak with the Weave.${maskCost(state) ? ` You pay ${maskCost(state)} cr a season.` : ''}`,
+      `Harvesters and crews at the forest's edge breathe the most. Colony masks cut it to a fifth for ${Math.ceil(player(state).population * SPORES.maskCostPerColonist)} cr a season; family masks cost ${SPORES.familyMaskCost}. A family member who breathes enough becomes Touched, and only the Touched can speak with the Weave.${maskCost(state) ? ` You pay ${maskCost(state)} cr a season.` : ''}`,
     ),
     breathing.length ? h('p', { class: 'muted' }, `Family exposure: ${breathing.join(', ')}.`) : null,
     h('h3', null, 'Communion'),
@@ -384,7 +385,7 @@ function mysterySection(state: GameState): HTMLElement[] {
 function weavePanel(state: GameState, actions: HouseActions): HTMLElement {
   const w = state.weave;
   const edge = forestNeighbours(state).length;
-  const pollution = state.lastReport?.pollution ?? 0;
+  const pollution = player(state).lastReport?.pollution ?? 0;
   const trend = w.lastChange > 0.3 ? 'warming to you' : w.lastChange < -0.3 ? 'turning against you' : 'unchanged';
   const harvesters = state.tiles.filter((t) => t.building === 'harvester').length;
   return h(

@@ -1,3 +1,4 @@
+import { player } from '../sim/factions';
 import { CONTRACTS } from '../data/contracts';
 import { HOUSE_BY_ID } from '../data/houses';
 import { RESOURCES } from '../data/resources';
@@ -23,7 +24,7 @@ function opinion(ctx: Ctx, houseId: string): string {
 /** What you made, used and hold of the good, so the offer can be judged. */
 function yourNumbers(ctx: Ctx, c: Contract): string {
   const state = ctx.state();
-  const r = state.lastReport;
+  const r = player(state).lastReport;
   const good = RESOURCES[c.resource].name.toLowerCase();
   const held = state.tiles.reduce((sum, t) => sum + (t.stock[c.resource] ?? 0), 0);
   const made = r?.produced[c.resource] ?? 0;
@@ -61,7 +62,7 @@ function offerCard(ctx: Ctx, o: ContractOffer): HTMLElement {
 function activeCard(ctx: Ctx, c: Contract, confirming: boolean, setConfirm: (id: number | null) => void): HTMLElement {
   const state = ctx.state();
   const house = HOUSE_BY_ID[c.houseId];
-  const last = state.lastReport?.contracts.find((r) => r.id === c.id);
+  const last = player(state).lastReport?.contracts.find((r) => r.id === c.id);
   const fee = cancelFee(c);
   return h(
     'div',

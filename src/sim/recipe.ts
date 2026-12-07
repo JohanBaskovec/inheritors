@@ -55,6 +55,6 @@ export function recipeAt(state: GameState, index: number): Recipe {
 }
 
 /** Total homes: the landed ships plus habitats. */
-export function housing(state: GameState, baseHousing: number): number {
-  return state.tiles.reduce((sum, t) => sum + (t.building ? BUILDINGS[t.building].housing ?? 0 : 0), baseHousing);
+export function housing(state: GameState, baseHousing: number, fid: string = state.playerId): number {
+  return state.tiles.reduce((sum, t) => sum + (t.building && t.owner === fid ? BUILDINGS[t.building].housing ?? 0 : 0), baseHousing);
 }

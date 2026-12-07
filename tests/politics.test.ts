@@ -1,3 +1,6 @@
+import { holdings as holdingsOf } from '../src/sim/factions';
+import { rival } from '../src/sim/rivals';
+import { player } from '../src/sim/factions';
 import { describe, expect, test } from 'vitest';
 import { HOUSES } from '../src/data/houses';
 import { POLITICS } from '../src/data/politics';
@@ -10,7 +13,6 @@ import { newGame } from '../src/sim/mapgen';
 import { recipeAt } from '../src/sim/recipe';
 import { createRng } from '../src/sim/rng';
 import { playerSeats, rivalHead, rivalSeason, rivalSeats } from '../src/sim/rivals';
-import { migrate } from '../src/save/migrate';
 import type { GameState } from '../src/sim/state';
 import { endTurn } from '../src/sim/turn';
 import { apply, at, blankState } from './helpers';
@@ -19,15 +21,13 @@ describe('rival houses', () => {
   test('each house holds a hall and lands away from the landing site', () => {
     for (let seed = 1; seed <= 20; seed++) {
       const s = newGame(seed);
-      const land = toCoord(s.landingSite, s.width);
+      const land = toCoord(player(s).capital, s.width);
       for (const h of HOUSES) {
-        const r = s.rivals[h.id];
-        expect(r.holdings[0].kind).toBe('hall');
-        expect(distance(land, toCoord(r.holdings[0].index, s.width))).toBeGreaterThanOrEqual(3);
-        for (const x of r.holdings) {
-          expect(s.tiles[x.index].owner).toBe(h.id);
-          expect(s.tiles[x.index].building).toBeNull();
-        }
+        const held = holdingsOf(s, h.id);
+        expect(held[0].kind).toBe('hall');
+        expect(held[0].index).toBe(rival(s, h.id)!.capital);
+        expect(distance(land, toCoord(held[0].index, s.width))).toBeGreaterThanOrEqual(3);
+        for (const x of held) expect(s.tiles[x.index].owner).toBe(h.id);
         expect(rivalHead(s, h.id)!.died).toBeNull();
         expect(rivalSeats(s, h.id)).toBeGreaterThanOrEqual(1);
       }
@@ -36,13 +36,13 @@ describe('rival houses', () => {
 
   test("you can't build on a rival's hex", () => {
     const s = newGame(4);
-    const hall = s.rivals.okafor.holdings[0].index;
+    const hall = holdingsOf(s, 'okafor')[0].index;
     expect(canBuild(s, hall, 'generator')).toMatch(/Okafor/);
   });
 
   test('a rival head dies and the heir takes over, with a shorter memory', () => {
     const s = newGame(4);
-    const r = s.rivals.sato;
+    const r = rival(s, 'sato')!;
     const old = r.headId;
     const heir = r.heirId;
     rivalHead(s, 'sato')!.born = -400; // 100 years old
@@ -55,18 +55,18 @@ describe('rival houses', () => {
 
   test('influence grows each season, up to the cap', () => {
     const s = newGame(4);
-    const before = s.influence;
+    const before = player(s).influence;
     rivalSeason(s, createRng(1));
-    expect(s.influence).toBeGreaterThan(before);
-    s.influence = POLITICS.maxInfluence;
+    expect(player(s).influence).toBeGreaterThan(before);
+    player(s).influence = POLITICS.maxInfluence;
     rivalSeason(s, createRng(2));
-    expect(s.influence).toBe(POLITICS.maxInfluence);
+    expect(player(s).influence).toBe(POLITICS.maxInfluence);
   });
 
   test('seats grow with wealth', () => {
     const s = newGame(4);
     const few = playerSeats(s);
-    s.credits = 6000;
+    player(s).credits = 6000;
     expect(playerSeats(s)).toBeGreaterThan(few);
   });
 });
@@ -105,7 +105,7 @@ describe('the council', () => {
     let s = newGame(4);
     s.proposal = { lawId: 'robotics', option: 'banned' };
     s.turn = 4;
-    s.credits = 30000; // enough seats to carry it
+    player(s).credits = 30000; // enough seats to carry it
     councilSession(s, createRng(3), []);
     const card = s.events[0];
     expect(card.council!.proposer).toBe('player');
@@ -117,11 +117,11 @@ describe('the council', () => {
 
   test('proposing costs influence and only one motion at a time', () => {
     const s = newGame(4);
-    s.influence = 20;
+    player(s).influence = 20;
     const r = propose(s, 'tax', 'tithe');
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.state.influence).toBe(20 - POLITICS.proposeCost);
+    expect(player(r.state).influence).toBe(20 - POLITICS.proposeCost);
     expect(propose(r.state, 'ai', 'banned').ok).toBe(false);
   });
 });
@@ -130,10 +130,10 @@ describe('laws', () => {
   const selling = (tax: string) => {
     const s = apply(blankState(), (s) => build(s, at(2, 2), 'depot'), (s) => setOrder(s, 'ore', { mode: 'sell', amount: 0 }));
     s.tiles[at(2, 2)].stock = { ore: 10 };
-    s.population = 1;
+    player(s).population = 1;
     s.laws.tax = tax;
     const next = endTurn(s);
-    return next.lastReport!.trades.find((t) => t.resource === 'ore')!.price;
+    return player(next).lastReport!.trades.find((t) => t.resource === 'ore')!.price;
   };
 
   test('a trade tax takes a share of market sales', () => {
@@ -165,18 +165,6 @@ describe('laws', () => {
     const e = s.events.find((x) => x.defId === 'fate')!;
     expect(choiceBlocked(s, e.id, 1)).toMatch(/banned/);
   });
-});
-
-test('a phase 2 save gains rivals and laws', () => {
-  const v4 = structuredClone(newGame(6)) as Partial<GameState> & { version: number };
-  v4.version = 4;
-  for (const k of ['rivals', 'laws', 'influence', 'proposal'] as const) delete v4[k];
-  for (const t of v4.tiles!) delete (t as Partial<typeof t>).owner;
-  const m = migrate(v4)!;
-  expect(m.version).toBe(13);
-  expect(Object.keys(m.rivals).length).toBe(4);
-  expect(m.laws.tax).toBe('none');
-  expect(m.tiles.filter((t) => t.owner).length).toBeGreaterThanOrEqual(4);
 });
 
 test('a year of seasons with rivals stays deterministic', () => {

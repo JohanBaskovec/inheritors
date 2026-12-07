@@ -1,3 +1,4 @@
+import { player } from '../src/sim/factions';
 import { describe, expect, test } from 'vitest';
 import { canPause, setPaused } from '../src/sim/actions';
 import { forecast } from '../src/sim/forecast';
@@ -14,10 +15,10 @@ describe('season forecast', () => {
         const f = forecast(s);
         const real = endTurn(s);
         const running = (st: typeof f.status) => Object.fromEntries(Object.entries(st).map(([i, v]) => [i, v.running]));
-        expect(running(f.status)).toEqual(running(real.status));
-        expect(f.produced).toEqual(real.lastReport!.produced);
-        expect(f.employed).toBe(real.lastReport!.colonists.employed);
-        expect(f.foodEaten).toBe(real.lastReport!.colonists.foodEaten);
+        expect(running(f.status)).toEqual(running(player(real).status));
+        expect(f.produced).toEqual(player(real).lastReport!.produced);
+        expect(f.employed).toBe(player(real).lastReport!.colonists.employed);
+        expect(f.foodEaten).toBe(player(real).lastReport!.colonists.foodEaten);
         checked++;
       });
     }
@@ -51,7 +52,7 @@ describe('season forecast', () => {
     expect(f.employed).toBe(1);
     expect(f.produced.ore ?? 0).toBe(0);
     expect(f.stopped.length).toBe(0);
-    expect(endTurn(p).lastReport!.produced.ore ?? 0).toBe(0);
+    expect(player(endTurn(p)).lastReport!.produced.ore ?? 0).toBe(0);
     expect(canPause(s, at(9, 9))).toBeTruthy();
   });
 

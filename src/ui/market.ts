@@ -1,3 +1,4 @@
+import { player } from '../sim/factions';
 import { RESOURCES, TRADE_IDS, type ResourceId } from '../data/resources';
 import { setOrder } from '../sim/actions';
 import { tradePrice } from '../sim/market';
@@ -17,7 +18,7 @@ const MODES: { mode: MarketOrder['mode']; label: string }[] = [
 ];
 
 function orderControl(ctx: Ctx, r: ResourceId): HTMLElement {
-  const order = ctx.state().market.orders[r] ?? { mode: 'hold', amount: 0 };
+  const order = player(ctx.state()).orders[r] ?? { mode: 'hold', amount: 0 };
   const set = (o: MarketOrder) => ctx.apply(setOrder(ctx.state(), r, o));
   const step = r === 'parts' ? 1 : 5;
   const seg = h(
@@ -59,7 +60,7 @@ export function marketView(ctx: Ctx, rerender: () => void): HTMLElement {
   const depots = state.tiles.flatMap((t, i) => (t.building === 'depot' ? [i] : []));
   const capacity = depots.reduce((sum, i) => sum + recipeAt(state, i).tradeCapacity, 0);
   const stock = totalStock(state);
-  const trades = state.lastReport?.trades ?? [];
+  const trades = player(state).lastReport?.trades ?? [];
 
   const intro = h(
     'section',

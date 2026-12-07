@@ -1,3 +1,4 @@
+import { player } from './factions';
 import { isRobot, robotSeason } from './undying';
 import { DYNASTY } from '../data/dynasty';
 import { SKILLS, TRAITS } from '../data/traits';
@@ -30,7 +31,7 @@ export function newFamily(state: GameState, rand: () => number) {
       genes: randomGenes(rand),
     });
   }
-  state.headId = ids.get(DYNASTY.start[0].key)!;
+  player(state).headId = ids.get(DYNASTY.start[0].key)!;
 }
 
 export function yearlyDeathChance(c: Character, age: number): number {
@@ -46,7 +47,7 @@ export function yearlyDeathChance(c: Character, age: number): number {
  */
 export function familySeason(state: GameState, rand: () => number): string[] {
   const news: string[] = [];
-  if (state.headId === null) return news;
+  if (player(state).headId === null) return news;
 
   // Robot bodies wear out; the undying do not die of age.
   for (const c of robotSeason(state, news)) {

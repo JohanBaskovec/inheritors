@@ -1,3 +1,4 @@
+import { player } from '../sim/factions';
 import { ROBOTS } from '../data/undying';
 import { DYNASTY } from '../data/dynasty';
 import { EDUCATION } from '../data/events';
@@ -47,7 +48,7 @@ function subtitle(state: GameState, c: Character): string {
   const age = ageOf(c, c.died ?? state.turn);
   if (c.died !== null) return `${c.fate === 'uploaded' ? 'Uploaded mind' : 'Died'} at ${age}`;
   const bits = [c.fate === 'robot' ? `${age}, in a robot body` : `${age}`];
-  if (c.id === state.headId) bits.push('head of the house');
+  if (c.id === player(state).headId) bits.push('head of the house');
   const spouse = charById(state, c.spouse);
   if (spouse) bits.push(spouse.died === null ? `married to ${spouse.name}` : `widowed by ${spouse.name}`);
   if (c.education) bits.push(EDUCATION.find((e) => e.id === c.education)?.label.replace(/^An? /, '') ?? c.education);
@@ -92,7 +93,7 @@ export function familyView(state: GameState, onOpen: (id: number) => void): HTML
     );
   }
 
-  const living = livingFamily(state).filter((c) => c.id !== state.headId).sort((a, b) => a.born - b.born);
+  const living = livingFamily(state).filter((c) => c.id !== player(state).headId).sort((a, b) => a.born - b.born);
   sections.push(
     h(
       'section',

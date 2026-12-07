@@ -1,3 +1,4 @@
+import { player } from '../src/sim/factions';
 import { describe, expect, test } from 'vitest';
 import { CLANS } from '../src/data/clans';
 import { build, canBuild, canBuildRoad } from '../src/sim/actions';
@@ -19,7 +20,6 @@ import {
 import { distance, neighbors, toCoord } from '../src/sim/hex';
 import { newGame } from '../src/sim/mapgen';
 import { createRng } from '../src/sim/rng';
-import { migrate } from '../src/save/migrate';
 import { exposureGain } from '../src/sim/spores';
 import type { GameState } from '../src/sim/state';
 import { endTurn } from '../src/sim/turn';
@@ -47,7 +47,7 @@ describe('native clans', () => {
       const s = newGame(seed);
       expect(s.clans.length).toBeGreaterThan(0);
       expect(s.clans.length).toBeLessThanOrEqual(CLANS.count);
-      const land = toCoord(s.landingSite, s.width);
+      const land = toCoord(player(s).capital, s.width);
       for (const c of s.clans) {
         expect(s.tiles[c.village].terrain).toBe('forest');
         expect(distance(land, toCoord(c.village, s.width))).toBeGreaterThanOrEqual(CLANS.clearOfLanding);
@@ -89,11 +89,11 @@ describe('native clans', () => {
 
   test('trade brings biomass and medicine for credits', () => {
     const s = apply(withVillage(5), (x) => build(x, at(2, 2), 'generator'), (x) => setTrade(x, x.clans[0].id, true));
-    s.landingSite = at(2, 2);
-    const before = s.credits;
+    player(s).capital = at(2, 2);
+    const before = player(s).credits;
     const news = clanSeason(s);
     expect(news).toEqual([]);
-    expect(s.credits).toBeLessThan(before);
+    expect(player(s).credits).toBeLessThan(before);
     expect(s.tiles[at(2, 2)].stock.biomass).toBe(CLANS.tradeBiomass);
     expect(s.tiles[at(2, 2)].stock.medicine).toBe(CLANS.tradeMedicine);
     expect(setTrade(withVillage(-5), 'clan1', true).ok).toBe(false);
@@ -101,16 +101,16 @@ describe('native clans', () => {
 
   test('hired Vael crew buildings, spare colonists the spores, and leave unhappy employers', () => {
     let s = withVillage(CLANS.hireMin);
-    s.population = 0;
+    player(s).population = 0;
     s = apply(s, (x) => build(x, at(6, 7), 'harvester'));
     expect(exposureGain(s)).toBe(CLANS.sporesPerHired * 0 + 1.5);
     const idle = endTurn(s);
-    expect(idle.status[at(6, 7)].running).toBe(false);
+    expect(player(idle).status[at(6, 7)].running).toBe(false);
     s = apply(s, (x) => hire(x, x.clans[0].id, 1));
     expect(hiredWorkers(s)).toBe(1);
     expect(exposureGain(s)).toBe(0.5);
     const worked = endTurn(s);
-    expect(worked.status[at(6, 7)].running).toBe(true);
+    expect(player(worked).status[at(6, 7)].running).toBe(true);
     expect(hire(s, s.clans[0].id, 99).ok).toBe(false);
     s.clans[0].opinion = -5;
     clanSeason(s);
@@ -121,7 +121,7 @@ describe('native clans', () => {
     const s = withVillage(CLANS.allyMin);
     expect(canAlly(s, s.clans[0])).toMatch(/Touched/);
     s.characters.push({ ...structuredClone(newGame(1).characters[0]), id: 1, traits: ['touched'] });
-    s.headId = 1;
+    player(s).headId = 1;
     expect(canAlly(s, s.clans[0])).toBeNull();
     const a = apply(s, (x) => ally(x, x.clans[0].id));
     expect(fieldStrength(a)).toBeGreaterThan(fieldStrength(s));
@@ -133,7 +133,7 @@ describe('native clans', () => {
   test('driving a clan out takes troops, wounds the Weave and turns the others', () => {
     const s = newGame(2);
     expect(canDisplace(s, s.clans[0])).toMatch(/troops/);
-    s.army.troops = CLANS.displaceTroops;
+    player(s).army.troops = CLANS.displaceTroops;
     const d = apply(s, (x) => displace(x, x.clans[0].id));
     expect(d.clans[0].gone).toBe(true);
     expect(livingClans(d).length).toBe(s.clans.length - 1);
@@ -145,11 +145,3 @@ describe('native clans', () => {
   });
 });
 
-test('a version 9 save gains native clans', () => {
-  const v9 = structuredClone(newGame(4)) as Partial<GameState> & { version: number };
-  v9.version = 9;
-  delete v9.clans;
-  const m = migrate(v9)!;
-  expect(m.version).toBe(13);
-  expect(m.clans.length).toBeGreaterThan(0);
-});

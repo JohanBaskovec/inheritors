@@ -1,3 +1,5 @@
+import { player } from '../sim/factions';
+import { rival } from '../sim/rivals';
 import { BUILDINGS } from './buildings';
 import { SPORES, WEAVE } from './weave';
 import { neighbors } from '../sim/hex';
@@ -144,8 +146,8 @@ export const EVENT_DEFS: EventDef[] = [
     id: 'strike',
     weight: 2,
     pick(state) {
-      const mines = state.tiles.filter((t) => t.building === 'mine').length;
-      return mines >= 2 && state.population >= 10 ? {} : null;
+      const mines = state.tiles.filter((t) => t.building === 'mine' && t.owner === state.playerId).length;
+      return mines >= 2 && player(state).population >= 10 ? {} : null;
     },
     make() {
       return {
@@ -162,7 +164,7 @@ export const EVENT_DEFS: EventDef[] = [
     id: 'festival',
     weight: 2,
     pick(state) {
-      const food = state.tiles.reduce((sum, t) => sum + (t.stock.food ?? 0), 0);
+      const food = state.tiles.reduce((sum, t) => sum + (t.owner === state.playerId ? (t.stock.food ?? 0) : 0), 0);
       return food >= 20 && state.turn % 4 === 2 ? {} : null; // after the summer harvest
     },
     make() {
@@ -243,10 +245,10 @@ export const EVENT_DEFS: EventDef[] = [
     id: 'inventor',
     weight: 1,
     pick(state) {
-      return state.turn > 8 && state.tiles.some((t) => t.building === 'smelter') ? {} : null;
+      return state.turn > 8 && state.tiles.some((t) => t.building === 'smelter' && t.owner === state.playerId) ? {} : null;
     },
     make(state) {
-      const h = state.characters.find((x) => x.id === state.headId)!;
+      const h = state.characters.find((x) => x.id === player(state).headId)!;
       return {
         title: 'A colonist with ideas',
         text: 'A smelter hand has sketched a better furnace on the back of a ration card. She asks to work for the house directly.',
@@ -304,14 +306,14 @@ export const EVENT_DEFS: EventDef[] = [
     weight: 2,
     pick(state, rand) {
       const ctx = hostileSchemer(state, rand);
-      const stores = state.tiles.reduce((sum, t) => sum + Object.values(t.stock).reduce((a, b) => a + (b ?? 0), 0), 0);
+      const stores = state.tiles.reduce((sum, t) => sum + (t.owner === state.playerId ? Object.values(t.stock).reduce((a, b) => a + (b ?? 0), 0) : 0), 0);
       return ctx && stores >= 10 ? ctx : null;
     },
     make(state, ctx, rand) {
       const house = HOUSE_BY_ID[ctx.houseId!];
       // The fire takes a third of the good you hold most of.
       const totals: Record<string, number> = {};
-      for (const t of state.tiles) for (const [k, v] of Object.entries(t.stock)) totals[k] = (totals[k] ?? 0) + (v ?? 0);
+      for (const t of state.tiles) if (t.owner === state.playerId) for (const [k, v] of Object.entries(t.stock)) totals[k] = (totals[k] ?? 0) + (v ?? 0);
       const [res, held] = Object.entries(totals).sort((a, b) => b[1] - a[1])[0];
       const lost = Math.max(1, Math.round(held / 3));
       const burn: Effect = { kind: 'goods', resource: res as ResourceId, amount: -lost };
@@ -406,11 +408,11 @@ export const EVENT_DEFS: EventDef[] = [
     id: 'blight',
     weight: 2,
     pick(state) {
-      const food = state.tiles.reduce((sum, t) => sum + (t.stock.food ?? 0), 0);
-      return state.weave.attitude <= WEAVE.hostileAt && food >= 10 && state.tiles.some((t) => t.building === 'hydroponics') ? {} : null;
+      const food = state.tiles.reduce((sum, t) => sum + (t.owner === state.playerId ? (t.stock.food ?? 0) : 0), 0);
+      return state.weave.attitude <= WEAVE.hostileAt && food >= 10 && state.tiles.some((t) => t.building === 'hydroponics' && t.owner === state.playerId) ? {} : null;
     },
     make(state) {
-      const food = state.tiles.reduce((sum, t) => sum + (t.stock.food ?? 0), 0);
+      const food = state.tiles.reduce((sum, t) => sum + (t.owner === state.playerId ? (t.stock.food ?? 0) : 0), 0);
       const lost = Math.round(food / 2);
       return {
         title: 'Blight in the vats',
@@ -492,7 +494,7 @@ export const EVENT_DEFS: EventDef[] = [
     id: 'mystery_dreams',
     make(state) {
       const kind = state.weave.memory < 30;
-      const lead = state.characters.find((x) => x.id === state.headId);
+      const lead = state.characters.find((x) => x.id === player(state).headId);
       return {
         title: 'Dreams',
         text: kind
@@ -569,14 +571,14 @@ export const EVENT_DEFS: EventDef[] = [
     id: 'heir_impatient',
     weight: 4,
     pick(state) {
-      const lead = state.characters.find((x) => x.id === state.headId);
+      const lead = state.characters.find((x) => x.id === player(state).headId);
       if (!lead || lead.fate !== 'robot') return null;
       const heir = findHeir(state, lead.id);
       return heir && ageOf(heir, state.turn) >= ROBOTS.impatientAge ? { subjectId: heir.id } : null;
     },
     make(state, ctx) {
       const heir = state.characters.find((x) => x.id === ctx.subjectId)!;
-      const lead = state.characters.find((x) => x.id === state.headId)!;
+      const lead = state.characters.find((x) => x.id === player(state).headId)!;
       const again = heir.traits.includes('resentful');
       return {
         title: 'The heir waits',
@@ -655,9 +657,9 @@ export const EVENT_DEFS: EventDef[] = [
     },
     make(state, ctx, rand) {
       const c = state.clans.find((x) => x.id === ctx.clanId)!;
-      const food = state.tiles.reduce((sum, t) => sum + (t.stock.food ?? 0), 0);
+      const food = state.tiles.reduce((sum, t) => sum + (t.owner === state.playerId ? (t.stock.food ?? 0) : 0), 0);
       const taken = Math.min(food, 15);
-      const odds = Math.min(85, 40 + state.army.troops * 5);
+      const odds = Math.min(85, 40 + player(state).army.troops * 5);
       return {
         title: `Raiders from ${c.name}`,
         text: `${NATIVES.plural} from ${c.name} came out of the forest at night and are carrying off your stores. Their leader ${c.leader} has sent no word.`,
@@ -740,7 +742,7 @@ export const EVENT_DEFS: EventDef[] = [
     weight: 2,
     pick(state, rand) {
       const c = pickOne(livingClans(state).filter((x) => x.opinion >= CLANS.friendlyAt), rand);
-      return c && state.mood < 70 ? { clanId: c.id } : null;
+      return c && player(state).mood < 70 ? { clanId: c.id } : null;
     },
     make(state, ctx) {
       const c = state.clans.find((x) => x.id === ctx.clanId)!;
@@ -759,14 +761,14 @@ export const EVENT_DEFS: EventDef[] = [
 /** Buildings next to the forest; by default only those that hurt it. */
 function edgeBuildings(state: GameState, all = false): number[] {
   return state.tiles.flatMap((t, i) => {
-    if (!t.building || (!all && WEAVE.gentle.includes(t.building))) return [];
+    if (!t.building || t.owner !== state.playerId || (!all && WEAVE.gentle.includes(t.building))) return [];
     return neighbors(i, state.width, state.height).some((n) => state.tiles[n].terrain === 'forest') ? [i] : [];
   });
 }
 
 /** A house that dislikes you and is cunning enough to act on it. */
 function hostileSchemer(state: GameState, rand: () => number): EventContext | null {
-  const foes = HOUSES.filter((h) => state.rivals?.[h.id] && (state.houses[h.id]?.opinion ?? 0) <= -20 && rand() < 0.4 + h.cunning);
+  const foes = HOUSES.filter((h) => rival(state, h.id) && (state.houses[h.id]?.opinion ?? 0) <= -20 && rand() < 0.4 + h.cunning);
   const h = pickOne(foes, rand);
   return h ? { houseId: h.id } : null;
 }

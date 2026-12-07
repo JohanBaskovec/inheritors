@@ -1,3 +1,4 @@
+import { player } from './factions';
 import { ROBOTS } from '../data/undying';
 import { mayLead, robotBlocked, robotCost } from './undying';
 import { DYNASTY } from '../data/dynasty';
@@ -19,7 +20,7 @@ export function queueEvent(state: GameState, defId: string, ctx: EventContext, r
 
 /** Sometimes adds one random event card. Returns whether it did. */
 export function rollRandomEvent(state: GameState, rand: () => number): boolean {
-  if (state.headId === null || rand() >= RANDOM_EVENT_CHANCE) return false;
+  if (player(state).headId === null || rand() >= RANDOM_EVENT_CHANCE) return false;
   const open = new Set(state.events.map((e) => e.defId));
   const eligible: { id: string; weight: number; ctx: EventContext }[] = [];
   for (const def of EVENT_DEFS) {
@@ -108,14 +109,14 @@ export function handleDeath(state: GameState, c: Character, news?: string[]) {
   const line = `${fullName(state, c)} died at ${age}.`;
   chronicle(state, line);
   news?.push(line);
-  if (c.id === state.headId) {
+  if (c.id === player(state).headId) {
     const heir = findHeir(state, c.id);
     if (!heir) {
       state.gameOver = { turn: state.turn, reason: `${fullName(state, c)} died with no heir. The line has ended.` };
       chronicle(state, 'The family line has ended.');
       return;
     }
-    state.headId = heir.id;
+    player(state).headId = heir.id;
     const r = reactions(heir);
     for (const { houseId, delta } of r) changeOpinion(state, houseId, delta);
     chronicle(state, `${fullName(state, heir)} became head of the house at ${ageOf(heir, state.turn)}.`);
@@ -157,7 +158,7 @@ export function canSeekMatch(state: GameState, charId: number): string | null {
   if (age < 18) return 'Too young to marry';
   if (age > 60 && c.fate !== 'robot') return 'Past the age of matches';
   if (state.events.some((e) => e.defId === 'proposal')) return 'A proposal is already waiting for an answer';
-  if (state.credits < MATCHMAKER_FEE) return `The matchmaker charges ${MATCHMAKER_FEE} credits`;
+  if (player(state).credits < MATCHMAKER_FEE) return `The matchmaker charges ${MATCHMAKER_FEE} credits`;
   return null;
 }
 
@@ -168,7 +169,7 @@ export function seekMatch(state: GameState, charId: number): ActionResult {
   const error = canSeekMatch(state, charId);
   if (error) return { ok: false, error };
   const next = structuredClone(state);
-  next.credits -= MATCHMAKER_FEE;
+  player(next).credits -= MATCHMAKER_FEE;
   const rand = stateRand(next);
   const ranked = [...HOUSES].sort((a, b) => (next.houses[b.id]?.opinion ?? 0) - (next.houses[a.id]?.opinion ?? 0) || rand() - 0.5);
   queueEvent(next, 'proposal', { subjectId: charId, houseId: ranked[0].id }, rand);

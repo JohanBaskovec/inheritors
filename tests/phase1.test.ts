@@ -1,3 +1,5 @@
+import { SAVE_VERSION } from '../src/sim/state';
+import { player } from '../src/sim/factions';
 import { describe, expect, it } from 'vitest';
 import { canUpgrade } from '../src/sim/actions';
 import { newGame } from '../src/sim/mapgen';
@@ -16,14 +18,14 @@ describe('crews', () => {
       (s) => build(s, at(6, 5), 'smelter'),
     );
     const next = endTurn(s);
-    expect(next.status[mine]).toEqual({ running: true });
-    expect(next.status[at(6, 5)]).toEqual({ running: false, reason: 'needs 2 crew, 0 free' });
-    expect(next.lastReport!.colonists.employed).toBe(3);
+    expect(player(next).status[mine]).toEqual({ running: true });
+    expect(player(next).status[at(6, 5)]).toEqual({ running: false, reason: 'needs 2 crew, 0 free' });
+    expect(player(next).lastReport!.colonists.employed).toBe(3);
   });
 
   it('habitats need no crew', () => {
     const s = apply(blankState({ population: 0 }), (s) => build(s, at(2, 2), 'habitat'));
-    expect(endTurn(s).lastReport!.stopped).toEqual([]);
+    expect(player(endTurn(s)).lastReport!.stopped).toEqual([]);
   });
 });
 
@@ -46,25 +48,25 @@ describe('automation tiers', () => {
     const up = apply(s, (s) => upgrade(s, mine));
     expect(up.tiles[mine].tier).toBe('mechanized');
     expect(up.tiles[at(4, 5)].stock.parts).toBe(0);
-    expect(up.credits).toBe(s.credits - 25);
+    expect(player(up).credits).toBe(player(s).credits - 25);
   });
 
   it('mechanized halves crew, adds power and output', () => {
     const { s, mine } = mineSite();
     s.tiles[mine].tier = 'mechanized';
     expect(recipeAt(s, mine)).toMatchObject({ crew: 1, inputs: { power: 3 }, outputs: { ore: 6 }, pollution: 1 });
-    expect(endTurn(s).lastReport!.produced.ore).toBe(6);
+    expect(player(endTurn(s)).lastReport!.produced.ore).toBe(6);
   });
 
   it('automated needs no crew but uses a machine part each season', () => {
     const { s, mine } = mineSite();
     s.tiles[mine].tier = 'automated';
     expect(recipeAt(s, mine)).toMatchObject({ crew: 0, inputs: { power: 4, parts: 1 }, outputs: { ore: 8 } });
-    expect(endTurn(s).status[mine]).toEqual({ running: false, reason: 'needs 1 machine parts, has 0' });
+    expect(player(endTurn(s)).status[mine]).toEqual({ running: false, reason: 'needs 1 machine parts, has 0' });
     s.tiles[at(4, 5)].stock = { parts: 1 };
     const next = endTurn(s);
-    expect(next.status[mine]).toEqual({ running: true });
-    expect(next.pollution).toBe(3);
+    expect(player(next).status[mine]).toEqual({ running: true });
+    expect(player(next).pollution).toBe(3);
   });
 });
 
@@ -92,23 +94,23 @@ describe('colonists', () => {
     const s = apply(blankState({ population: 8 }), (s) => build(s, at(2, 2), 'habitat'));
     s.tiles[at(2, 2)].stock = { food: 20 };
     const next = endTurn(s);
-    expect(next.lastReport!.colonists).toMatchObject({ foodNeeded: 4, foodEaten: 4, born: 1 });
+    expect(player(next).lastReport!.colonists).toMatchObject({ foodNeeded: 4, foodEaten: 4, born: 1 });
     expect(next.tiles[at(2, 2)].stock.food).toBe(16);
-    expect(next.population).toBe(9);
+    expect(player(next).population).toBe(9);
   });
 
   it('leave and lose mood when hungry', () => {
     const s = apply(blankState({ population: 8 }), (s) => build(s, at(2, 2), 'habitat'));
     const next = endTurn(s);
-    expect(next.lastReport!.colonists.left).toBe(2);
-    expect(next.population).toBe(6);
-    expect(next.mood).toBeLessThan(60);
+    expect(player(next).lastReport!.colonists.left).toBe(2);
+    expect(player(next).population).toBe(6);
+    expect(player(next).mood).toBeLessThan(60);
   });
 
   it('strike when mood is low', () => {
     const s = apply(blankState({ population: 8 }), (s) => build(s, at(2, 2), 'generator'));
-    s.mood = 30;
-    expect(endTurn(s).lastReport!.colonists).toMatchObject({ striking: true, workers: 6 });
+    player(s).mood = 30;
+    expect(player(endTurn(s)).lastReport!.colonists).toMatchObject({ striking: true, workers: 6 });
   });
 });
 
@@ -121,22 +123,22 @@ describe('market', () => {
     const s = apply(base, (s) => setOrder(s, 'alloy', { mode: 'sell', amount: 0 }));
     s.tiles[at(2, 2)].stock = { alloy: 10 };
     const sold = endTurn(s);
-    expect(sold.lastReport!.trades).toContainEqual({ resource: 'alloy', amount: 10, price: 40 });
+    expect(player(sold).lastReport!.trades).toContainEqual({ resource: 'alloy', amount: 10, price: 40 });
     expect(sold.market.prices.alloy!).toBeLessThan(quiet.market.prices.alloy! - 2);
 
     const b = apply(base, (s) => setOrder(s, 'food', { mode: 'buy', amount: 8 }));
     const bought = endTurn(b);
-    expect(bought.lastReport!.trades).toContainEqual({ resource: 'food', amount: -8, price: 12 });
-    expect(bought.credits).toBe(1000 - 60 - 96);
+    expect(player(bought).lastReport!.trades).toContainEqual({ resource: 'food', amount: -8, price: 12 });
+    expect(player(bought).credits).toBe(1000 - 60 - 96);
     expect(bought.market.prices.food!).toBeGreaterThan(quiet.market.prices.food! + 0.5);
   });
 
   it('sell orders keep the reserve and respect depot capacity', () => {
     const s = apply(blankState(), (s) => build(s, at(2, 2), 'depot'), (s) => setOrder(s, 'ore', { mode: 'sell', amount: 5 }));
     s.tiles[at(2, 2)].stock = { ore: 30 };
-    s.population = 1;
+    player(s).population = 1;
     const next = endTurn(s);
-    expect(next.lastReport!.trades.find((t) => t.resource === 'ore')!.amount).toBe(10);
+    expect(player(next).lastReport!.trades.find((t) => t.resource === 'ore')!.amount).toBe(10);
     expect(next.tiles[at(2, 2)].stock.ore).toBe(20);
   });
 
@@ -148,21 +150,15 @@ describe('market', () => {
   });
 });
 
-describe('save migration', () => {
-  it('upgrades a version 1 save', () => {
-    const v1 = structuredClone(newGame(5)) as unknown as Record<string, unknown>;
-    v1.version = 1;
-    for (const k of ['rngState', 'population', 'mood', 'pollution', 'market']) delete v1[k];
-    const tiles = v1.tiles as Record<string, unknown>[];
-    for (const t of tiles) delete t.tier;
-    const m = migrate(v1)!;
-    expect(m.version).toBe(13);
-    expect(m.population).toBe(8);
-    expect(m.tiles.every((t) => t.tier === 'manual')).toBe(true);
-    expect(() => endTurn(m)).not.toThrow();
+describe('saves', () => {
+  it('loads a save from this version', () => {
+    const s = newGame(3);
+    expect(migrate(structuredClone(s))).toEqual(s);
   });
 
-  it('refuses saves from a newer version', () => {
+  it('discards saves from any other version', () => {
     expect(migrate({ version: 99 })).toBeNull();
+    expect(migrate({ ...newGame(3), version: SAVE_VERSION - 1 })).toBeNull();
+    expect(migrate(null)).toBeNull();
   });
 });

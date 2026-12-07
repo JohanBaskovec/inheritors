@@ -23,13 +23,13 @@ export interface Network {
  * network. Goods and power move inside a network and not between them.
  * Roads that reach no building are not part of any network.
  */
-export function findNetworks(state: GameState): Network[] {
+export function findNetworks(state: GameState, fid: string = state.playerId): Network[] {
   const { tiles, width, height } = state;
-  const linked = (i: number) => tiles[i].building !== null || tiles[i].road !== null;
+  const linked = (i: number) => tiles[i].owner === fid && (tiles[i].building !== null || tiles[i].road !== null);
   const seen = new Uint8Array(tiles.length);
   const networks: Network[] = [];
   for (let start = 0; start < tiles.length; start++) {
-    if (seen[start] || tiles[start].building === null) continue;
+    if (seen[start] || tiles[start].building === null || tiles[start].owner !== fid) continue;
     const net: Network = { buildings: [], tiles: new Set([start]), roads: [], sites: [], capacity: Infinity };
     const queue = [start];
     seen[start] = 1;
@@ -80,19 +80,19 @@ function findSites(state: GameState, buildings: number[]): number[][] {
   return sites;
 }
 
-/** The network containing a tile, if any. */
+/** The network containing a tile, if any, among its owner's networks. */
 export function networkOf(state: GameState, index: number): Network | null {
-  return findNetworks(state).find((net) => net.tiles.has(index)) ?? null;
+  return findNetworks(state, state.tiles[index].owner ?? state.playerId).find((net) => net.tiles.has(index)) ?? null;
 }
 
 function addStock(total: Stock, s: Stock) {
   for (const [r, n] of Object.entries(s)) total[r as ResourceId] = (total[r as ResourceId] ?? 0) + n;
 }
 
-/** Total stored goods across all networks, for the resource bar. */
-export function totalStock(state: GameState): Stock {
+/** A faction's stored goods across all its networks, for the resource bar. */
+export function totalStock(state: GameState, fid: string = state.playerId): Stock {
   const total: Stock = {};
-  for (const t of state.tiles) addStock(total, t.stock);
+  for (const t of state.tiles) if (t.owner === fid) addStock(total, t.stock);
   return total;
 }
 

@@ -6,7 +6,7 @@ import type { SkillId } from '../data/traits';
 import type { Effect } from './effects';
 import type { TierId } from '../data/tiers';
 
-export const SAVE_VERSION = 13;
+export const SAVE_VERSION = 14;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -15,7 +15,7 @@ export interface Tile {
   building: BuildingId | null;
   tier: TierId;
   road: RoadId | null;
-  /** A rival house that holds this hex, or null. */
+  /** The faction that holds this hex, or null. */
   owner: string | null;
   /** Switched off by the player: no crew, no inputs, no output. */
   paused?: boolean;
@@ -50,7 +50,6 @@ export interface MarketState {
   /** Random wander of the rest of the colony's supply and demand, around 1. */
   supply: Stock;
   demand: Stock;
-  orders: Partial<Record<ResourceId, MarketOrder>>;
 }
 
 export interface Trade {
@@ -257,12 +256,41 @@ export interface War {
   attacker: 'player' | string;
 }
 
-export interface Rival {
-  headId: number;
-  heirId: number | null;
-  wealth: number;
-  troops: number;
-  holdings: Holding[];
+/**
+ * A player in the world: your house, a rival house, or the Weave. Every
+ * faction of a kind runs the same rules; the player's faction is just the
+ * one whose orders come from the screen.
+ */
+export interface Faction {
+  id: string;
+  /** Its rule set: a key into FACTIONS ('house' or 'weave'). */
+  kind: string;
+  name: string;
+  /** Banner colour on the map and in portraits. */
+  color: string;
+  /** Run by the computer. */
+  ai: boolean;
+  credits: number;
+  population: number;
+  /** 0 to 100. */
+  mood: number;
+  influence: number;
+  /** Pollution this faction has put out so far. */
+  pollution: number;
+  /** Tile index of its seat: the landing site, or a rival's hall. */
+  capital: number;
+  /** Head of the house; null only in tests without a family. */
+  headId: number | null;
+  /** A rival house's named heir (your own heir follows succession rules). */
+  heirId?: number | null;
+  army: Army;
+  /** Standing market orders, by good. */
+  orders: Partial<Record<ResourceId, MarketOrder>>;
+  /** Buildings placed this turn, reported as finished at end of turn. */
+  builtThisTurn: BuildingId[];
+  /** Status of each of its buildings from the last season, by tile index. */
+  status: Record<number, BuildingStatus>;
+  lastReport: SeasonReport | null;
   /** Seasons left of a scandal that costs council seats. */
   scandal: number;
   /** Playing the Weave: how Touched its colonists are (0–100), how much it fears and trusts the Weave, and how it ended. */
@@ -325,14 +353,12 @@ export interface GameState {
   version: number;
   seed: number;
   rngState: number;
-  factionId: string;
+  /** The faction played from the screen. */
+  playerId: string;
+  /** Every faction, the player's included, in turn order. */
+  factions: Record<string, Faction>;
   /** Seasons played so far; 0 is spring of year 1. */
   turn: number;
-  credits: number;
-  population: number;
-  /** 0 to 100. */
-  mood: number;
-  pollution: number;
   market: MarketState;
   /** Other founding houses' opinion of you, from −100 to 100. */
   houses: Record<string, { opinion: number }>;
@@ -340,18 +366,14 @@ export interface GameState {
   offers: ContractOffer[];
   nextContractId: number;
   characters: Character[];
-  /** Head of the house; null only in tests without a family. */
-  headId: number | null;
   nextCharId: number;
   events: PendingEvent[];
   nextEventId: number;
   chronicle: ChronicleEntry[];
   /** Set when the family line has ended. */
   gameOver: { turn: number; reason: string } | null;
-  rivals: Record<string, Rival>;
   /** Law id → option in force. */
   laws: Record<string, string>;
-  influence: number;
   /** A law change the player has put to the next council session. */
   proposal: { lawId: string; option: string } | null;
   /** Houses you hold a claim on: a just cause for war. */
@@ -360,7 +382,6 @@ export interface GameState {
   grievances: string[];
   /** House id → turn you last plotted against it (one scheme a season each). */
   schemeTurn: Record<string, number>;
-  army: Army;
   wars: War[];
   /** House id → the turn a truce with it ends. */
   truces: Record<string, number>;
@@ -377,12 +398,6 @@ export interface GameState {
   width: number;
   height: number;
   tiles: Tile[];
-  landingSite: number;
-  /** Buildings placed this turn, reported as finished at end of turn. */
-  builtThisTurn: BuildingId[];
-  /** Status of each building from the last season, by tile index. */
-  status: Record<number, BuildingStatus>;
-  lastReport: SeasonReport | null;
   /** Turn on which the credits goal was first reached. */
   goalReachedTurn: number | null;
 }

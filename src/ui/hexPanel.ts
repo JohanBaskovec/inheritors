@@ -1,3 +1,5 @@
+import { player } from '../sim/factions';
+import { rival } from '../sim/rivals';
 import { BUILDINGS, type BuildingDef } from '../data/buildings';
 import { CONFIG } from '../data/config';
 import { HOUSE_BY_ID } from '../data/houses';
@@ -165,7 +167,7 @@ function networkSection(state: GameState, index: number) {
         `${plural(net.buildings.length, 'building')} in ${plural(net.sites.length, 'site')}. Touching buildings share freely; goods between sites travel by road, up to ${net.capacity} per season (set by the weakest road).`,
       ),
     );
-    const freight = state.lastReport?.freight.find((f) => f.roads.some((r) => net.tiles.has(r)));
+    const freight = player(state).lastReport?.freight.find((f) => f.roads.some((r) => net.tiles.has(r)));
     if (freight) {
       const full = freight.used >= freight.capacity;
       lines.push(h('p', { class: full ? 'warn' : 'muted' }, `Freight last season: ${freight.used} of ${freight.capacity} goods${full ? ' (roads full)' : ''}.`));
@@ -182,7 +184,7 @@ function buildingView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
   const tile = state.tiles[index];
   const def = BUILDINGS[tile.building!];
   const st = forecast(state).status[index];
-  const isNew = !state.status[index];
+  const isNew = !player(state).status[index];
   const recipe = recipeAt(state, index);
   const tier = TIERS[tile.tier];
   const parts: (Node | null)[] = [
@@ -278,7 +280,7 @@ function emptyView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
       ),
     );
   }
-  const faction = FACTIONS[state.factionId];
+  const faction = FACTIONS[player(state).kind];
   const options = faction.buildable
     .map((id) => BUILDINGS[id])
     .filter((def) => def.terrain.includes(tile.terrain))
@@ -322,7 +324,7 @@ function rivalView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
   const state = ctx.state();
   const tile = state.tiles[index];
   const house = HOUSE_BY_ID[tile.owner!];
-  const holding = state.rivals[house.id]?.holdings.find((x) => x.index === index);
+  const holding = tile.building ? { index, kind: tile.building } : undefined;
   const def = holding ? BUILDINGS[holding.kind] : null;
   const lead = rivalHead(state, house.id);
   const opinion = state.houses[house.id]?.opinion ?? 0;
@@ -339,16 +341,17 @@ function rivalView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
 function siege(ctx: Ctx, index: number): Node {
   const state = ctx.state();
   const owner = state.tiles[index].owner!;
-  const holding = state.rivals[owner].holdings.find((x) => x.index === index);
-  if (state.army.target === index) {
+  const r = rival(state, owner)!;
+  const holding = state.tiles[index].building ? { index, kind: state.tiles[index].building } : undefined;
+  if (player(state).army.target === index) {
     const need = holding?.kind === 'hall' ? WAR.hallSiegeWins : WAR.siegeWins;
-    return h('div', { class: 'status warn' }, `Your army besieges it: ${state.army.siege} of ${need} victories. Defended by ${state.rivals[owner].troops} troops.`);
+    return h('div', { class: 'status warn' }, `Your army besieges it: ${player(state).army.siege} of ${need} victories. Defended by ${r.army.troops} troops.`);
   }
   if (!warWith(state, owner)) return h('p', { class: 'muted' }, 'You are at peace with them.');
   return optionButton(
     'Besiege',
     `strength ${Math.round(fieldStrength(state))}`,
-    `Each season your army fights its ${state.rivals[owner].troops} defenders. Win ${holding?.kind === 'hall' ? WAR.hallSiegeWins : WAR.siegeWins} battles to take it. Your drones stay home.`,
+    `Each season your army fights its ${r.army.troops} defenders. Win ${holding?.kind === 'hall' ? WAR.hallSiegeWins : WAR.siegeWins} battles to take it. Your drones stay home.`,
     canBesiege(state, index),
     () => ctx.apply(besiege(state, index)),
   );
@@ -357,6 +360,6 @@ function siege(ctx: Ctx, index: number): Node {
 export function hexPanel(ctx: Ctx, index: number, onClose: () => void): HTMLElement {
   const close = h('button', { class: 'close', 'aria-label': 'Close', onclick: onClose }, '×');
   const tile = ctx.state().tiles[index];
-  const view = tile.owner ? rivalView : clanAt(ctx.state(), index) ? villageView : tile.building ? buildingView : emptyView;
+  const view = tile.owner && tile.owner !== ctx.state().playerId && HOUSE_BY_ID[tile.owner] ? rivalView : clanAt(ctx.state(), index) ? villageView : tile.building ? buildingView : emptyView;
   return h('div', { class: 'sheet' }, ...view(ctx, index, close));
 }

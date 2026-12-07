@@ -1,3 +1,4 @@
+import { player } from '../src/sim/factions';
 import { describe, expect, test } from 'vitest';
 import { EVENTS } from '../src/data/events';
 import { ROBOTS } from '../src/data/undying';
@@ -7,7 +8,6 @@ import { choiceBlocked, handleDeath, queueEvent, resolveEvent } from '../src/sim
 import { findHeir, head } from '../src/sim/family';
 import { newGame } from '../src/sim/mapgen';
 import { createRng } from '../src/sim/rng';
-import { migrate } from '../src/save/migrate';
 import type { GameState } from '../src/sim/state';
 import { commanders } from '../src/sim/war';
 import { isRobot, partsInStore, undying } from '../src/sim/undying';
@@ -18,8 +18,8 @@ const byName = (s: GameState, name: string) => s.characters.find((c) => c.name =
 function maraDies(undyingLaw = 'full'): GameState {
   const s = newGame(5);
   s.laws.undying = undyingLaw;
-  s.credits = 5000;
-  s.tiles[s.landingSite].stock.parts = 40;
+  player(s).credits = 5000;
+  s.tiles[player(s).capital].stock.parts = 40;
   const mara = head(s)!;
   mara.died = s.turn;
   handleDeath(s, mara);
@@ -42,7 +42,7 @@ describe('robot bodies', () => {
     expect(isRobot(mara)).toBe(true);
     expect(mara.died).toBeNull();
     expect(head(s)!.name).toBe('Tomas');
-    expect(s.credits).toBe(5000 - ROBOTS.credits);
+    expect(player(s).credits).toBe(5000 - ROBOTS.credits);
     expect(partsInStore(s)).toBe(40 - ROBOTS.parts);
   });
 
@@ -67,7 +67,7 @@ describe('robot bodies', () => {
   test('the undying do not die of age, but bodies without parts wear out and fail', () => {
     let s = choose(maraDies(), /heir leads/);
     const mara = () => byName(s, 'Mara');
-    s.tiles[s.landingSite].stock.parts = 100;
+    s.tiles[player(s).capital].stock.parts = 100;
     for (let k = 0; k < 40; k++) familySeason(s, createRng(k));
     expect(isRobot(mara())).toBe(true);
     expect(mara().wear).toBe(40 * ROBOTS.wear);
@@ -83,13 +83,13 @@ describe('robot bodies', () => {
 
   test('limiting the rights of the undying makes a robot head step down', () => {
     const s = choose(maraDies(), /keep the house/);
-    s.army.commanderId = byName(s, 'Mara').id;
+    player(s).army.commanderId = byName(s, 'Mara').id;
     expect(findHeir(s, byName(s, 'Mara').id)!.name).toBe('Tomas');
     applyEffects(s, [{ kind: 'law', lawId: 'undying', option: 'limited' }]);
     expect(head(s)!.name).toBe('Tomas');
-    expect(s.army.commanderId).toBe(byName(s, 'Mara').id);
+    expect(player(s).army.commanderId).toBe(byName(s, 'Mara').id);
     applyEffects(s, [{ kind: 'law', lawId: 'undying', option: 'none' }]);
-    expect(s.army.commanderId).toBeNull();
+    expect(player(s).army.commanderId).toBeNull();
     expect(commanders(s).some((c) => c.name === 'Mara')).toBe(false);
   });
 
@@ -114,11 +114,3 @@ describe('robot bodies', () => {
   });
 });
 
-test('a version 10 save gains the law of the undying', () => {
-  const v10 = structuredClone(newGame(4)) as Partial<GameState> & { version: number };
-  v10.version = 10;
-  delete v10.laws!.undying;
-  const m = migrate(v10)!;
-  expect(m.version).toBe(13);
-  expect(m.laws.undying).toBe('full');
-});

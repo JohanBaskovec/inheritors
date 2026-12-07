@@ -1,3 +1,4 @@
+import { holdings, player, releaseIfEmpty, rivalHouses } from './factions';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { FACTIONS } from '../data/factions';
 import { HOUSES, HOUSE_BY_ID } from '../data/houses';
@@ -7,15 +8,15 @@ import { build, type ActionResult } from './actions';
 import { yearlyDeathChance } from './dynasty';
 import { ageOf, charById, chronicle } from './family';
 import { distance, neighbors, toCoord } from './hex';
-import { aggression, killRivalHead } from './rivals';
+import { aggression, killRivalHead, placeHolding, rival } from './rivals';
 import { stateRand } from './rng';
-import type { GameState, Rival } from './state';
+import type { Faction, GameState } from './state';
 
 const P = POLITICS.rivals;
 const fail = (error: string): ActionResult => ({ ok: false, error });
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 
-export const isWeave = (state: GameState) => FACTIONS[state.factionId]?.kind === 'weave';
+export const isWeave = (state: GameState) => FACTIONS[player(state).kind]?.kind === 'weave';
 
 /** A Weave turn is a year: four seasons. */
 export const SEASONS_PER_TURN = 4;
@@ -26,17 +27,17 @@ export function houseName(id: string) {
 }
 
 /** The newcomers still on the planet. */
-export function liveHouses(state: GameState): [string, Rival][] {
+export function liveHouses(state: GameState): [string, Faction][] {
   return HOUSES.flatMap((h) => {
-    const r = state.rivals[h.id];
-    return r && !r.fled ? [[h.id, r] as [string, Rival]] : [];
+    const r = rival(state, h.id);
+    return r && !r.fled ? [[h.id, r] as [string, Faction]] : [];
   });
 }
 
 /** Sets up the newcomers' side of a Weave campaign: the heart, and what the houses think. */
 export function setupWeave(state: GameState) {
   // The heart lies deep in the largest forest, as far from the newcomers' landing as that allows.
-  const land = toCoord(state.landingSite, state.width);
+  const land = toCoord(player(state).capital, state.width);
   const forest = (i: number) => state.tiles[i].terrain === 'forest';
   const seen = new Set<number>();
   let biggest: number[] = [];
@@ -67,11 +68,12 @@ export function setupWeave(state: GameState) {
   }
   if (heart >= 0) {
     state.tiles[heart].building = 'heart';
+    state.tiles[heart].owner = state.playerId;
     state.mystery.heart = heart;
   }
-  state.credits = W.startBiomass;
-  state.influence = W.startSpores;
-  for (const r of Object.values(state.rivals)) Object.assign(r, { touched: 0, fear: 0, trust: 0, pact: false, absorbed: false, fled: false });
+  player(state).credits = W.startBiomass;
+  player(state).influence = W.startSpores;
+  for (const r of rivalHouses(state)) Object.assign(r, { touched: 0, fear: 0, trust: 0, pact: false, absorbed: false, fled: false });
 }
 
 const isForest = (state: GameState, i: number) => state.tiles[i].terrain === 'forest';
@@ -144,7 +146,7 @@ export function canGrow(state: GameState, index: number): string | null {
   if (t.owner) return `Held by ${houseName(t.owner)}`;
   if (t.building) return 'Something stands here';
   if (!neighbors(index, state.width, state.height).some((n) => isForest(state, n) && !state.wild.includes(n))) return 'Must touch your forest';
-  if (state.credits < W.growCost) return `Costs ${W.growCost} biomass, you have ${state.credits}`;
+  if (player(state).credits < W.growCost) return `Costs ${W.growCost} biomass, you have ${player(state).credits}`;
   return null;
 }
 
@@ -153,7 +155,7 @@ export function grow(state: GameState, index: number): ActionResult {
   if (error) return fail(error);
   const next = structuredClone(state);
   next.tiles[index].terrain = 'forest';
-  next.credits -= W.growCost;
+  player(next).credits -= W.growCost;
   return { ok: true, state: next };
 }
 
@@ -164,7 +166,7 @@ export function canGrowOrgan(state: GameState, index: number, id: BuildingId): s
   if (t.terrain !== 'forest') return 'Organs grow only in your forest';
   if (t.building) return 'An organ already grows here';
   if (state.clans.some((c) => !c.gone && c.village === index)) return 'A Vael village stands here';
-  if (state.credits < cost) return `Costs ${cost} biomass, you have ${state.credits}`;
+  if (player(state).credits < cost) return `Costs ${cost} biomass, you have ${player(state).credits}`;
   return null;
 }
 
@@ -186,10 +188,10 @@ export function overgrowStrength(state: GameState, index: number): number {
 
 export function holdingDefence(state: GameState, index: number): number {
   const owner = state.tiles[index].owner;
-  const r = owner ? state.rivals[owner] : null;
+  const r = owner ? rival(state, owner) : null;
   if (!r) return 0;
-  const hall = r.holdings.find((h) => h.index === index)?.kind === 'hall';
-  return Math.max(W.minDefence, Math.round(r.troops * (hall ? W.hallDefence : W.holdingDefence)));
+  const hall = state.tiles[index].building === 'hall';
+  return Math.max(W.minDefence, Math.round(r.army.troops * (hall ? W.hallDefence : W.holdingDefence)));
 }
 
 export function heartDefence(state: GameState): number {
@@ -208,10 +210,11 @@ export function overgrowOdds(state: GameState, index: number): number {
 
 export function canOvergrow(state: GameState, index: number): string | null {
   const t = state.tiles[index];
-  if (!t.owner || !state.rivals[t.owner]) return 'No holding here';
-  if (state.rivals[t.owner].absorbed || state.rivals[t.owner].pact) return 'They live with you now';
+  const r = t.owner ? rival(state, t.owner) : undefined;
+  if (!r) return 'No holding here';
+  if (r.absorbed || r.pact) return 'They live with you now';
   if (!neighbors(index, state.width, state.height).some((n) => isForest(state, n) && !state.wild.includes(n))) return 'Must touch your forest';
-  if (state.credits < W.overgrowCost) return `Costs ${W.overgrowCost} biomass, you have ${state.credits}`;
+  if (player(state).credits < W.overgrowCost) return `Costs ${W.overgrowCost} biomass, you have ${player(state).credits}`;
   return null;
 }
 
@@ -222,20 +225,30 @@ export function overgrow(state: GameState, index: number): ActionResult {
   const next = structuredClone(state);
   const rand = stateRand(next);
   const owner = next.tiles[index].owner!;
-  const r = next.rivals[owner];
-  next.credits -= W.overgrowCost;
+  const r = rival(next, owner)!;
+  player(next).credits -= W.overgrowCost;
   const won = overgrowStrength(next, index) * (0.75 + rand() * 0.5) > holdingDefence(next, index);
   if (won) {
-    const wasHall = r.holdings.find((h) => h.index === index)?.kind === 'hall';
-    r.holdings = r.holdings.filter((h) => h.index !== index);
-    next.tiles[index].owner = null;
-    next.tiles[index].terrain = 'forest';
-    r.wealth = Math.max(0, r.wealth - W.overgrowWealth);
+    const tile = next.tiles[index];
+    const wasHall = tile.building === 'hall';
+    tile.owner = null;
+    tile.building = null;
+    tile.tier = 'manual';
+    tile.stock = {};
+    tile.terrain = 'forest';
+    r.credits = Math.max(0, r.credits - W.overgrowWealth);
     r.fear = clamp((r.fear ?? 0) + W.overgrowFear, 0, 100);
-    r.troops = Math.max(0, r.troops - 1);
+    r.army.troops = Math.max(0, r.army.troops - 1);
     chronicle(next, `The Weave overgrew a ${wasHall ? 'hall' : 'holding'} of ${houseName(owner)}.`);
     if (wasHall && (r.fear ?? 0) >= W.fleeFear) abandon(next, owner);
-    else if (wasHall && r.holdings.length) r.holdings[0].kind = 'hall';
+    else if (wasHall) {
+      // The house moves its seat to its next holding.
+      const seat = holdings(next, owner)[0];
+      if (seat) {
+        next.tiles[seat.index].building = 'hall';
+        r.capital = seat.index;
+      }
+    }
     settleFlight(next, owner);
   } else {
     r.fear = clamp((r.fear ?? 0) + 5, 0, 100);
@@ -248,39 +261,44 @@ export function overgrow(state: GameState, index: number): ActionResult {
 
 /** A house gives up its holdings and leaves the surface. */
 function abandon(state: GameState, id: string) {
-  const r = state.rivals[id];
-  for (const h of r.holdings) state.tiles[h.index].owner = null;
-  r.holdings = [];
+  for (const h of holdings(state, id)) {
+    const t = state.tiles[h.index];
+    t.building = null;
+    t.tier = 'manual';
+    t.stock = {};
+    t.road = null;
+    t.owner = null;
+  }
 }
 
 function settleFlight(state: GameState, id: string): string | null {
-  const r = state.rivals[id];
-  if (r.fled || r.holdings.length) return null;
+  const r = rival(state, id)!;
+  if (r.fled || holdings(state, id).length) return null;
   r.fled = true;
-  r.troops = 0;
+  r.army.troops = 0;
   const line = `${houseName(id)} has abandoned the planet's surface. Its people fled to the orbiting ships.`;
   chronicle(state, line);
   return line;
 }
 
-function houseAction(state: GameState, id: string, cost: number, check: (r: Rival) => string | null, change: (r: Rival) => void): ActionResult {
-  const r = state.rivals[id];
+function houseAction(state: GameState, id: string, cost: number, check: (r: Faction) => string | null, change: (r: Faction) => void): ActionResult {
+  const r = rival(state, id);
   if (!r || r.fled) return fail('That house is gone');
   const why = check(r);
   if (why) return fail(why);
-  if (state.influence < cost) return fail(`Needs ${cost} spores, you have ${state.influence}`);
+  if (player(state).influence < cost) return fail(`Needs ${cost} spores, you have ${player(state).influence}`);
   const next = structuredClone(state);
-  next.influence -= cost;
-  change(next.rivals[id]);
+  player(next).influence -= cost;
+  change(rival(next, id)!);
   return { ok: true, state: next };
 }
 
-const notOurs = (r: Rival) => (r.absorbed ? 'Already part of you' : null);
+const notOurs = (r: Faction) => (r.absorbed ? 'Already part of you' : null);
 
 export const storm = (state: GameState, id: string) =>
   houseAction(state, id, W.stormCost, notOurs, (r) => {
-    r.wealth = Math.max(0, r.wealth - W.stormWealth);
-    r.troops = Math.floor(r.troops * (1 - W.stormTroops));
+    r.credits = Math.max(0, r.credits - W.stormWealth);
+    r.army.troops = Math.floor(r.army.troops * (1 - W.stormTroops));
     r.fear = clamp((r.fear ?? 0) + W.stormFear, 0, 100);
     r.touched = clamp((r.touched ?? 0) + W.stormTouched, 0, 100);
     r.trust = clamp((r.trust ?? 0) + W.stormTrust, -100, 100);
@@ -292,7 +310,7 @@ export const whisper = (state: GameState, id: string) =>
     r.touched = clamp((r.touched ?? 0) + W.whisperTouched, 0, 100);
   });
 
-export function pactBlocked(r: Rival): string | null {
+export function pactBlocked(r: Faction): string | null {
   if (r.absorbed) return 'Already part of you';
   if (r.pact) return 'Already bound by a pact';
   if ((r.trust ?? 0) < W.pactTrust) return `They must trust you first (trust ${W.pactTrust}+, now ${Math.round(r.trust ?? 0)})`;
@@ -317,40 +335,45 @@ function holdingKind(state: GameState, index: number, rand: () => number): Build
 const village = (state: GameState, i: number) => state.clans.some((c) => !c.gone && c.village === i);
 
 /** Cuts or burns a forest hex: its organ dies, and creatures in nearby dens bite. */
-function cutForest(state: GameState, i: number, r: Rival) {
+function cutForest(state: GameState, i: number, r: Faction) {
   state.tiles[i].terrain = 'plains';
-  if (state.tiles[i].building && state.tiles[i].building !== 'heart') state.tiles[i].building = null;
-  if (dens(state, i)) r.troops = Math.max(0, r.troops - W.denLosses);
+  const t = state.tiles[i];
+  if (t.building && t.building !== 'heart') {
+    t.building = null;
+    t.tier = 'manual';
+    releaseIfEmpty(t);
+  }
+  if (dens(state, i)) r.army.troops = Math.max(0, r.army.troops - W.denLosses);
   state.wild = state.wild.filter((w) => w !== i);
 }
 
-function mayClear(id: string, r: Rival): boolean {
+function mayClear(id: string, r: Faction): boolean {
   if (r.pact || r.absorbed) return false;
   if ((r.trust ?? 0) >= 40) return false;
   return id !== 'lindqvist' || (r.trust ?? 0) < 0;
 }
 
-function houseYear(state: GameState, id: string, r: Rival, rand: () => number, log: string[]) {
+function houseYear(state: GameState, id: string, r: Faction, rand: () => number, log: string[]) {
   const name = houseName(id);
   for (let k = 0; k < SEASONS_PER_TURN; k++) {
-    r.wealth += P.incomeBase + P.incomePerHolding * r.holdings.length + Math.floor(rand() * P.incomeRandom) - r.troops * P.troopUpkeep;
+    r.credits += P.incomeBase + P.incomePerHolding * holdings(state, id).length + Math.floor(rand() * P.incomeRandom) - r.army.troops * P.troopUpkeep;
   }
   const target = Math.round(P.startingTroops + aggression(state, id) * P.troopsPerAggression);
-  if (r.troops < target && r.wealth > P.recruitAbove) {
-    const n = Math.min(6, target - r.troops);
-    r.troops += n;
-    r.wealth -= n * P.troopCost;
+  if (r.army.troops < target && r.credits > P.recruitAbove) {
+    const n = Math.min(6, target - r.army.troops);
+    r.army.troops += n;
+    r.credits -= n * P.troopCost;
   }
-  if (r.wealth < 0) {
-    const n = Math.min(r.troops, Math.ceil(-r.wealth / P.troopCost));
-    r.troops -= n;
-    r.wealth += n * P.troopCost;
+  if (r.credits < 0) {
+    const n = Math.min(r.army.troops, Math.ceil(-r.credits / P.troopCost));
+    r.army.troops -= n;
+    r.credits += n * P.troopCost;
   }
 
   // Expansion.
-  const times = r.wealth >= W.expandCost && rand() < W.expandChance ? 1 : 0;
+  const times = r.credits >= W.expandCost && rand() < W.expandChance ? 1 : 0;
   for (let k = 0; k < times; k++) {
-    const around = [...new Set(r.holdings.flatMap((h) => neighbors(h.index, state.width, state.height)))].filter((i) => {
+    const around = [...new Set(holdings(state, id).flatMap((h) => neighbors(h.index, state.width, state.height)))].filter((i) => {
       const t = state.tiles[i];
       return !t.owner && !t.building && !village(state, i);
     });
@@ -364,15 +387,14 @@ function houseYear(state: GameState, id: string, r: Rival, rand: () => number, l
       cutForest(state, i, r);
       log.push(`${name} cleared a forest hex to build.`);
     }
-    state.tiles[i].owner = id;
-    r.holdings.push({ index: i, kind: holdingKind(state, i, rand) });
-    r.wealth -= W.expandCost;
+    placeHolding(state, id, i, holdingKind(state, i, rand));
+    r.credits -= W.expandCost;
   }
 
   if (!r.pact && !r.absorbed) {
     // Burning.
     if ((id === 'demir' && (r.trust ?? 0) < 20) || ((r.fear ?? 0) >= 60 && (r.trust ?? 0) < 0)) {
-      const edge = [...new Set(r.holdings.flatMap((h) => neighbors(h.index, state.width, state.height)))].filter(
+      const edge = [...new Set(holdings(state, id).flatMap((h) => neighbors(h.index, state.width, state.height)))].filter(
         (i) => isForest(state, i) && state.tiles[i].building !== 'heart' && !village(state, i),
       );
       if (edge.length) {
@@ -381,7 +403,7 @@ function houseYear(state: GameState, id: string, r: Rival, rand: () => number, l
       }
     }
     // Pollution.
-    for (const h of r.holdings) {
+    for (const h of holdings(state, id)) {
       if ((h.kind !== 'mine' && h.kind !== 'smelter') || rand() >= W.pollutionChance) continue;
       const edge = neighbors(h.index, state.width, state.height).filter((i) => isForest(state, i) && !state.tiles[i].building && !village(state, i));
       if (!edge.length) continue;
@@ -395,22 +417,22 @@ function houseYear(state: GameState, id: string, r: Rival, rand: () => number, l
   // Marching on the heart.
   if (state.threat?.houseId === id && state.turn >= state.threat.turn) {
     state.threat = null;
-    const attack = r.troops * (0.75 + rand() * 0.5);
+    const attack = r.army.troops * (0.75 + rand() * 0.5);
     if (attack > heartDefence(state)) {
       state.gameOver = { turn: state.turn, reason: `${name} reached the heart of the Weave and burned it. The forests are dying.` };
       chronicle(state, `${name} burned the heart of the Weave.`);
       log.push(`${name} burned your heart.`);
       return;
     }
-    r.troops = Math.floor(r.troops / 2);
+    r.army.troops = Math.floor(r.army.troops / 2);
     r.fear = clamp((r.fear ?? 0) + W.marchFailFear, 0, 100);
     log.push(`${name}'s march on the heart broke against your creatures. Half its troops are lost.`);
     chronicle(state, `${name} marched on the heart of the Weave and was driven back.`);
-  } else if (!state.threat && !r.pact && !r.absorbed && r.troops >= W.marchTroops && yearsPlayed(state) >= W.marchFromYear) {
+  } else if (!state.threat && !r.pact && !r.absorbed && r.army.troops >= W.marchTroops && yearsPlayed(state) >= W.marchFromYear) {
     const angry = (r.fear ?? 0) >= W.marchFear || (id === 'demir' && (r.trust ?? 0) < W.militaristTrust);
     if (angry && rand() < 0.5) {
       state.threat = { houseId: id, turn: state.turn + SEASONS_PER_TURN };
-      log.push(`${name} is marching on your heart with ${r.troops} troops. They arrive next year; your heart's defence is ${heartDefence(state)}.`);
+      log.push(`${name} is marching on your heart with ${r.army.troops} troops. They arrive next year; your heart's defence is ${heartDefence(state)}.`);
     }
   }
 
@@ -431,11 +453,11 @@ function touchedYear(state: GameState, log: string[]) {
       W.towersPerHouse,
       towers.filter((t) => {
         const at = toCoord(t, state.width);
-        return r.holdings.some((h) => distance(at, toCoord(h.index, state.width)) <= W.towerRadius);
+        return holdings(state, id).some((h) => distance(at, toCoord(h.index, state.width)) <= W.towerRadius);
       }).length,
     );
     let gain = near * W.towerTouched;
-    if (r.holdings.some((h) => neighbors(h.index, state.width, state.height).some((n) => isForest(state, n)))) gain += W.edgeTouched;
+    if (holdings(state, id).some((h) => neighbors(h.index, state.width, state.height).some((n) => isForest(state, n)))) gain += W.edgeTouched;
     if (id === W.filteredHouse) gain *= W.filterShare;
     r.fear = clamp((r.fear ?? 0) + near * W.towerFear, 0, 100);
     r.touched = clamp(Math.round(((r.touched ?? 0) + gain - W.touchedDecay) * 10) / 10, 0, 100);
@@ -476,7 +498,7 @@ function lobeYear(state: GameState, rand: () => number, log: string[]) {
 }
 
 export function answered(state: GameState) {
-  const houses = Object.values(state.rivals);
+  const houses = rivalHouses(state);
   return {
     fled: houses.filter((r) => r.fled).length,
     absorbed: houses.filter((r) => !r.fled && r.absorbed).length,
@@ -520,8 +542,8 @@ export function endWeaveTurn(state: GameState): GameState {
   const touched: string[] = [];
 
   const got = income(next);
-  next.credits += got.biomass;
-  next.influence = Math.min(W.sporesCap, next.influence + got.spores);
+  player(next).credits += got.biomass;
+  player(next).influence = Math.min(W.sporesCap, player(next).influence + got.spores);
   body.push(`You grew ${got.biomass} biomass and ${got.spores} spores.`);
 
   next.turn += SEASONS_PER_TURN;

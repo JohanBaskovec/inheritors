@@ -1,3 +1,4 @@
+import { faction, holdings, newFaction, player } from './factions';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { HOUSES, HOUSE_BY_ID } from '../data/houses';
 import { LAW_EFFECTS } from '../data/laws';
@@ -6,7 +7,7 @@ import { yearlyDeathChance } from './dynasty';
 import { ageOf, charById, chronicle, effectiveSkills, fullName, head } from './family';
 import { distance, neighbors, toCoord } from './hex';
 import { makePerson } from './people';
-import type { Character, GameState, Rival } from './state';
+import type { Character, Faction, GameState } from './state';
 
 const P = POLITICS.rivals;
 
@@ -36,7 +37,6 @@ export function newRivals(state: GameState, rand: () => number) {
   const coord = (i: number) => toCoord(i, width);
   const mine = state.tiles.flatMap((t, i) => (t.building || t.road ? [i] : []));
   const seats: number[] = [];
-  state.rivals = {};
   for (const house of HOUSES) {
     let seat = -1;
     // Relax the spacing until a hex fits.
@@ -45,7 +45,7 @@ export function newRivals(state: GameState, rand: () => number) {
         const c = coord(i);
         if (t.terrain !== 'plains' || t.building || t.road || t.owner) return [];
         if (c.col < 1 || c.row < 1 || c.col > width - 2 || c.row > height - 2) return [];
-        if (distance(c, coord(state.landingSite)) < fromYou) return [];
+        if (distance(c, coord(player(state).capital)) < fromYou) return [];
         if (mine.some((m) => distance(c, coord(m)) < 3)) return [];
         if (seats.some((s) => distance(c, coord(s)) < fromOthers)) return [];
         return [i];
@@ -55,54 +55,62 @@ export function newRivals(state: GameState, rand: () => number) {
         break;
       }
     }
-    const holdings: Rival['holdings'] = [];
+    const r = newFaction(house.id, 'house', house.name, house.color, true, seat);
+    state.factions[house.id] = r;
     if (seat >= 0) {
       seats.push(seat);
-      holdings.push({ index: seat, kind: 'hall' });
-      state.tiles[seat].owner = house.id;
+      placeHolding(state, house.id, seat, 'hall');
       const around = neighbors(seat, width, height).filter((n) => !state.tiles[n].building && !state.tiles[n].road && !state.tiles[n].owner);
       for (let k = 0; k < 2 && around.length; k++) {
         const n = around.splice(Math.floor(rand() * around.length), 1)[0];
         const kind = holdingKind(state, n, k);
         if (!kind || !BUILDINGS[kind].terrain.includes(state.tiles[n].terrain)) continue;
-        holdings.push({ index: n, kind });
-        state.tiles[n].owner = house.id;
+        placeHolding(state, house.id, n, kind);
       }
     }
     const lead = addPerson(state, house.id, 35 + Math.floor(rand() * 26), rand);
     const heir = addPerson(state, house.id, Math.max(4, ageOf(lead, state.turn) - 22 - Math.floor(rand() * 8)), rand, lead);
     const [lo, hi] = P.startingWealth;
-    state.rivals[house.id] = {
-      headId: lead.id,
-      heirId: heir.id,
-      wealth: Math.round(lo + rand() * (hi - lo)),
-      troops: Math.round(P.startingTroops + house.aggression * P.troopsPerAggression),
-      holdings,
-      scandal: 0,
-    };
+    r.headId = lead.id;
+    r.heirId = heir.id;
+    r.credits = Math.round(lo + rand() * (hi - lo));
+    r.army.troops = Math.round(P.startingTroops + house.aggression * P.troopsPerAggression);
   }
 }
 
+export function placeHolding(state: GameState, id: string, index: number, kind: BuildingId) {
+  const t = state.tiles[index];
+  t.owner = id;
+  t.building = kind;
+  t.tier = 'manual';
+}
+
+/** A rival house's record, if it is still in the game. */
+export function rival(state: GameState, houseId: string): Faction | undefined {
+  const f = faction(state, houseId);
+  return f && f.id !== state.playerId ? f : undefined;
+}
+
 export function rivalHead(state: GameState, houseId: string): Character | undefined {
-  return charById(state, state.rivals[houseId]?.headId ?? null);
+  return charById(state, faction(state, houseId)?.headId ?? null);
 }
 
 /** Council seats: 1, plus wealth and holdings, less any scandal; at most the cap. */
 export function rivalSeats(state: GameState, houseId: string): number {
-  const r = state.rivals[houseId];
+  const r = rival(state, houseId);
   if (!r) return 0;
-  const n = 1 + Math.floor(r.wealth / POLITICS.creditsPerSeat) + Math.floor(r.holdings.length / POLITICS.holdingsPerSeat) - (r.scandal > 0 ? P.scandalSeats : 0);
+  const n = 1 + Math.floor(r.credits / POLITICS.creditsPerSeat) + Math.floor(holdings(state, houseId).length / POLITICS.holdingsPerSeat) - (r.scandal > 0 ? P.scandalSeats : 0);
   return Math.max(1, Math.min(POLITICS.seatCap, n));
 }
 
 /** Halls the player has taken. */
 export function hallsHeld(state: GameState): number {
-  return state.tiles.filter((t) => t.building === 'hall').length;
+  return state.tiles.filter((t) => t.building === 'hall' && t.owner === state.playerId).length;
 }
 
 export function playerSeats(state: GameState): number {
-  const buildings = state.tiles.filter((t) => t.building).length;
-  const n = 1 + Math.floor(Math.max(0, state.credits) / POLITICS.creditsPerSeat) + Math.floor(buildings / POLITICS.buildingsPerSeat) + hallsHeld(state);
+  const buildings = state.tiles.filter((t) => t.building && t.owner === state.playerId).length;
+  const n = 1 + Math.floor(Math.max(0, player(state).credits) / POLITICS.creditsPerSeat) + Math.floor(buildings / POLITICS.buildingsPerSeat) + hallsHeld(state);
   return Math.min(POLITICS.seatCap, n);
 }
 
@@ -129,25 +137,25 @@ export function rivalSeason(state: GameState, rand: () => number): string[] {
   const dividend = LAW_EFFECTS.dividendPerSeat[state.laws.tax] ?? 0;
   if (dividend) {
     const paid = dividend * playerSeats(state);
-    state.credits += paid;
+    player(state).credits += paid;
     news.push(`The council paid you ${paid} credits from the trade tax.`);
   }
   for (const house of HOUSES) {
-    const r = state.rivals[house.id];
+    const r = rival(state, house.id);
     if (!r) continue;
     const seats = rivalSeats(state, house.id);
-    r.wealth += P.incomeBase + P.incomePerHolding * r.holdings.length + dividend * seats + Math.floor(rand() * P.incomeRandom) - r.troops * P.troopUpkeep;
+    r.credits += P.incomeBase + P.incomePerHolding * holdings(state, house.id).length + dividend * seats + Math.floor(rand() * P.incomeRandom) - r.army.troops * P.troopUpkeep;
     const target = Math.round(P.startingTroops + aggression(state, house.id) * P.troopsPerAggression);
-    if (r.troops < target && r.wealth > P.recruitAbove) {
-      const n = Math.min(3, target - r.troops);
-      r.troops += n;
-      r.wealth -= n * P.troopCost;
+    if (r.army.troops < target && r.credits > P.recruitAbove) {
+      const n = Math.min(3, target - r.army.troops);
+      r.army.troops += n;
+      r.credits -= n * P.troopCost;
     }
-    if (r.wealth < 0) {
+    if (r.credits < 0) {
       // Broke houses disband troops.
-      const n = Math.min(r.troops, Math.ceil(-r.wealth / P.troopCost));
-      r.troops -= n;
-      r.wealth += n * P.troopCost;
+      const n = Math.min(r.army.troops, Math.ceil(-r.credits / P.troopCost));
+      r.army.troops -= n;
+      r.credits += n * P.troopCost;
     }
     if (r.scandal > 0) r.scandal -= 1;
 
@@ -155,7 +163,7 @@ export function rivalSeason(state: GameState, rand: () => number): string[] {
     if (rand() < yearlyDeathChance(lead, ageOf(lead, state.turn)) / 4) {
       news.push(killRivalHead(state, house.id, rand));
     } else {
-      const heir = charById(state, r.heirId);
+      const heir = charById(state, r.heirId ?? null);
       if (heir && heir.died === null && rand() < yearlyDeathChance(heir, ageOf(heir, state.turn)) / 4) {
         heir.died = state.turn;
         r.heirId = addPerson(state, house.id, Math.max(2, ageOf(lead, state.turn) - 24), rand, lead).id;
@@ -163,17 +171,17 @@ export function rivalSeason(state: GameState, rand: () => number): string[] {
     }
   }
   const income = influenceIncome(state);
-  state.influence = Math.min(POLITICS.maxInfluence, state.influence + income);
+  player(state).influence = Math.min(POLITICS.maxInfluence, player(state).influence + income);
   return news;
 }
 
 /** The head of a rival house dies; the heir takes over and a new heir is named. Returns the news line. */
 export function killRivalHead(state: GameState, houseId: string, rand: () => number): string {
-  const r = state.rivals[houseId];
+  const r = rival(state, houseId)!;
   const house = HOUSE_BY_ID[houseId];
   const lead = charById(state, r.headId)!;
   lead.died = state.turn;
-  let heir = charById(state, r.heirId);
+  let heir = charById(state, r.heirId ?? null);
   if (!heir || heir.died !== null) heir = addPerson(state, houseId, Math.max(18, ageOf(lead, state.turn) - 25), rand, lead);
   r.headId = heir.id;
   r.heirId = addPerson(state, houseId, Math.max(2, ageOf(heir, state.turn) - 22 - Math.floor(rand() * 8)), rand, heir).id;

@@ -1,3 +1,5 @@
+import { rival } from './rivals';
+import { player } from './factions';
 import { HOUSE_BY_ID, HOUSES } from '../data/houses';
 import { SCHEME_BY_ID, SCHEME_RULES as R, type SchemeDef } from '../data/schemes';
 import type { ActionResult } from './actions';
@@ -24,11 +26,11 @@ export function schemeOdds(state: GameState, schemeId: string, houseId: string) 
 
 export function canScheme(state: GameState, schemeId: string, houseId: string): string | null {
   const s = SCHEME_BY_ID[schemeId];
-  if (!s || !state.rivals[houseId]) return 'No such scheme';
+  if (!s || !rival(state, houseId)) return 'No such scheme';
   if (state.schemeTurn[houseId] === state.turn) return 'Already plotting against them this season';
   if (state.events.some((e) => e.defId === 'scheme')) return 'Another plan is waiting for your word';
-  if (state.credits < s.credits) return `Costs ${s.credits} credits, you have ${state.credits}`;
-  if (state.influence < s.influence) return `Needs ${s.influence} influence, you have ${state.influence}`;
+  if (player(state).credits < s.credits) return `Costs ${s.credits} credits, you have ${player(state).credits}`;
+  if (player(state).influence < s.influence) return `Needs ${s.influence} influence, you have ${player(state).influence}`;
   return null;
 }
 
@@ -110,7 +112,7 @@ export function planScheme(state: GameState, schemeId: string, houseId: string):
     defId: 'scheme',
     title: s.name,
     text: `${s.description} Target: ${house.name}.`,
-    subjectId: next.rivals[houseId].headId,
+    subjectId: rival(next, houseId)!.headId,
     choices,
   });
   return { ok: true, state: next };

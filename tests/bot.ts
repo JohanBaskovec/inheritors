@@ -1,3 +1,4 @@
+import { player } from '../src/sim/factions';
 // A simple greedy player used to check that the balance numbers work.
 import { BUILDINGS, type BuildingId } from '../src/data/buildings';
 import { ROADS } from '../src/data/transport';
@@ -18,7 +19,7 @@ function plan(s: GameState) {
   const used: Stock = {};
   let crew = 0;
   s.tiles.forEach((t, i) => {
-    if (!t.building) return;
+    if (!t.building || t.owner !== s.playerId) return;
     const r = recipeAt(s, i);
     crew += r.crew;
     for (const [k, v] of Object.entries(r.outputs)) made[k as keyof Stock] = (made[k as keyof Stock] ?? 0) + v;
@@ -30,7 +31,7 @@ function plan(s: GameState) {
 /** Builds a building next to the landing network, laying roads toward the terrain it needs. */
 function place(s: GameState, id: BuildingId): GameState | null {
   const terrain: TerrainId = BUILDINGS[id].terrain[0];
-  const net = findNetworks(s).find((n) => n.tiles.has(s.landingSite));
+  const net = findNetworks(s).find((n) => n.tiles.has(player(s).capital));
   if (!net) return null;
   // Breadth-first search outward from the network over free tiles.
   const prev = new Map<number, number>();
@@ -47,7 +48,7 @@ function place(s: GameState, id: BuildingId): GameState | null {
         const path: number[] = [];
         for (let p = prev.get(n)!; !net.tiles.has(p); p = prev.get(p)!) path.push(p);
         const cost = BUILDINGS[id].cost + path.length * ROADS.road.cost;
-        if (s.credits < cost) return null;
+        if (player(s).credits < cost) return null;
         for (const p of path) {
           const r = buildRoad(s, p);
           if (!r.ok) return null;
@@ -64,10 +65,10 @@ function place(s: GameState, id: BuildingId): GameState | null {
 
 function decide(s: GameState): BuildingId | null {
   const { made, used, crew } = plan(s);
-  const homes = housing(s, FACTIONS[s.factionId].baseHousing);
-  const foodNeed = Math.ceil(s.population * COLONISTS.foodPerColonist);
-  const count = (id: BuildingId) => s.tiles.filter((t) => t.building === id).length;
-  const freeCrew = s.population - crew;
+  const homes = housing(s, FACTIONS[player(s).kind].baseHousing);
+  const foodNeed = Math.ceil(player(s).population * COLONISTS.foodPerColonist);
+  const count = (id: BuildingId) => s.tiles.filter((t) => t.building === id && t.owner === s.playerId).length;
+  const freeCrew = player(s).population - crew;
   if ((made.power ?? 0) < (used.power ?? 0)) return 'generator';
   // Income first: one working alloy chain.
   if (!count('depot')) return 'depot';
@@ -77,7 +78,7 @@ function decide(s: GameState): BuildingId | null {
   if ((made.food ?? 0) < foodNeed && freeCrew >= 1) {
     return (made.water ?? 0) < (used.water ?? 0) + 2 ? 'purifier' : 'hydroponics';
   }
-  if (s.population >= homes - 1 && (made.food ?? 0) >= foodNeed + 1) return 'habitat';
+  if (player(s).population >= homes - 1 && (made.food ?? 0) >= foodNeed + 1) return 'habitat';
   if (freeCrew < 2) return null;
   if ((made.power ?? 0) < (used.power ?? 0) + 3) return 'generator';
   if ((made.ore ?? 0) < (used.ore ?? 0) + 4) return 'mine';
@@ -101,8 +102,8 @@ export function playBot(seed: number, seasons: number, start: GameState, beforeS
       if (r.ok) s = r.state;
     }
     // Roads full: upgrade the network's roads to rail.
-    if (s.lastReport?.stopped.some((x) => x.reason.includes('roads full'))) {
-      for (const f of s.lastReport.freight) {
+    if (player(s).lastReport?.stopped.some((x) => x.reason.includes('roads full'))) {
+      for (const f of player(s).lastReport!.freight) {
         for (const i of f.roads) {
           const r = upgradeRoad(s, i);
           if (r.ok) s = r.state;

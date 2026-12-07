@@ -1,3 +1,4 @@
+import { player } from './factions';
 import { CLAN_LEADERS, CLAN_NAMES, CLANS, NATIVES } from '../data/clans';
 import type { ActionResult } from './actions';
 import { changeOpinion } from './contracts';
@@ -20,7 +21,7 @@ export function newClans(state: GameState, rand: () => number) {
   const coord = (i: number) => toCoord(i, width);
   const spots = state.tiles.flatMap((t, i) => {
     if (t.terrain !== 'forest' || t.building || t.owner) return [];
-    if (distance(coord(i), coord(state.landingSite)) < CLANS.clearOfLanding) return [];
+    if (distance(coord(i), coord(player(state).capital)) < CLANS.clearOfLanding) return [];
     const around = neighbors(i, width, height).filter((n) => state.tiles[n].terrain === 'forest').length;
     return around >= CLANS.minForestAround ? [i] : [];
   });
@@ -92,7 +93,7 @@ export function tradeCost(state: GameState): number {
 /** Buildings near a village. */
 function nearBuildings(state: GameState, c: Clan): number {
   const here = toCoord(c.village, state.width);
-  return state.tiles.filter((t, i) => t.building && distance(here, toCoord(i, state.width)) <= CLANS.nearRadius).length;
+  return state.tiles.filter((t, i) => t.building && t.owner === state.playerId && distance(here, toCoord(i, state.width)) <= CLANS.nearRadius).length;
 }
 
 /** Clearing forest at `index`: the clans revere the Weave. */
@@ -124,11 +125,11 @@ export function clanSeason(state: GameState): string[] {
       if (c.opinion < CLANS.tradeMin - 10) {
         c.trade = false;
         news.push(`${c.name} will no longer trade with you.`);
-      } else if (state.credits < cost) {
+      } else if (player(state).credits < cost) {
         c.trade = false;
         news.push(`There was no money to pay ${c.name}; the trade stopped.`);
       } else {
-        state.credits -= cost;
+        player(state).credits -= cost;
         addGoods(state, 'biomass', CLANS.tradeBiomass);
         addGoods(state, 'medicine', CLANS.tradeMedicine);
         delta += CLANS.tradeOpinion;
@@ -136,10 +137,10 @@ export function clanSeason(state: GameState): string[] {
     }
     if (c.hired) {
       const pay = c.hired * CLANS.wage;
-      if (c.opinion < 0 || state.credits < pay) {
+      if (c.opinion < 0 || player(state).credits < pay) {
         news.push(`The ${c.hired} ${NATIVES.plural} from ${c.name} walked back to the forest.`);
         c.hired = 0;
-      } else state.credits -= pay;
+      } else player(state).credits -= pay;
     }
     if (c.allied) {
       state.weave.attitude = Math.min(100, state.weave.attitude + CLANS.allyWeave);
@@ -169,13 +170,13 @@ function act(state: GameState, id: string, check: (c: Clan) => string | null, ch
 
 export function canGift(state: GameState, c: Clan): string | null {
   if (c.giftTurn === state.turn) return 'Already sent a gift this season';
-  if (state.credits < CLANS.giftCost) return `Costs ${CLANS.giftCost} credits, you have ${state.credits}`;
+  if (player(state).credits < CLANS.giftCost) return `Costs ${CLANS.giftCost} credits, you have ${player(state).credits}`;
   return null;
 }
 
 export const gift = (state: GameState, id: string) =>
   act(state, id, (c) => canGift(state, c), (next, c) => {
-    next.credits -= CLANS.giftCost;
+    player(next).credits -= CLANS.giftCost;
     c.giftTurn = next.turn;
     c.opinion = clamp(c.opinion + CLANS.giftOpinion);
   });
@@ -235,8 +236,8 @@ export const setProtected = (state: GameState, id: string, on: boolean) =>
   });
 
 export function canDisplace(state: GameState, c: Clan): string | null {
-  if (state.army.target !== null) return 'The army is away at a siege';
-  if (state.army.troops < CLANS.displaceTroops) return `Needs ${CLANS.displaceTroops} troops at home, you have ${state.army.troops}`;
+  if (player(state).army.target !== null) return 'The army is away at a siege';
+  if (player(state).army.troops < CLANS.displaceTroops) return `Needs ${CLANS.displaceTroops} troops at home, you have ${player(state).army.troops}`;
   if (c.protected) return 'Lift your protection first';
   return null;
 }

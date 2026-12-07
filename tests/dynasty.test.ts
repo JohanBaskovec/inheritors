@@ -1,3 +1,4 @@
+import { player } from '../src/sim/factions';
 import { describe, expect, test } from 'vitest';
 import { DYNASTY } from '../src/data/dynasty';
 import { EVENT_DEFS } from '../src/data/events';
@@ -7,7 +8,6 @@ import { choiceBlocked, handleDeath, queueEvent, resolveEvent } from '../src/sim
 import { ageOf, charById, findHeir, head, houseEffects } from '../src/sim/family';
 import { newGame } from '../src/sim/mapgen';
 import { createRng } from '../src/sim/rng';
-import { migrate } from '../src/save/migrate';
 import type { GameState } from '../src/sim/state';
 import { endTurn } from '../src/sim/turn';
 
@@ -55,7 +55,7 @@ describe('the family', () => {
 
   test('uploading a mind costs credits and the ancestor advises the house', () => {
     let s = newGame(5);
-    s.credits = 1000;
+    player(s).credits = 1000;
     const ilan = byName(s, 'Ilan');
     ilan.died = 0;
     handleDeath(s, ilan);
@@ -65,7 +65,7 @@ describe('the family', () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     s = r.state;
-    expect(s.credits).toBe(1000 - DYNASTY.uploadCost);
+    expect(player(s).credits).toBe(1000 - DYNASTY.uploadCost);
     expect(charById(s, ilan.id)!.fate).toBe('uploaded');
     expect(houseEffects(s).skills.science).toBe(science + Math.floor(5 * DYNASTY.advisorShare));
     expect(s.events.length).toBe(0);
@@ -73,7 +73,7 @@ describe('the family', () => {
 
   test("an upload can't be paid for without the credits", () => {
     const s = newGame(5);
-    s.credits = 10;
+    player(s).credits = 10;
     const ilan = byName(s, 'Ilan');
     ilan.died = 0;
     handleDeath(s, ilan);
@@ -84,7 +84,7 @@ describe('the family', () => {
 
   test('the line ends when the head dies with no heir', () => {
     const s = newGame(5);
-    for (const c of s.characters) if (c.id !== s.headId) c.died = 0;
+    for (const c of s.characters) if (c.id !== player(s).headId) c.died = 0;
     const mara = head(s)!;
     mara.died = 0;
     handleDeath(s, mara);
@@ -94,7 +94,7 @@ describe('the family', () => {
 
   test("the head's skills lower building costs", () => {
     const s = newGame(5);
-    const plain = buildCost({ ...s, headId: null }, 'smelter');
+    const plain = buildCost({ ...s, factions: { ...s.factions, [s.playerId]: { ...player(s), headId: null } } }, 'smelter');
     head(s)!.skills.industry = 10;
     expect(buildCost(s, 'smelter')).toBeLessThan(plain);
   });
@@ -129,15 +129,6 @@ describe('the family', () => {
     expect(a).toEqual(b);
   });
 
-  test('a phase 1 save gets a family', () => {
-    const v3 = structuredClone(newGame(5)) as Partial<GameState> & { version: number };
-    v3.version = 3;
-    for (const k of ['characters', 'headId', 'nextCharId', 'events', 'nextEventId', 'chronicle', 'gameOver'] as const) delete v3[k];
-    const m = migrate(v3)!;
-    expect(m.version).toBe(13);
-    expect(head(m)!.name).toBe('Mara');
-    expect(m.events).toEqual([]);
-  });
 });
 
 describe('event cards', () => {
@@ -148,7 +139,7 @@ describe('event cards', () => {
       const rand = createRng(seed);
       // Give the cards something to work with: a grown child, friends and rivals.
       s.turn = 8;
-      s.credits = 2000;
+      player(s).credits = 2000;
       s.houses.okafor.opinion = 20;
       s.houses.sato.opinion = -20;
       // A friendly clan and, where there is one, a hostile one.

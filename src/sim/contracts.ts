@@ -1,3 +1,4 @@
+import { player } from './factions';
 import { houseEffects } from './family';
 import { CONTRACTS } from '../data/contracts';
 import { HOUSES } from '../data/houses';
@@ -65,9 +66,9 @@ export function cancelContract(state: GameState, id: number): ActionResult {
   const c = state.contracts.find((x) => x.id === id);
   if (!c) return { ok: false, error: 'No such contract' };
   const fee = cancelFee(c);
-  if (state.credits < fee) return { ok: false, error: `Cancelling costs ${fee} credits, you have ${state.credits}` };
+  if (player(state).credits < fee) return { ok: false, error: `Cancelling costs ${fee} credits, you have ${player(state).credits}` };
   const next = structuredClone(state);
-  next.credits -= fee;
+  player(next).credits -= fee;
   next.contracts = next.contracts.filter((x) => x.id !== id);
   changeOpinion(next, c.houseId, CONTRACTS.opinionCancelled);
   return { ok: true, state: next };
