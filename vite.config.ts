@@ -9,6 +9,8 @@ export default defineConfig({
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',
+      // The C/SDL preview is deployed beside the game under native/; don't answer its pages with the game.
+      workbox: { navigateFallbackDenylist: [/\/native\//] },
       includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png'],
       manifest: {
         name: 'Inheritors',

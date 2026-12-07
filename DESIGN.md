@@ -344,6 +344,36 @@ Build it as a web game installable as an offline app (PWA): one codebase runs on
 - **Versioned saves:** every save stores its version. Until release, old saves don't need to keep working: a new version simply discards older saves (see `CLAUDE.md`).
 - **Factions as players:** every action names the faction taking it; a kind of faction (house, Weave, tribe) is a rule set in data and code, and no rule exists only for the player. The player differs only in that their orders come from the screen.
 
+### The native port (C and SDL3)
+
+The game is being rewritten in C with SDL3, to run on Android, desktop and the web from one codebase and to stay fast once the map gets real graphics and the simulation gets heavy. It lives in `native/`; the TypeScript game stays the playable version on `main` until the port catches up, and the port's web build is deployed beside it under `native/` on the same Pages site.
+
+| Part | Choice | Why |
+| --- | --- | --- |
+| Language | C11 | Runs everywhere, fast, no runtime |
+| Platform layer | SDL3 (window, input, renderer, files) | One API for Android, desktop and the browser |
+| Text | SDL3_ttf with the Inter font | Crisp text at any screen density |
+| Interface layout | Clay (single-header C layout library) | Flexbox-like panels and buttons without a toolkit |
+| Web | Emscripten (WebAssembly + WebGL) | The same C code in the browser |
+| Android | SDL's Gradle project, NDK, CMake | SDL's own Java activity, the game as `libmain.so` |
+| Build | CMake; SDL3 and SDL3_ttf fetched at pinned versions | One build for every platform |
+| Tests | Plain C test programs run by CTest | Fast, no framework |
+
+**Architecture rules for the port:**
+
+- **The simulation is plain C with no SDL** (`native/src/core/`): it builds and tests anywhere, and the screen code (`native/src/app/`) only reads it and sends it orders.
+- **A world is one flat struct with fixed-size arrays**, no pointers, so copying a world (undo, forecasts, AI look-ahead) is a single copy and a save is close to a memory dump.
+- **Same seeds, close results, not identical ones:** the random generator (mulberry32) and map generation match the TypeScript bit for bit today, which the tests check against maps taken from the TypeScript; later systems follow the TypeScript rules but needn't match its numbers exactly where JavaScript's quirks would make the C awkward.
+- **Redraw only when something changes:** on desktop and Android the app sleeps until an event arrives, which saves battery.
+
+**Port plan:**
+
+1. **Spike (done):** toolchains for desktop, web and Android; the random generator, terrain, landing site, forests and planet names ported and checked against the TypeScript; the hex map drawn in one batch, with drag to pan, pinch and wheel to zoom, tapping a hex for a sheet with its terrain, and a new-planet button. CI runs the C tests, builds the web version for Pages, builds the APK and starts it on an Android emulator.
+2. **The colony:** state, buildings, goods, production and the season turn, with the Industry and Market screens.
+3. **The dynasty:** characters, events and cards, the Family tab, saves.
+4. **The other factions:** rival houses and their AI, the council, wars, diplomacy, the court, the Vael and the Weave, with the balance test ported.
+5. **Switch over:** once the port plays the whole game, it replaces the TypeScript version at the root of the site, and Android builds go to testers.
+
 ## Build plan
 
 Start with the smallest playable version and add one system per phase, playing the game on your phone at the end of every phase. Each phase adds one system to a game that is already playable.

@@ -15,8 +15,44 @@ concurrency:
   group: pages
   cancel-in-progress: true
 
+env:
+  EMSDK_VERSION: 7.0.3
+
 jobs:
+  # The C/SDL3 port in native/: simulation tests, then the web build that is
+  # deployed under /native/ beside the TypeScript game.
+  native-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Core tests
+        run: |
+          cmake -S native -B native/build/core -DINH_BUILD_APP=OFF
+          cmake --build native/build/core
+          ctest --test-dir native/build/core --output-on-failure
+      - uses: actions/cache@v4
+        with:
+          path: emsdk
+          key: emsdk-${{ env.EMSDK_VERSION }}
+      - name: Emscripten
+        run: |
+          [ -d emsdk ] || git clone --depth 1 https://github.com/emscripten-core/emsdk.git
+          emsdk/emsdk install $EMSDK_VERSION
+          emsdk/emsdk activate $EMSDK_VERSION
+      - name: Web build
+        run: |
+          source emsdk/emsdk_env.sh
+          emcmake cmake -S native -B native/build/web
+          cmake --build native/build/web -j 4
+          mkdir -p native-web
+          cp native/build/web/index.{html,js,wasm,data} native-web/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-web
+          path: native-web
+
   build:
+    needs: native-web
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,6 +63,10 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-web
+          path: dist/native
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main'
         with:

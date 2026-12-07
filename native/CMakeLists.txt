@@ -1,0 +1,85 @@
+cmake_minimum_required(VERSION 3.24)
+project(Inheritors VERSION 0.1 LANGUAGES C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+# The game's simulation: plain C, no SDL, so it builds and tests anywhere.
+option(INH_BUILD_APP "Build the SDL app" ON)
+if(ANDROID OR EMSCRIPTEN)
+  set(tests_default OFF)
+else()
+  set(tests_default ON)
+endif()
+option(INH_BUILD_TESTS "Build the simulation tests" ${tests_default})
+
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+  set(INH_WARNINGS -Wall -Wextra -Wno-unused-parameter)
+endif()
+
+add_library(inh_core STATIC
+  src/core/hex.c
+  src/core/mapgen.c
+  src/core/rng.c
+  src/core/terrain.c
+)
+target_include_directories(inh_core PUBLIC src/core)
+target_compile_options(inh_core PRIVATE ${INH_WARNINGS})
+if(NOT MSVC)
+  target_link_libraries(inh_core PUBLIC m)
+endif()
+
+if(INH_BUILD_TESTS)
+  enable_testing()
+  add_executable(test_core tests/test_core.c)
+  target_link_libraries(test_core PRIVATE inh_core)
+  target_compile_options(test_core PRIVATE ${INH_WARNINGS})
+  add_test(NAME core COMMAND test_core)
+endif()
+
+if(NOT INH_BUILD_APP)
+  return()
+endif()
+
+# SDL3 and SDL3_ttf, built from source at pinned versions. To build from a
+# local checkout instead, pass -DFETCHCONTENT_SOURCE_DIR_SDL3=... and
+# -DFETCHCONTENT_SOURCE_DIR_SDL3_TTF=...
+include(cmake/Deps.cmake)
+
+set(APP_SOURCES
+  src/app/main.c
+  src/app/mapview.c
+  src/app/ui.c
+)
+
+if(ANDROID)
+  # SDLActivity loads the game from libmain.so.
+  add_library(main SHARED ${APP_SOURCES})
+  set(APP main)
+else()
+  add_executable(inheritors ${APP_SOURCES})
+  set(APP inheritors)
+endif()
+target_include_directories(${APP} PRIVATE third_party/clay)
+target_compile_options(${APP} PRIVATE ${INH_WARNINGS})
+target_link_libraries(${APP} PRIVATE inh_core SDL3_ttf::SDL3_ttf SDL3::SDL3)
+
+if(EMSCRIPTEN)
+  set_target_properties(${APP} PROPERTIES SUFFIX ".html" OUTPUT_NAME "index")
+  target_link_options(${APP} PRIVATE
+    -sALLOW_MEMORY_GROWTH=1
+    "--preload-file=${CMAKE_CURRENT_SOURCE_DIR}/assets@/assets"
+    "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html"
+  )
+  set_property(TARGET ${APP} APPEND PROPERTY LINK_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
+elseif(NOT ANDROID)
+  # Desktop: the assets sit next to the executable.
+  add_custom_command(TARGET ${APP} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+      "${CMAKE_CURRENT_SOURCE_DIR}/assets" "$<TARGET_FILE_DIR:${APP}>/assets")
+endif()

@@ -16,3 +16,15 @@ Turn-based sci-fi dynasty game (TypeScript, Vite, PWA). Read `DESIGN.md` and `TU
 - `npm run dev`: local dev server
 - `npm test`: simulation tests, including the balance check in `tests/balance.test.ts`
 - `npm run build`: typecheck and production build
+
+## Native port (`native/`)
+
+The game is being rewritten in C11 with SDL3 (see "The native port" in `DESIGN.md`). The simulation in `native/src/core/` must stay free of SDL. Native commands, from the repository root:
+
+- Core tests: `cmake -S native -B native/build/core -DINH_BUILD_APP=OFF && cmake --build native/build/core && ctest --test-dir native/build/core`
+- Desktop app: `cmake -S native -B native/build/desktop && cmake --build native/build/desktop && native/build/desktop/inheritors` (`--seed N`, `--select I`, `--screenshot out.png`)
+- Web: `source <emsdk>/emsdk_env.sh && emcmake cmake -S native -B native/build/web && cmake --build native/build/web`, then serve `native/build/web/`
+- Android APK: `cd native/android && ./gradlew assembleDebug` (needs `ANDROID_HOME` with NDK 28.2.13676358 and CMake 3.31.6)
+
+CI (`.github/workflows/deploy.yml`) runs the core tests and deploys the web build under `native/` on Pages; `.github/workflows/android.yml` builds the APK and screenshots it on an emulator.
+
