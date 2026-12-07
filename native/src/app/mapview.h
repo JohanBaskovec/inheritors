@@ -4,7 +4,7 @@
 #include <SDL3/SDL.h>
 #include <stdbool.h>
 
-#include "world.h"
+#include "game.h"
 
 /* The planet on screen: a camera over the hex map, drawn in one batch. */
 typedef struct {
@@ -23,8 +23,13 @@ void mapview_free(MapView *m);
 void mapview_center_on(MapView *m, const World *w, int index);
 void mapview_pan(MapView *m, const World *w, float dx_px, float dy_px);
 void mapview_zoom_at(MapView *m, const World *w, double factor, float px, float py, int width, int height);
+/* Where a tile's centre is on screen, in pixels. */
+void mapview_screen_of(const MapView *m, const World *w, int index, int width, int height, float *x, float *y);
 /* The tile under a pixel, or -1. */
 int mapview_pick(const MapView *m, const World *w, float px, float py, int width, int height);
-void mapview_draw(MapView *m, SDL_Renderer *r, const World *w, int selected, int width, int height);
+/* Draws the planet as the player knows it: `visible` marks what they see
+ * now; `prod` (the forecast) marks buildings that will stop. */
+void mapview_draw(MapView *m, SDL_Renderer *r, const Game *g, const uint8_t *visible, const Production *prod, int selected, int width,
+                  int height);
 
 #endif

@@ -8,7 +8,26 @@
 #include "clay.h"
 
 /* Fonts the UI uses, by Clay font id. */
-enum { FONT_BODY, FONT_SMALL, FONT_TITLE, FONT_COUNT };
+enum { FONT_BODY, FONT_SMALL, FONT_TITLE, FONT_BOLD, FONT_COUNT };
+
+/* A button laid out this frame: what pressing it does. */
+typedef struct {
+    Clay_ElementId id;
+    int action, arg;
+    bool enabled;
+} UiButton;
+
+#define UI_BUTTONS 512
+#define UI_PANELS 16
+#define UI_CHARTS 32
+#define UI_CHART_POINTS 40
+
+/* A small line chart drawn into a custom element. */
+typedef struct {
+    float values[UI_CHART_POINTS];
+    int count;
+    Clay_Color color;
+} UiChart;
 
 typedef struct {
     SDL_Renderer *renderer;
@@ -16,11 +35,16 @@ typedef struct {
     TTF_Font *fonts[FONT_COUNT];
     float scale;
     /* Strings built this frame live here until it is drawn. */
-    char frame[16384];
+    char frame[65536];
     int frame_used;
-    /* The button pressed down, until it is released. */
-    Clay_ElementId pressed;
-    bool has_pressed;
+    /* Buttons and solid panels of the frame being built, and of the last
+     * one drawn (what the pointer is over). */
+    UiButton buttons[UI_BUTTONS], last_buttons[UI_BUTTONS];
+    int button_count, last_button_count;
+    Clay_ElementId panels[UI_PANELS], last_panels[UI_PANELS];
+    int panel_count, last_panel_count;
+    UiChart charts[UI_CHARTS];
+    int chart_count;
 } Ui;
 
 bool ui_init(Ui *ui, SDL_Renderer *r, float scale);
@@ -33,8 +57,15 @@ Clay_String ui_str(Ui *ui, const char *fmt, ...);
 Clay_RenderCommandArray ui_end(Ui *ui);
 void ui_draw(Ui *ui, Clay_RenderCommandArray cmds);
 
-/* Pointer input: true if the UI took it, so the map should not. */
-bool ui_pointer_over_any(const Clay_ElementId *ids, int n);
+/* Registers a button laid out this frame; returns its element id. */
+Clay_ElementId ui_add_button(Ui *ui, int action, int arg, bool enabled);
+/* Marks an element as solid: pointer input over it is the UI's, not the map's. */
+void ui_add_panel(Ui *ui, Clay_ElementId id);
+UiChart *ui_add_chart(Ui *ui);
+
+/* What the pointer is over, by the last frame drawn. */
+bool ui_pointer_on_panel(const Ui *ui);
+const UiButton *ui_button_under_pointer(const Ui *ui);
 
 /* Scaled sizes. */
 static inline uint16_t ui_px(const Ui *ui, float points) { return (uint16_t)(points * ui->scale + 0.5f); }

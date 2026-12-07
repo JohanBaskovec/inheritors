@@ -4,11 +4,25 @@
 #include <stdint.h>
 
 #include "config.h"
+#include "data.h"
 #include "rng.h"
+
+#define NO_OWNER (-1)
 
 /* One hex of the planet. Plain data, so a whole world copies with memcpy. */
 typedef struct {
-    uint8_t terrain; /* TerrainId */
+    uint8_t terrain;  /* TerrainId */
+    uint8_t building; /* BuildingId, B_NONE if empty */
+    uint8_t tier;     /* TierId */
+    uint8_t road;     /* RoadId */
+    int8_t owner;     /* faction index, or NO_OWNER */
+    uint8_t paused;   /* switched off: no crew, no inputs, no output */
+    uint8_t rich;     /* Richness, hidden until surveyed */
+    uint8_t rare;     /* RareId, hidden until surveyed */
+    uint8_t surveyed; /* one bit per faction */
+    uint8_t explored; /* one bit per faction: seen at least once */
+    /* Goods stored here: each site keeps its leftovers on its first building. */
+    int32_t stock[RES_COUNT];
 } Tile;
 
 typedef struct {

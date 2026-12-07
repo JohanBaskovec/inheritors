@@ -13,6 +13,7 @@ static const struct {
     [FONT_BODY] = {"Inter-Regular.ttf", 15},
     [FONT_SMALL] = {"Inter-Regular.ttf", 13},
     [FONT_TITLE] = {"Inter-SemiBold.ttf", 18},
+    [FONT_BOLD] = {"Inter-SemiBold.ttf", 15},
 };
 
 static char *asset_path(const char *name) {
@@ -58,6 +59,8 @@ bool ui_init(Ui *ui, SDL_Renderer *r, float scale) {
     if (!TTF_Init()) return false;
     ui->engine = TTF_CreateRendererTextEngine(r);
     if (!ui->engine || !open_fonts(ui)) return false;
+    Clay_SetMaxElementCount(16384);
+    Clay_SetMaxMeasureTextCacheWordCount(32768);
     uint32_t size = Clay_MinMemorySize();
     Clay_Arena arena = Clay_CreateArenaWithCapacityAndMemory(size, malloc(size));
     Clay_Initialize(arena, (Clay_Dimensions){800, 600}, (Clay_ErrorHandler){clay_error, NULL});
@@ -81,6 +84,9 @@ void ui_free(Ui *ui) {
 
 void ui_begin(Ui *ui, int width, int height) {
     ui->frame_used = 0;
+    ui->button_count = 0;
+    ui->panel_count = 0;
+    ui->chart_count = 0;
     Clay_SetLayoutDimensions((Clay_Dimensions){(float)width, (float)height});
     Clay_BeginLayout();
 }
@@ -99,13 +105,40 @@ Clay_String ui_str(Ui *ui, const char *fmt, ...) {
 }
 
 Clay_RenderCommandArray ui_end(Ui *ui) {
+    SDL_memcpy(ui->last_buttons, ui->buttons, sizeof(UiButton) * ui->button_count);
+    ui->last_button_count = ui->button_count;
+    SDL_memcpy(ui->last_panels, ui->panels, sizeof(Clay_ElementId) * ui->panel_count);
+    ui->last_panel_count = ui->panel_count;
     return Clay_EndLayout();
 }
 
-bool ui_pointer_over_any(const Clay_ElementId *ids, int n) {
-    for (int k = 0; k < n; k++)
-        if (Clay_PointerOver(ids[k])) return true;
+Clay_ElementId ui_add_button(Ui *ui, int action, int arg, bool enabled) {
+    Clay_ElementId id = CLAY_IDI("Button", (uint32_t)ui->button_count);
+    if (ui->button_count < UI_BUTTONS) ui->buttons[ui->button_count++] = (UiButton){id, action, arg, enabled};
+    return id;
+}
+
+void ui_add_panel(Ui *ui, Clay_ElementId id) {
+    if (ui->panel_count < UI_PANELS) ui->panels[ui->panel_count++] = id;
+}
+
+UiChart *ui_add_chart(Ui *ui) {
+    if (ui->chart_count == UI_CHARTS) return NULL;
+    UiChart *c = &ui->charts[ui->chart_count++];
+    SDL_zerop(c);
+    return c;
+}
+
+bool ui_pointer_on_panel(const Ui *ui) {
+    for (int k = 0; k < ui->last_panel_count; k++)
+        if (Clay_PointerOver(ui->last_panels[k])) return true;
     return false;
+}
+
+const UiButton *ui_button_under_pointer(const Ui *ui) {
+    for (int k = ui->last_button_count - 1; k >= 0; k--)
+        if (Clay_PointerOver(ui->last_buttons[k].id)) return &ui->last_buttons[k];
+    return NULL;
 }
 
 /* --- Drawing ------------------------------------------------------------ */
@@ -190,6 +223,37 @@ void ui_draw(Ui *ui, Clay_RenderCommandArray cmds) {
                 TTF_DrawRendererText(text, SDL_roundf(bb.x), SDL_roundf(bb.y));
                 TTF_DestroyText(text);
             }
+            break;
+        }
+        case CLAY_RENDER_COMMAND_TYPE_CUSTOM: {
+            UiChart *chart = c->renderData.custom.customData;
+            if (!chart || chart->count < 2) break;
+            float lo = chart->values[0], hi = lo;
+            for (int j = 1; j < chart->count; j++) {
+                lo = SDL_min(lo, chart->values[j]);
+                hi = SDL_max(hi, chart->values[j]);
+            }
+            if (hi - lo < 1e-3f) {
+                lo -= 1;
+                hi += 1;
+            }
+            SDL_FColor col = fcolor(chart->color);
+            float lw = SDL_max(1.5f, ui->scale * 1.5f);
+            SDL_Vertex v[UI_CHART_POINTS * 4];
+            int idx[UI_CHART_POINTS * 6], nv = 0, ni = 0;
+            for (int j = 0; j + 1 < chart->count; j++) {
+                float x0 = bb.x + bb.width * j / (chart->count - 1), x1 = bb.x + bb.width * (j + 1) / (chart->count - 1);
+                float y0 = bb.y + bb.height * (1 - (chart->values[j] - lo) / (hi - lo));
+                float y1 = bb.y + bb.height * (1 - (chart->values[j + 1] - lo) / (hi - lo));
+                float dx = x1 - x0, dy = y1 - y0, len = SDL_sqrtf(dx * dx + dy * dy);
+                float nx = -dy / len * lw / 2, ny = dx / len * lw / 2;
+                SDL_FPoint q[4] = {{x0 + nx, y0 + ny}, {x1 + nx, y1 + ny}, {x1 - nx, y1 - ny}, {x0 - nx, y0 - ny}};
+                for (int m = 0; m < 4; m++) v[nv + m] = (SDL_Vertex){q[m], col, {0, 0}};
+                int t[6] = {nv, nv + 1, nv + 2, nv, nv + 2, nv + 3};
+                for (int m = 0; m < 6; m++) idx[ni++] = t[m];
+                nv += 4;
+            }
+            SDL_RenderGeometry(r, NULL, v, nv, idx, ni);
             break;
         }
         case CLAY_RENDER_COMMAND_TYPE_SCISSOR_START: {

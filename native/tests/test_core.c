@@ -11,18 +11,11 @@
 #include "../src/core/world.h"
 #include "map_fixtures.h"
 
-static int failures = 0;
-static int checks = 0;
-#define CHECK(cond, ...)                                              \
-    do {                                                              \
-        checks++;                                                     \
-        if (!(cond)) {                                                \
-            failures++;                                               \
-            fprintf(stderr, "%s:%d: %s: ", __FILE__, __LINE__, #cond); \
-            fprintf(stderr, __VA_ARGS__);                             \
-            fputc('\n', stderr);                                      \
-        }                                                             \
-    } while (0)
+#include "check.h"
+
+int failures = 0;
+int checks = 0;
+void test_economy(void);
 
 static void test_rng(void) {
     /* The same sequence as the TypeScript game's mulberry32. */
@@ -103,6 +96,7 @@ int main(void) {
     test_hex();
     test_mapgen_matches_typescript();
     test_world();
+    test_economy();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

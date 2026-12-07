@@ -1,54 +1,134 @@
-/* Inheritors, native: the planet map with SDL3. SDL's main callbacks run the
+/* Inheritors, native: the colony with SDL3. SDL's main callbacks run the
  * same way on desktop, Android and the web. */
 #define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
-#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
 
-#include "mapview.h"
-#include "terrain.h"
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+#include <emscripten.h>
+#endif
+
+#include "app.h"
 #include "hex.h"
 #include "theme.h"
-#include "ui.h"
-#include "world.h"
+
+/* --- Saves ------------------------------------------------------------------ */
+
+/* A save is the game as it lies in memory, and the start of its season.
+ * Saves from another version or build are dropped, never patched. */
+#define SAVE_MAGIC 0x31484e49u /* "INH1" */
 
 typedef struct {
-    SDL_Window *window;
-    SDL_Renderer *renderer;
-    Ui ui;
-    MapView map;
-    World world;
-    int selected;
-    int width, height; /* pixels */
-    float density;     /* pixels per window point */
-    bool dirty;
-    /* Debug: save the first frame to this file and quit. */
-    const char *screenshot;
+    uint32_t magic, version, game_size, reserved;
+} SaveHeader;
 
-    /* One pointer (mouse, or the first finger): pan, tap, press buttons. */
-    bool down, on_ui, dragged;
-    float down_x, down_y, last_x, last_y;
-    /* Two fingers: pinch to zoom. */
-    int fingers;
-    SDL_FingerID finger_id[2];
-    SDL_FPoint finger[2];
-} App;
-
-static Clay_Color cc(unsigned hex, float alpha) {
-    return (Clay_Color){(float)(hex >> 16 & 0xff), (float)(hex >> 8 & 0xff), (float)(hex & 0xff), alpha * 255};
+static char *save_path(void) {
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+    return SDL_strdup("/save/colony.sav");
+#else
+    char *dir = SDL_GetPrefPath("Inheritors", "Inheritors");
+    if (!dir) return NULL;
+    char *out = NULL;
+    SDL_asprintf(&out, "%scolony.sav", dir);
+    SDL_free(dir);
+    return out;
+#endif
 }
 
-static uint32_t fresh_seed(void) {
+static bool no_save;
+
+void app_save(App *a) {
+    if (no_save || !a->loaded) return;
+    char *path = save_path();
+    if (!path) return;
+    SaveHeader h = {SAVE_MAGIC, SAVE_VERSION, (uint32_t)sizeof(Game), 0};
+    SDL_IOStream *io = SDL_IOFromFile(path, "wb");
+    if (io) {
+        bool ok = SDL_WriteIO(io, &h, sizeof h) == sizeof h && SDL_WriteIO(io, a->game, sizeof(Game)) == sizeof(Game) &&
+                  SDL_WriteIO(io, a->turn_start, sizeof(Game)) == sizeof(Game);
+        if (!SDL_CloseIO(io) || !ok) SDL_Log("Couldn't save to %s: %s", path, SDL_GetError());
+    }
+    SDL_free(path);
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+    EM_ASM(FS.syncfs(false, function(err) { if (err) console.warn("save sync", err); }););
+#endif
+}
+
+static bool load(App *a) {
+    char *path = save_path();
+    if (!path) return false;
+    bool ok = false;
+    SDL_IOStream *io = SDL_IOFromFile(path, "rb");
+    SDL_free(path);
+    if (!io) return false;
+    SaveHeader h;
+    if (SDL_ReadIO(io, &h, sizeof h) == sizeof h && h.magic == SAVE_MAGIC && h.version == SAVE_VERSION && h.game_size == sizeof(Game)) {
+        ok = SDL_ReadIO(io, a->scratch, sizeof(Game)) == sizeof(Game) && SDL_ReadIO(io, a->turn_start, sizeof(Game)) == sizeof(Game);
+        if (ok) memcpy(a->game, a->scratch, sizeof(Game));
+    }
+    SDL_CloseIO(io);
+    return ok;
+}
+
+/* --- Setting up ---------------------------------------------------------------- */
+
+uint32_t app_fresh_seed(void) {
     uint64_t t = SDL_GetPerformanceCounter() ^ SDL_GetTicksNS();
     uint32_t s = (uint32_t)(t ^ (t >> 32));
     return s ? s : 1;
 }
 
-static void new_planet(App *a, uint32_t seed) {
-    world_generate(&a->world, seed, MAP_WIDTH, MAP_HEIGHT);
+static void start(App *a) {
+    a->undo_count = 0;
     a->selected = -1;
-    mapview_center_on(&a->map, &a->world, a->world.landing);
+    a->market_open = -1;
+    a->show_report = a->show_menu = false;
+    a->toast[0] = 0;
+    memcpy(a->turn_start, a->game, sizeof(Game));
+    mapview_center_on(&a->map, &a->game->world, a->game->factions[a->game->player].capital);
+    app_refresh(a);
     a->dirty = true;
+}
+
+void app_new_game(App *a, uint32_t seed) {
+    game_new(a->game, seed);
+    start(a);
+}
+
+/* Debug: a few seasons of a small colony, to look at the screens. */
+static void demo(App *a) {
+    Game *g = a->game;
+    int me = g->player;
+    static const int ORDER[] = {B_HYDROPONICS, B_PURIFIER, B_HABITAT, B_MINE, B_DEPOT, B_SMELTER};
+    for (size_t k = 0; k < sizeof ORDER / sizeof ORDER[0]; k++) {
+        int best = -1, best_d = 1 << 30;
+        for (int i = 0; i < world_size(&g->world); i++) {
+            if (can_build(g, i, ORDER[k], me)) continue;
+            int d = hex_distance_i(i, player(g)->capital, g->world.width);
+            if (d < best_d) best = i, best_d = d;
+        }
+        if (best >= 0) do_build(g, best, ORDER[k], me);
+    }
+    MarketOrder o = player(g)->orders[RES_ORE];
+    o.sell = default_side(&g->market, RES_ORE, false);
+    do_set_order(g, RES_ORE, o, me);
+    for (int t = 0; t < 3; t++) end_turn(g);
+    start(a);
+}
+
+void app_focus(App *a, int index) {
+    mapview_center_on(&a->map, &a->game->world, index);
+    mapview_pan(&a->map, &a->game->world, 0, -a->height * 0.2f);
+}
+
+/* Slides the map so a hex isn't hidden under the sheet that opens for it. */
+static void keep_above_sheet(App *a, int index) {
+    float x, y;
+    mapview_screen_of(&a->map, &a->game->world, index, a->width, a->height, &x, &y);
+    float limit = a->height * 0.4f;
+    if (y > limit) mapview_pan(&a->map, &a->game->world, 0, limit * 0.75f - y);
 }
 
 static void update_size(App *a) {
@@ -61,118 +141,57 @@ static void update_size(App *a) {
     a->dirty = true;
 }
 
-/* --- The screen ----------------------------------------------------------- */
+/* --- Web debugging: what tests in a browser can see ---------------------------------- */
 
-static const Clay_ElementId *ui_regions(int *n) {
-    static Clay_ElementId ids[3];
-    ids[0] = CLAY_ID("TopBar");
-    ids[1] = CLAY_ID("Sheet");
-    ids[2] = CLAY_ID("Hint");
-    *n = 3;
-    return ids;
-}
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+static App *the_app;
 
-static void button(Ui *ui, Clay_ElementId id, Clay_String label) {
-    float s = ui->scale;
-    CLAY({.id = id,
-          .layout = {.padding = {ui_px(ui, 14), ui_px(ui, 14), ui_px(ui, 9), ui_px(ui, 9)}},
-          .backgroundColor = Clay_Hovered() ? cc(COLOR_BUTTON_HOVER, 1) : cc(COLOR_BUTTON, 1),
-          .cornerRadius = CLAY_CORNER_RADIUS(8 * s),
-          .border = {.color = cc(COLOR_PANEL_EDGE, 1), .width = {1, 1, 1, 1, 0}}}) {
-        CLAY_TEXT(label, CLAY_TEXT_CONFIG({.fontId = FONT_BODY, .textColor = cc(COLOR_TEXT, 1)}));
+/* The buttons on screen as JSON, in CSS pixels: [action, arg, enabled, x, y, w, h]. */
+EMSCRIPTEN_KEEPALIVE const char *inh_buttons(void) {
+    static char out[32768];
+    App *a = the_app;
+    float d = a->density > 0 ? a->density : 1;
+    int n = snprintf(out, sizeof out, "[");
+    for (int k = 0; k < a->ui.last_button_count && n < (int)sizeof out - 96; k++) {
+        const UiButton *b = &a->ui.last_buttons[k];
+        Clay_ElementData e = Clay_GetElementData(b->id);
+        if (!e.found) continue;
+        n += snprintf(out + n, sizeof out - n, "%s[%d,%d,%d,%.0f,%.0f,%.0f,%.0f]", n > 1 ? "," : "", b->action, b->arg, b->enabled,
+                      e.boundingBox.x / d, e.boundingBox.y / d, e.boundingBox.width / d, e.boundingBox.height / d);
     }
+    snprintf(out + n, sizeof out - n, "]");
+    return out;
 }
 
-static void layout(App *a) {
-    Ui *ui = &a->ui;
-    float s = ui->scale;
-    SDL_Rect safe = {0, 0, 0, 0};
-    int top = 0, bottom = 0;
-    if (SDL_GetWindowSafeArea(a->window, &safe)) {
-        int wh = 0;
-        SDL_GetWindowSize(a->window, NULL, &wh);
-        top = (int)(safe.y * a->density);
-        bottom = (int)((wh - safe.y - safe.h) * a->density);
+static float sheet_scroll(void) {
+    static const char *SHEETS[] = {"Sheet", "Industry", "Market", "Report", "MenuSheet"};
+    for (int k = 0; k < 5; k++) {
+        Clay_ScrollContainerData d = Clay_GetScrollContainerData(Clay_GetElementId((Clay_String){.length = (int32_t)strlen(SHEETS[k]), .chars = SHEETS[k]}));
+        if (d.found) return d.scrollPosition->y;
     }
-    ui_begin(ui, a->width, a->height);
-    CLAY({.id = CLAY_ID("Root"),
-          .layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)},
-                     .layoutDirection = CLAY_TOP_TO_BOTTOM,
-                     .padding = {0, 0, (uint16_t)top, (uint16_t)bottom}}}) {
-        CLAY({.id = CLAY_ID("TopBar"),
-              .layout = {.sizing = {.width = CLAY_SIZING_GROW(0)},
-                         .padding = {ui_px(ui, 16), ui_px(ui, 16), ui_px(ui, 10), ui_px(ui, 10)},
-                         .childGap = ui_px(ui, 12),
-                         .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
-              .backgroundColor = cc(COLOR_PANEL, 0.96f)}) {
-            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 2)}}) {
-                CLAY_TEXT(ui_str(ui, "%s", a->world.planet), CLAY_TEXT_CONFIG({.fontId = FONT_TITLE, .textColor = cc(COLOR_AMBER, 1)}));
-                CLAY_TEXT(ui_str(ui, "Seed %u \xc2\xb7 native preview", a->world.seed),
-                          CLAY_TEXT_CONFIG({.fontId = FONT_SMALL, .textColor = cc(COLOR_MUTED, 1)}));
-            }
-            button(ui, CLAY_ID("NewPlanet"), CLAY_STRING("New planet"));
-        }
-        CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0)}}}) {}
-        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)},
-                         .childAlignment = {.x = CLAY_ALIGN_X_CENTER},
-                         .padding = {ui_px(ui, 10), ui_px(ui, 10), 0, ui_px(ui, 10)}}}) {
-            if (a->selected >= 0) {
-                const World *w = &a->world;
-                uint8_t t = w->tiles[a->selected].terrain;
-                Coord c = hex_coord(a->selected, w->width);
-                int dist = hex_distance_i(a->selected, w->landing, w->width);
-                CLAY({.id = CLAY_ID("Sheet"),
-                      .layout = {.sizing = {.width = CLAY_SIZING_GROW(0, 560 * s)},
-                                 .layoutDirection = CLAY_TOP_TO_BOTTOM,
-                                 .padding = CLAY_PADDING_ALL(ui_px(ui, 16)),
-                                 .childGap = ui_px(ui, 8)},
-                      .backgroundColor = cc(COLOR_PANEL, 0.97f),
-                      .cornerRadius = CLAY_CORNER_RADIUS(14 * s),
-                      .border = {.color = cc(COLOR_PANEL_EDGE, 1), .width = {1, 1, 1, 1, 0}}}) {
-                    CLAY_TEXT(ui_str(ui, "%s", TERRAIN[t].name), CLAY_TEXT_CONFIG({.fontId = FONT_TITLE, .textColor = cc(COLOR_TEXT, 1)}));
-                    CLAY_TEXT(a->selected == w->landing ? CLAY_STRING("Your landing site.")
-                                                        : ui_str(ui, "Hex %d, %d \xc2\xb7 %d hexes from your landing site", c.col, c.row, dist),
-                              CLAY_TEXT_CONFIG({.fontId = FONT_SMALL, .textColor = cc(COLOR_MUTED, 1)}));
-                    CLAY_TEXT(ui_str(ui, "%s", TERRAIN[t].description), CLAY_TEXT_CONFIG({.fontId = FONT_BODY, .textColor = cc(COLOR_TEXT, 1)}));
-                    CLAY({.layout = {.childGap = ui_px(ui, 8), .padding = {0, 0, ui_px(ui, 6), 0}}}) {
-                        button(ui, CLAY_ID("ToLanding"), CLAY_STRING("Landing site"));
-                        button(ui, CLAY_ID("Close"), CLAY_STRING("Close"));
-                    }
-                }
-            } else {
-                CLAY({.id = CLAY_ID("Hint"),
-                      .layout = {.padding = {ui_px(ui, 14), ui_px(ui, 14), ui_px(ui, 8), ui_px(ui, 8)}},
-                      .backgroundColor = cc(COLOR_PANEL, 0.85f),
-                      .cornerRadius = CLAY_CORNER_RADIUS(16 * s)}) {
-                    CLAY_TEXT(CLAY_STRING("Drag to pan, pinch or scroll to zoom, tap a hex"),
-                              CLAY_TEXT_CONFIG({.fontId = FONT_SMALL, .textColor = cc(COLOR_MUTED, 1)}));
-                }
-            }
-        }
-    }
+    return 0;
 }
 
-static void press(App *a, Clay_ElementId id) {
-    if (id.id == CLAY_ID("NewPlanet").id) new_planet(a, fresh_seed());
-    else if (id.id == CLAY_ID("ToLanding").id) mapview_center_on(&a->map, &a->world, a->world.landing);
-    else if (id.id == CLAY_ID("Close").id) a->selected = -1;
+/* The game in a few numbers, as JSON. */
+EMSCRIPTEN_KEEPALIVE const char *inh_state(void) {
+    static char out[512];
+    App *a = the_app;
+    const Game *g = a->game;
+    int buildings = 0;
+    for (int i = 0; i < world_size(&g->world); i++) buildings += g->world.tiles[i].owner == g->player && g->world.tiles[i].building;
+    snprintf(out, sizeof out,
+             "{\"turn\":%d,\"credits\":%d,\"population\":%d,\"buildings\":%d,\"selected\":%d,\"tab\":%d,\"report\":%d,\"undo\":%d,"
+             "\"seed\":%u,\"loaded\":%d,\"down\":%d,\"scroll\":%.0f,\"toast\":\"%.80s\"}",
+             g->turn, player_c(g)->credits, player_c(g)->population, buildings, a->selected, a->tab, a->show_report, a->undo_count,
+             g->world.seed, a->loaded, a->down, sheet_scroll(), a->toast);
+    return out;
 }
+#endif
 
-static bool button_under_pointer(Clay_ElementId *out) {
-    Clay_ElementId buttons[3] = {CLAY_ID("NewPlanet"), CLAY_ID("ToLanding"), CLAY_ID("Close")};
-    for (int k = 0; k < 3; k++) {
-        if (Clay_PointerOver(buttons[k])) {
-            *out = buttons[k];
-            return true;
-        }
-    }
-    return false;
-}
-
-/* --- SDL callbacks ---------------------------------------------------------- */
+/* --- SDL callbacks ----------------------------------------------------------------- */
 
 SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
-    SDL_SetAppMetadata("Inheritors", "0.1", "io.github.johanbaskovec.inheritors");
+    SDL_SetAppMetadata("Inheritors", "0.2", "io.github.johanbaskovec.inheritors");
 #ifndef SDL_PLATFORM_EMSCRIPTEN
     /* Sleep until something happens; the browser paces frames itself. */
     SDL_SetHint(SDL_HINT_MAIN_CALLBACK_RATE, "waitevent");
@@ -183,6 +202,15 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     }
     App *a = SDL_calloc(1, sizeof(App));
     *state = a;
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+    the_app = a;
+#endif
+    a->game = SDL_calloc(1, sizeof(Game));
+    a->scratch = SDL_calloc(1, sizeof(Game));
+    a->turn_start = SDL_calloc(1, sizeof(Game));
+    a->fc = SDL_calloc(1, sizeof(Forecast));
+    if (!a->game || !a->scratch || !a->turn_start || !a->fc) return SDL_APP_FAILURE;
+
     // On the web the shell's CSS sizes the canvas to the page; SDL follows it.
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 #ifdef SDL_PLATFORM_EMSCRIPTEN
@@ -190,7 +218,10 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
        inline 1px size on the canvas and stops following the CSS. */
     flags |= SDL_WINDOW_OPENGL;
 #endif
-    if (!SDL_CreateWindowAndRenderer("Inheritors", 1024, 720, flags, &a->window, &a->renderer)) {
+    int win_w = 1024, win_h = 720;
+    for (int k = 1; k + 1 < argc; k++)
+        if (SDL_strcmp(argv[k], "--size") == 0) sscanf(argv[k + 1], "%dx%d", &win_w, &win_h);
+    if (!SDL_CreateWindowAndRenderer("Inheritors", win_w, win_h, flags, &a->window, &a->renderer)) {
         SDL_Log("SDL_CreateWindowAndRenderer: %s", SDL_GetError());
         return SDL_APP_FAILURE;
     }
@@ -204,15 +235,49 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     }
     mapview_init(&a->map, scale);
     update_size(a);
+
     uint32_t seed = 0;
-    int select = -1;
-    for (int k = 1; k + 1 < argc; k++) {
-        if (SDL_strcmp(argv[k], "--seed") == 0) seed = (uint32_t)SDL_strtoul(argv[k + 1], NULL, 10);
-        if (SDL_strcmp(argv[k], "--select") == 0) select = SDL_atoi(argv[k + 1]);
-        if (SDL_strcmp(argv[k], "--screenshot") == 0) a->screenshot = argv[k + 1];
+    int select = -1, tab = TAB_WORLD, market = -1;
+    bool want_demo = false, want_report = false, want_menu = false;
+    for (int k = 1; k < argc; k++) {
+        const char *next = k + 1 < argc ? argv[k + 1] : "";
+        if (SDL_strcmp(argv[k], "--seed") == 0) seed = (uint32_t)SDL_strtoul(next, NULL, 10);
+        else if (SDL_strcmp(argv[k], "--select") == 0) select = SDL_strcmp(next, "capital") == 0 ? -2 : SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--tab") == 0) tab = SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--market") == 0) market = SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--screenshot") == 0) a->screenshot = next;
+        else if (SDL_strcmp(argv[k], "--demo") == 0) want_demo = true;
+        else if (SDL_strcmp(argv[k], "--report") == 0) want_report = true;
+        else if (SDL_strcmp(argv[k], "--menu") == 0) want_menu = true;
+        else if (SDL_strcmp(argv[k], "--nosave") == 0) no_save = true;
     }
-    new_planet(a, seed ? seed : fresh_seed());
-    if (select >= 0 && select < world_size(&a->world)) a->selected = select;
+    /* Looking at a set scene: the real save is neither read nor written. */
+    if (seed || want_demo || a->screenshot) no_save = true;
+
+    app_new_game(a, seed ? seed : app_fresh_seed());
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+    /* The save lives in IndexedDB: read it in before the first move. */
+    if (!no_save) {
+        EM_ASM(FS.mkdir('/save'); FS.mount(IDBFS, {}, '/save');
+               FS.syncfs(true, function(err) { if (err) console.warn("save load", err); Module.inhSaveReady = 1; }););
+    } else {
+        a->loaded = true;
+    }
+#else
+    if (!no_save && load(a)) start(a);
+    a->loaded = true;
+#endif
+    if (want_demo) demo(a);
+    if (select == -2) select = player(a->game)->capital;
+    if (select >= 0 && select < world_size(&a->game->world)) {
+        a->selected = select;
+        app_focus(a, select);
+    }
+    a->tab = tab >= 0 && tab < TAB_COUNT ? tab : TAB_WORLD;
+    a->market_open = market;
+    a->show_report = want_report && a->game->has_report;
+    a->show_menu = want_menu;
+    a->last_ticks = SDL_GetTicks();
     return SDL_APP_CONTINUE;
 }
 
@@ -221,6 +286,27 @@ static int finger_slot(App *a, SDL_FingerID id) {
         if (a->finger_id[k] == id) return k;
     return -1;
 }
+
+/* Keeps frames coming for a while: scrolling glides on after a fling. */
+static void animate(App *a, Uint64 ms) {
+    Uint64 until = SDL_GetTicks() + ms;
+    if (until > a->animate_until) a->animate_until = until;
+    a->dirty = true;
+}
+
+static bool back(App *a) {
+    if (a->toast[0]) a->toast[0] = 0;
+    else if (a->show_menu) a->show_menu = false;
+    else if (a->show_report) a->show_report = false;
+    else if (a->tab != TAB_WORLD) a->tab = TAB_WORLD;
+    else if (a->selected >= 0) a->selected = -1;
+    else return false;
+    a->dirty = true;
+    return true;
+}
+
+/* The button pressed when the pointer went down, by what it does. */
+static int pressed_action = A_NONE, pressed_arg;
 
 SDL_AppResult SDL_AppEvent(void *state, SDL_Event *e) {
     App *a = state;
@@ -235,17 +321,18 @@ SDL_AppResult SDL_AppEvent(void *state, SDL_Event *e) {
         update_size(a);
         break;
     case SDL_EVENT_WINDOW_EXPOSED:
+    case SDL_EVENT_USER:
         a->dirty = true;
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
         if (e->button.button != SDL_BUTTON_LEFT) break;
-        int n;
-        const Clay_ElementId *regions = ui_regions(&n);
         Clay_SetPointerState((Clay_Vector2){e->button.x, e->button.y}, true);
         a->down = true;
         a->dragged = false;
-        a->on_ui = ui_pointer_over_any(regions, n);
-        a->ui.has_pressed = a->on_ui && button_under_pointer(&a->ui.pressed);
+        a->on_ui = ui_pointer_on_panel(&a->ui);
+        const UiButton *b = a->on_ui ? ui_button_under_pointer(&a->ui) : NULL;
+        pressed_action = b && b->enabled ? b->action : A_NONE;
+        pressed_arg = b ? b->arg : 0;
         a->down_x = a->last_x = e->button.x;
         a->down_y = a->last_y = e->button.y;
         a->dirty = true;
@@ -253,9 +340,9 @@ SDL_AppResult SDL_AppEvent(void *state, SDL_Event *e) {
     }
     case SDL_EVENT_MOUSE_MOTION:
         Clay_SetPointerState((Clay_Vector2){e->motion.x, e->motion.y}, a->down);
-        if (a->down && !a->on_ui && a->fingers < 2) {
+        if (a->down && a->fingers < 2) {
             if (SDL_fabsf(e->motion.x - a->down_x) > tap_slop || SDL_fabsf(e->motion.y - a->down_y) > tap_slop) a->dragged = true;
-            if (a->dragged) mapview_pan(&a->map, &a->world, e->motion.x - a->last_x, e->motion.y - a->last_y);
+            if (a->dragged && !a->on_ui) mapview_pan(&a->map, &a->game->world, e->motion.x - a->last_x, e->motion.y - a->last_y);
         }
         a->last_x = e->motion.x;
         a->last_y = e->motion.y;
@@ -264,22 +351,39 @@ SDL_AppResult SDL_AppEvent(void *state, SDL_Event *e) {
     case SDL_EVENT_MOUSE_BUTTON_UP: {
         if (e->button.button != SDL_BUTTON_LEFT || !a->down) break;
         Clay_SetPointerState((Clay_Vector2){e->button.x, e->button.y}, false);
-        Clay_ElementId under;
-        if (a->on_ui) {
-            if (a->ui.has_pressed && button_under_pointer(&under) && under.id == a->ui.pressed.id) press(a, under);
-        } else if (!a->dragged) {
-            int tile = mapview_pick(&a->map, &a->world, e->button.x, e->button.y, a->width, a->height);
-            a->selected = tile == a->selected ? -1 : tile;
-        }
         a->down = false;
-        a->ui.has_pressed = false;
+        if (a->on_ui) {
+            const UiButton *b = ui_button_under_pointer(&a->ui);
+            if (!a->dragged && pressed_action != A_NONE && b && b->enabled && b->action == pressed_action && b->arg == pressed_arg)
+                app_press(a, b->action, b->arg);
+            /* A fling keeps scrolling for a moment. */
+            if (a->dragged) animate(a, 1500);
+        } else if (!a->dragged) {
+            int tile = mapview_pick(&a->map, &a->game->world, e->button.x, e->button.y, a->width, a->height);
+            a->selected = tile == a->selected ? -1 : tile;
+            if (a->selected >= 0) {
+                keep_above_sheet(a, a->selected);
+                a->tab = TAB_WORLD;
+                a->show_report = a->show_menu = false;
+            }
+            a->toast[0] = 0;
+        }
+        pressed_action = A_NONE;
         a->dirty = true;
         break;
     }
-    case SDL_EVENT_MOUSE_WHEEL:
-        mapview_zoom_at(&a->map, &a->world, SDL_expf(e->wheel.y * 0.15f), e->wheel.mouse_x, e->wheel.mouse_y, a->width, a->height);
+    case SDL_EVENT_MOUSE_WHEEL: {
+        float x = e->wheel.mouse_x, y = e->wheel.mouse_y;
+        Clay_SetPointerState((Clay_Vector2){x, y}, a->down);
+        if (ui_pointer_on_panel(&a->ui)) {
+            a->scroll_dy += e->wheel.y * 5 * a->ui.scale; /* Clay scrolls ten pixels per unit */
+            animate(a, 300);
+        } else {
+            mapview_zoom_at(&a->map, &a->game->world, SDL_expf(e->wheel.y * 0.15f), x, y, a->width, a->height);
+        }
         a->dirty = true;
         break;
+    }
     case SDL_EVENT_FINGER_DOWN:
         if (a->fingers < 2 && finger_slot(a, e->tfinger.fingerID) < 0) {
             a->finger_id[a->fingers] = e->tfinger.fingerID;
@@ -297,8 +401,8 @@ SDL_AppResult SDL_AppEvent(void *state, SDL_Event *e) {
             float before = SDL_sqrtf((p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y));
             float after = SDL_sqrtf((np.x - q.x) * (np.x - q.x) + (np.y - q.y) * (np.y - q.y));
             if (before > 1 && after > 1) {
-                mapview_zoom_at(&a->map, &a->world, after / before, (np.x + q.x) / 2, (np.y + q.y) / 2, a->width, a->height);
-                mapview_pan(&a->map, &a->world, (np.x - p.x) / 2, (np.y - p.y) / 2);
+                mapview_zoom_at(&a->map, &a->game->world, after / before, (np.x + q.x) / 2, (np.y + q.y) / 2, a->width, a->height);
+                mapview_pan(&a->map, &a->game->world, (np.x - p.x) / 2, (np.y - p.y) / 2);
             }
             a->dirty = true;
         }
@@ -316,10 +420,14 @@ SDL_AppResult SDL_AppEvent(void *state, SDL_Event *e) {
     }
     case SDL_EVENT_KEY_DOWN:
         if (e->key.key == SDLK_ESCAPE || e->key.key == SDLK_AC_BACK) {
-            if (a->selected >= 0) a->selected = -1;
-            else return SDL_APP_SUCCESS;
+            if (!back(a)) return SDL_APP_SUCCESS;
+        } else if (e->key.key == SDLK_Z && (e->key.mod & SDL_KMOD_CTRL)) {
+            app_press(a, A_UNDO, 0);
             a->dirty = true;
         }
+        break;
+    case SDL_EVENT_DID_ENTER_BACKGROUND:
+        app_save(a);
         break;
     default:
         break;
@@ -329,16 +437,37 @@ SDL_AppResult SDL_AppEvent(void *state, SDL_Event *e) {
 
 SDL_AppResult SDL_AppIterate(void *state) {
     App *a = state;
-    if (!a->dirty) return SDL_APP_CONTINUE;
+    Uint64 now = SDL_GetTicks();
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+    if (!a->loaded && EM_ASM_INT(return Module.inhSaveReady | 0)) {
+        if (load(a)) start(a);
+        a->loaded = true;
+        a->dirty = true;
+    }
+#endif
+    bool animating = now < a->animate_until;
+    if (!a->dirty && !animating) return SDL_APP_CONTINUE;
     a->dirty = false;
+    float dt = (float)(now - a->last_ticks) / 1000.0f;
+    if (dt > 0.1f) dt = 0.1f;
+    a->last_ticks = now;
+    /* Drags over the UI scroll it; the wheel adds to that. */
+    Clay_UpdateScrollContainers(a->on_ui && a->down, (Clay_Vector2){0, a->scroll_dy}, dt);
+    a->scroll_dy = 0;
+
     SDL_FColor bg = RGB(COLOR_BG);
     SDL_SetRenderDrawColorFloat(a->renderer, bg.r, bg.g, bg.b, 1);
     SDL_RenderClear(a->renderer);
-    mapview_draw(&a->map, a->renderer, &a->world, a->selected, a->width, a->height);
-    layout(a);
-    ui_draw(&a->ui, ui_end(&a->ui));
+    mapview_draw(&a->map, a->renderer, a->game, a->visible, &a->fc->p, a->selected, a->width, a->height);
+    app_layout(a);
+    Clay_RenderCommandArray cmds = ui_end(&a->ui);
     if (a->screenshot) {
-        /* Lay out twice so hover and text measurement settle, then save. */
+        /* Lay out again so text measurement and hover settle, then save. */
+        app_layout(a);
+        cmds = ui_end(&a->ui);
+        SDL_RenderClear(a->renderer);
+        mapview_draw(&a->map, a->renderer, a->game, a->visible, &a->fc->p, a->selected, a->width, a->height);
+        ui_draw(&a->ui, cmds);
         SDL_Surface *shot = SDL_RenderReadPixels(a->renderer, NULL);
         if (shot) {
             SDL_SavePNG(shot, a->screenshot);
@@ -346,7 +475,13 @@ SDL_AppResult SDL_AppIterate(void *state) {
         }
         return SDL_APP_SUCCESS;
     }
+    ui_draw(&a->ui, cmds);
     SDL_RenderPresent(a->renderer);
+    /* While something moves, wake again for the next frame. */
+    if (SDL_GetTicks() < a->animate_until) {
+        SDL_Event wake = {.type = SDL_EVENT_USER};
+        SDL_PushEvent(&wake);
+    }
     return SDL_APP_CONTINUE;
 }
 
@@ -355,5 +490,10 @@ void SDL_AppQuit(void *state, SDL_AppResult result) {
     if (!a) return;
     mapview_free(&a->map);
     ui_free(&a->ui);
+    for (int k = 0; k < UNDO_MAX; k++) SDL_free(a->undo[k]);
+    SDL_free(a->game);
+    SDL_free(a->scratch);
+    SDL_free(a->turn_start);
+    SDL_free(a->fc);
     SDL_free(a);
 }

@@ -7,7 +7,7 @@
 #define MAP_WIDTH 48
 #define MAP_HEIGHT 32
 /* Room for bigger planets later without changing the save layout. */
-#define MAP_MAX_TILES (96 * 64)
+#define MAP_MAX_TILES (64 * 48)
 
 /* Thresholds apply to smooth noise between 0 and 1. */
 #define MAP_ICE 0.97
@@ -31,5 +31,66 @@
 /* The Weave's forest: noise above this on plains, kept clear of the landing. */
 #define WEAVE_FOREST_THRESHOLD 0.63
 #define WEAVE_FOREST_CLEAR_OF_LANDING 3
+
+/* --- The colony ------------------------------------------------------------ */
+
+/* Leftover goods kept per good at each site (a group of touching buildings). */
+#define STORAGE_CAP 50
+/* Share of the build cost returned on demolish. */
+#define DEMOLISH_REFUND 0.5
+
+/* A house at the start of a campaign. */
+#define HOUSE_START_CREDITS 600
+#define HOUSE_START_FOOD 30
+#define HOUSE_START_POPULATION 8
+#define HOUSE_START_MOOD 60
+/* Homes in the landed ships, before any habitat is built. */
+#define HOUSE_BASE_HOUSING 10
+
+/* Colonists: how they eat, grow, work and feel. */
+#define COL_FOOD_EACH 0.5        /* food per colonist per season, total rounded up */
+#define COL_MOOD_BASE 55         /* mood drifts halfway to its target each season */
+#define COL_MOOD_FED 10
+#define COL_MOOD_HUNGRY 40       /* scaled by the share left hungry */
+#define COL_MOOD_CROWDED 25
+#define COL_MOOD_IDLE 10         /* when more than COL_IDLE_SHARE have no work */
+#define COL_IDLE_SHARE 0.3
+#define COL_STRIKE_MOOD 35       /* below it only COL_STRIKE_WORKFORCE of them work */
+#define COL_STRIKE_WORKFORCE 0.75
+#define COL_LEAVE_MOOD 20        /* below it one colonist leaves each season */
+#define COL_STARVE_LOSS 0.25     /* share of the hungry who leave or die */
+#define COL_GROWTH_MOOD 50       /* births need food for all, this mood, and free homes */
+#define COL_GROWTH_RATE 0.05
+#define COL_POD_CHANCE 0.04      /* a survivor pod from the lost expedition */
+#define COL_POD_SIZE 3
+
+/* The colony market. Each unit traded moves the price by IMPACT / volume. */
+#define MARKET_IMPACT 0.3
+#define MARKET_ELASTICITY 0.8    /* how strongly balance follows use over making */
+#define MARKET_SMOOTHING 0.5     /* share of the gap to balance closed each season */
+#define MARKET_FLOOR 0.2         /* balance stays within these multiples of base */
+#define MARKET_CEILING 5.0
+#define MARKET_HISTORY 40        /* seasons of price history kept */
+#define MARKET_SELL_BELOW 0.75   /* a new order from the screen */
+#define MARKET_BUY_ABOVE 1.25
+
+/* Land claims and sight. */
+#define LAND_START_RADIUS 2
+#define LAND_CLAIM_BASE 5
+#define LAND_CLAIM_PER_HEX 3
+#define LAND_SIGHT 3
+#define LAND_CENTRE_SIGHT 5
+
+/* What lies in the ground. */
+#define RICH_POOR_FACTOR 0.75
+#define RICH_RICH_FACTOR 1.5
+#define RICH_ABOVE 0.6
+#define POOR_BELOW 0.4
+#define EXTRACTOR_OUTPUT 2
+#define SURVEY_COST 25
+#define SURVEY_RADIUS 1
+#define SALVAGE_COST 40
+#define SALVAGE_CREDITS 250
+#define SALVAGE_PARTS 3
 
 #endif

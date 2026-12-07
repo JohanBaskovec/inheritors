@@ -189,7 +189,10 @@ void world_generate(World *w, uint32_t seed, int width, int height) {
     uint8_t *terrain = malloc((size_t)width * height);
     generate_terrain(seed, width, height, terrain);
     w->landing = place_landing(terrain, width, height);
-    for (int i = 0; i < width * height; i++) w->tiles[i].terrain = terrain[i];
+    for (int i = 0; i < width * height; i++) {
+        w->tiles[i].terrain = terrain[i];
+        w->tiles[i].owner = NO_OWNER;
+    }
     free(terrain);
     plant_forests(w);
     planet_name(seed, w->planet, sizeof w->planet);

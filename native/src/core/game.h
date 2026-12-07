@@ -1,0 +1,299 @@
+#ifndef INH_GAME_H
+#define INH_GAME_H
+
+/* A whole campaign: the planet, every faction, the market and the season.
+ * Plain data with fixed-size arrays, so a game copies with memcpy (undo,
+ * forecasts, the computer's look-ahead) and saves as it is. */
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "world.h"
+
+/* Bump when Game changes shape: older saves are then dropped. */
+#define SAVE_VERSION 1
+
+#define FACTION_MAX 8
+#define NAME_LEN 32
+#define BUILT_MAX 32
+#define REPORT_STOPS 32
+#define REPORT_REASON 64
+#define REPORT_FREIGHT 8
+
+/* One side of a standing market order, carried out by trade depots each
+ * season: buying before anyone works, selling after. */
+typedef struct {
+    bool on;
+    /* Buying: the highest market price it pays. Selling: the lowest it sells at. */
+    int limit;
+    /* Most units traded in a season; 0 for no limit. */
+    int per_season;
+    /* Buying: stop once this many are in store. Selling: keep at least this many. */
+    int stock;
+} OrderSide;
+
+typedef struct {
+    OrderSide buy, sell;
+} MarketOrder;
+
+typedef struct {
+    int amount;
+    int credits;
+} TradeLine;
+
+typedef struct {
+    int index;
+    uint8_t building;
+    char reason[REPORT_REASON];
+} Stop;
+
+/* What a season did, for one faction. */
+typedef struct {
+    int turn;
+    int credits_before, credits_after;
+    uint8_t finished[BUILT_MAX];
+    int finished_count;
+    int produced[RES_COUNT], consumed[RES_COUNT], wasted[RES_COUNT];
+    TradeLine bought[RES_COUNT], sold[RES_COUNT];
+    Stop stopped[REPORT_STOPS];
+    int stopped_count;
+    /* Prices for next season, and the change from this one. */
+    int price[RES_COUNT], price_change[RES_COUNT];
+    struct {
+        int before, after, born, arrived, left;
+        int food_needed, food_eaten, workers, employed;
+        bool striking;
+        int mood;
+        /* Mood reasons, e.g. "well fed +10". */
+        char reasons[4][40];
+        int reason_count;
+    } colonists;
+    int pollution;
+    struct {
+        int roads, used, capacity;
+    } freight[REPORT_FREIGHT];
+    int freight_count;
+} SeasonReport;
+
+/* A player in the world. Every faction of a kind runs the same rules; the
+ * player's is just the one whose orders come from the screen. */
+typedef struct {
+    bool used;
+    char name[NAME_LEN];
+    uint32_t color; /* 0xRRGGBB */
+    bool ai;
+    bool gone;
+    int credits;
+    int population;
+    int mood; /* 0 to 100 */
+    int pollution;
+    /* Tile index of its seat. */
+    int capital;
+    MarketOrder orders[RES_COUNT];
+    /* Buildings placed this turn, reported as finished when it ends. */
+    uint8_t built[BUILT_MAX];
+    int built_count;
+    int salvaged;
+} Faction;
+
+typedef struct {
+    /* Current price of each good (fractional; trades use the rounded value). */
+    double prices[RES_COUNT];
+    /* The last seasons' prices, oldest first. */
+    float history[RES_COUNT][MARKET_HISTORY];
+    int history_len;
+    /* What every faction made and used last season: what prices drift toward. */
+    int made[RES_COUNT], used[RES_COUNT];
+    /* Goods used up this season outside production, such as parts for upgrades. */
+    int spent[RES_COUNT];
+} Market;
+
+typedef struct {
+    World world;
+    uint32_t rng;
+    /* Seasons played; 0 is spring of year 1. */
+    int turn;
+    /* The faction played from the screen. */
+    int player;
+    int faction_count;
+    Faction factions[FACTION_MAX];
+    Market market;
+    /* The player's last season. */
+    SeasonReport report;
+    bool has_report;
+} Game;
+
+/* --- Setting up ----------------------------------------------------------- */
+
+void game_new(Game *g, uint32_t seed);
+/* Lays richness and rare finds into the map; none near `avoid` (landing sites). */
+void place_deposits(World *w, const int *avoid, int avoid_count);
+/* A number in [0, 1) from the game's own dice. */
+double game_rand(Game *g);
+
+static inline Faction *player(Game *g) { return &g->factions[g->player]; }
+static inline const Faction *player_c(const Game *g) { return &g->factions[g->player]; }
+
+const char *season_name(int turn);
+static inline int year_of(int turn) { return turn / 4 + 1; }
+
+/* --- Land, sight and surveys -------------------------------------------------- */
+
+/* Whether faction f knows what lies in the ground of a hex. */
+static inline bool knows(const Game *g, int index, int f) { return (g->world.tiles[index].surveyed >> f) & 1; }
+void reveal_area(Game *g, int f, int index, int radius);
+/* Fills out[] (one byte per tile) with 1 where faction f sees now. */
+void fog_visible(const Game *g, int f, uint8_t *out);
+/* Marks what every faction sees now as explored. */
+void fog_look(Game *g);
+
+/* Hexes from a tile to the faction's nearest centre (capital or outpost). */
+int centre_distance(const Game *g, int index, int f);
+int claim_price(const Game *g, int index, int f);
+/* The claim a building or road there also costs, if the hex isn't yours yet. */
+int claim_cost(const Game *g, int index, int f);
+
+/* --- Buildings ---------------------------------------------------------------- */
+
+/* What a building needs and makes on a hex, with its ground, richness,
+ * tier and neighbour bonuses. */
+typedef struct {
+    int crew;
+    int inputs[RES_COUNT];
+    int outputs[RES_COUNT];
+    /* Of the outputs, how much comes from neighbour bonuses. */
+    int bonus[RES_COUNT];
+    int trade_capacity;
+    int pollution;
+} Recipe;
+
+void recipe_for(const Game *g, int index, int building, int tier, int owner, Recipe *out);
+void recipe_at(const Game *g, int index, Recipe *out);
+/* The rare good an extractor on this hex would make, or -1. */
+int rare_good(const Game *g, int index);
+int housing(const Game *g, int f);
+
+/* --- The season's work -------------------------------------------------------- */
+
+#define NET_MAX 256
+#define SITE_MAX 1024
+#define DEPOT_MAX 64
+#define FREIGHT_UNLIMITED (1 << 29)
+
+enum { ST_NONE, ST_RUNNING, ST_PAUSED, ST_STOPPED };
+
+/* A network: buildings next to each other or joined by roads. Goods and
+ * power move inside it and not between networks. Its sites are groups of
+ * touching buildings; goods moving between sites use road freight. */
+typedef struct {
+    int first_site, site_count;
+    int roads;
+    int capacity;
+    int power;
+    int freight_used;
+    int made[RES_COUNT], used[RES_COUNT];
+} Net;
+
+/* One faction's working season: the same code runs it and forecasts it. */
+typedef struct {
+    int faction;
+    int16_t net_of[MAP_MAX_TILES];  /* network of a building or road tile, or -1 */
+    int16_t site_of[MAP_MAX_TILES]; /* site of a building, or -1 */
+    int net_count;
+    Net nets[NET_MAX];
+    int site_count;
+    int site_net[SITE_MAX];
+    int site_first[SITE_MAX]; /* where the site keeps its goods */
+    int pools[SITE_MAX][RES_COUNT];
+    /* Each building's state, and why it stopped (index into stops). */
+    uint8_t state[MAP_MAX_TILES];
+    int16_t stop_of[MAP_MAX_TILES];
+    int stop_count;
+    Stop stops[SITE_MAX];
+    /* Working trade depots and how much each can move. */
+    int depot_count;
+    struct {
+        int tile, capacity;
+    } depots[DEPOT_MAX];
+    int workers, colonist_workers, employed;
+    bool striking;
+    int produced[RES_COUNT], consumed[RES_COUNT];
+    int pollution;
+    int food_needed, food_eaten;
+} Production;
+
+/* Groups the faction's buildings and roads into networks and sites. */
+void find_networks(const Game *g, int f, Production *p);
+/* The working part of a season. Reads the game and changes nothing. */
+void produce(const Game *g, int f, Production *p);
+/* How much of a good a network holds now (power: spare). */
+int net_total(const Production *p, int net, int r);
+
+/* What the coming season looks like if the turn ended now. */
+typedef struct {
+    Production p;
+    int idle;
+    int stock_now[RES_COUNT], stock_after[RES_COUNT], net[RES_COUNT];
+    /* What buy orders bring in at the start of the season. */
+    TradeLine bought[RES_COUNT];
+} Forecast;
+
+/* Forecasts the player's season. `scratch` is a game-sized workspace. */
+void forecast(const Game *g, Forecast *out, Game *scratch);
+/* Spare power or goods in the networks a building on this hex would join. */
+int spare_near(const Game *g, const Production *p, int index, int r);
+/* Goods stored by a faction across all its land. */
+void total_stock(const Game *g, int f, int out[RES_COUNT]);
+
+/* --- The market --------------------------------------------------------------- */
+
+/* The price the next unit trades at. */
+int trade_price(const Market *m, int r);
+int sell_price(const Game *g, int f, int market_price);
+int buy_price(const Game *g, int f, int market_price);
+/* A new side of an order from the screen: its limit a little either side of today's price. */
+OrderSide default_side(const Market *m, int r, bool buy);
+double balance_price(int r, int made, int used);
+/* What selling up to `units` would bring if the faction sold alone, down to `limit`. */
+void preview_sale(const Game *g, int f, int r, int units, int limit, int *sold, int *credits, int *after);
+
+/* --- The turn ------------------------------------------------------------------- */
+
+/* Runs one season in place. */
+void end_turn(Game *g);
+
+/* --- Actions -------------------------------------------------------------------- */
+
+/* Each can_* returns NULL if the move is allowed, or why not. The
+ * matching action does nothing and returns the same reason if refused. */
+int build_cost(const Game *g, int building, int f);
+int build_price(const Game *g, int index, int building, int f);
+const char *can_build(const Game *g, int index, int building, int f);
+const char *do_build(Game *g, int index, int building, int f);
+
+int road_price(const Game *g, int index, int f);
+const char *can_build_road(const Game *g, int index, int f);
+const char *do_build_road(Game *g, int index, int f);
+const char *can_upgrade_road(const Game *g, int index, int f);
+const char *do_upgrade_road(Game *g, int index, int f);
+
+/* The next tier's cost; false if none. */
+bool upgrade_cost(const Game *g, int index, int *credits, int *parts);
+const char *can_upgrade(const Game *g, int index, int f);
+const char *do_upgrade(Game *g, int index, int f);
+
+int demolish_refund(const Game *g, int index);
+const char *can_demolish(const Game *g, int index, int f);
+const char *do_demolish(Game *g, int index, int f);
+
+const char *can_survey(const Game *g, int index, int f);
+const char *do_survey(Game *g, int index, int f);
+const char *can_salvage(const Game *g, int index, int f);
+const char *do_salvage(Game *g, int index, int f);
+const char *can_claim(const Game *g, int index, int f);
+const char *do_claim(Game *g, int index, int f);
+const char *can_pause(const Game *g, int index, int f);
+const char *do_set_paused(Game *g, int index, bool paused, int f);
+void do_set_order(Game *g, int r, MarketOrder order, int f);
+
+#endif

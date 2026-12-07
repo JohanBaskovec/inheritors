@@ -1,0 +1,279 @@
+/* Setting up a campaign, and the rules about land, sight and the ground. */
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "game.h"
+#include "hex.h"
+#include "util.h"
+
+static const char *SEASONS[4] = {"Spring", "Summer", "Autumn", "Winter"};
+const char *season_name(int turn) { return SEASONS[turn % 4]; }
+
+double game_rand(Game *g) {
+    Rng r = {g->rng};
+    double v = rng_next(&r);
+    g->rng = r.state;
+    return v;
+}
+
+/* --- What lies in the ground ------------------------------------------------- */
+
+/* Smooth noise for richness, so rich and poor ground come in patches. */
+static void patches(uint32_t seed, int width, int height, double *out) {
+    Rng rng = rng_make(seed ^ 0x51edu);
+    const int cell = 3;
+    int gw = (int)ceil(width / (double)cell) + 2;
+    int gh = (int)ceil(height / (double)cell) + 2;
+    double *grid = malloc(sizeof(double) * gw * gh);
+    for (int k = 0; k < gw * gh; k++) grid[k] = rng_next(&rng);
+    for (int row = 0; row < height; row++) {
+        for (int col = 0; col < width; col++) {
+            double x = (col + 0.5 * (row & 1)) / cell;
+            double y = (row * 0.866) / cell;
+            int x0 = (int)floor(x), y0 = (int)floor(y);
+            double tx = x - x0, ty = y - y0;
+#define G(a, b) grid[(b) * gw + (a)]
+            out[row * width + col] = (G(x0, y0) * (1 - tx) + G(x0 + 1, y0) * tx) * (1 - ty) +
+                                     (G(x0, y0 + 1) * (1 - tx) + G(x0 + 1, y0 + 1) * tx) * ty;
+#undef G
+        }
+    }
+    free(grid);
+}
+
+static bool near_any(const World *w, int i, const int *avoid, int n, int r) {
+    for (int k = 0; k < n; k++) {
+        if (avoid[k] >= 0 && hex_distance_i(i, avoid[k], w->width) <= r) return true;
+    }
+    return false;
+}
+
+void place_deposits(World *w, const int *avoid, int avoid_count) {
+    int n = world_size(w);
+    double *rich = malloc(sizeof(double) * n);
+    patches(w->seed, w->width, w->height, rich);
+    for (int i = 0; i < n; i++) {
+        Tile *t = &w->tiles[i];
+        if (t->terrain == TERRAIN_FOREST) continue;
+        if (rich[i] > RICH_ABOVE) t->rich = RICH_RICH;
+        /* Every house lands on fair ground: none of it poor. */
+        else if (rich[i] < POOR_BELOW && !near_any(w, i, avoid, avoid_count, LAND_START_RADIUS)) t->rich = RICH_POOR;
+    }
+    free(rich);
+    Rng rng = rng_make(w->seed ^ 0x7a11u);
+    double scale = (double)n / (48 * 32);
+    int *options = malloc(sizeof(int) * n);
+    for (int kind = RARE_CRYSTAL; kind < RARE_COUNT; kind++) {
+        const RareDef *def = &RARES[kind];
+        int count = 0;
+        for (int i = 0; i < n; i++) {
+            const Tile *t = &w->tiles[i];
+            if ((def->terrain & TBIT(t->terrain)) && !t->rare && !t->building && !near_any(w, i, avoid, avoid_count, 2)) options[count++] = i;
+        }
+        int want = (int)js_round(def->count * scale);
+        if (want < 1) want = 1;
+        for (int k = 0; k < want && count; k++) {
+            int pick = (int)floor(rng_next(&rng) * count);
+            w->tiles[options[pick]].rare = (uint8_t)kind;
+            memmove(&options[pick], &options[pick + 1], sizeof(int) * (count - pick - 1));
+            count--;
+        }
+    }
+    free(options);
+}
+
+int rare_good(const Game *g, int index) {
+    int r = g->world.tiles[index].rare;
+    return r ? RARES[r].resource : -1;
+}
+
+/* --- A new campaign ------------------------------------------------------------ */
+
+static void new_house(Game *g, int f, const char *name, uint32_t color, bool ai, int seat) {
+    Faction *h = &g->factions[f];
+    memset(h, 0, sizeof *h);
+    h->used = true;
+    strncpy(h->name, name, NAME_LEN - 1);
+    h->color = color;
+    h->ai = ai;
+    h->credits = HOUSE_START_CREDITS;
+    h->population = HOUSE_START_POPULATION;
+    h->mood = HOUSE_START_MOOD;
+    h->capital = seat;
+    /* Every house starts out selling its alloy, whatever the price. */
+    h->orders[RES_ALLOY].sell = (OrderSide){true, 1, 0, 0};
+    if (f >= g->faction_count) g->faction_count = f + 1;
+    World *w = &g->world;
+    /* The landed ships: a generator and the food they brought. */
+    w->tiles[seat].building = B_GENERATOR;
+    w->tiles[seat].owner = (int8_t)f;
+    w->tiles[seat].stock[RES_FOOD] = HOUSE_START_FOOD;
+    /* The open land around the landing is the house's, and the ships surveyed it. */
+    for (int i = 0; i < world_size(w); i++) {
+        if (hex_distance_i(i, seat, w->width) > LAND_START_RADIUS) continue;
+        w->tiles[i].surveyed |= (uint8_t)(1u << f);
+        if (w->tiles[i].owner == NO_OWNER && w->tiles[i].terrain != TERRAIN_FOREST) w->tiles[i].owner = (int8_t)f;
+    }
+}
+
+void game_new(Game *g, uint32_t seed) {
+    memset(g, 0, sizeof *g);
+    world_generate(&g->world, seed, MAP_WIDTH, MAP_HEIGHT);
+    g->rng = seed ^ 0x9e3779b9u;
+    g->player = 0;
+    new_house(g, 0, "Your house", 0xffb347, false, g->world.landing);
+    int seats[FACTION_MAX];
+    for (int f = 0; f < g->faction_count; f++) seats[f] = g->factions[f].capital;
+    place_deposits(&g->world, seats, g->faction_count);
+    for (int r = 0; r < RES_COUNT; r++) {
+        if (!res_traded(r)) continue;
+        g->market.prices[r] = RESOURCES[r].base_price;
+        g->market.history[r][0] = (float)RESOURCES[r].base_price;
+    }
+    g->market.history_len = 1;
+    fog_look(g);
+}
+
+/* --- Land and sight ------------------------------------------------------------ */
+
+void reveal_area(Game *g, int f, int index, int radius) {
+    World *w = &g->world;
+    for (int i = 0; i < world_size(w); i++) {
+        if (hex_distance_i(i, index, w->width) <= radius) w->tiles[i].surveyed |= (uint8_t)(1u << f);
+    }
+}
+
+/* The capital, if still held, and every outpost: where claims are priced from. */
+static int centres(const Game *g, int f, int *out) {
+    const World *w = &g->world;
+    int n = 0, cap = g->factions[f].capital;
+    if (cap >= 0 && w->tiles[cap].owner == f) out[n++] = cap;
+    for (int i = 0; i < world_size(w) && n < 64; i++) {
+        if (w->tiles[i].building == B_OUTPOST && w->tiles[i].owner == f) out[n++] = i;
+    }
+    return n;
+}
+
+int centre_distance(const Game *g, int index, int f) {
+    int c[64];
+    int n = centres(g, f, c), best = 0;
+    for (int k = 0; k < n; k++) {
+        int d = hex_distance_i(index, c[k], g->world.width);
+        if (k == 0 || d < best) best = d;
+    }
+    return best;
+}
+
+int claim_price(const Game *g, int index, int f) {
+    return LAND_CLAIM_BASE + LAND_CLAIM_PER_HEX * centre_distance(g, index, f);
+}
+
+int claim_cost(const Game *g, int index, int f) {
+    return g->world.tiles[index].owner == f ? 0 : claim_price(g, index, f);
+}
+
+void fog_visible(const Game *g, int f, uint8_t *out) {
+    const World *w = &g->world;
+    int n = world_size(w);
+    static int8_t range[MAP_MAX_TILES];
+    static int queue[LAND_CENTRE_SIGHT + 1][MAP_MAX_TILES];
+    int qlen[LAND_CENTRE_SIGHT + 1] = {0};
+    const int top = LAND_CENTRE_SIGHT > LAND_SIGHT ? LAND_CENTRE_SIGHT : LAND_SIGHT;
+    memset(range, -1, (size_t)n);
+#define SEED(i, r)                         \
+    do {                                   \
+        if (range[i] < (r)) {              \
+            range[i] = (int8_t)(r);        \
+            queue[r][qlen[r]++] = (i);     \
+        }                                  \
+    } while (0)
+    for (int i = 0; i < n; i++) {
+        if (w->tiles[i].owner == f) SEED(i, LAND_SIGHT);
+    }
+    int c[64];
+    int nc = centres(g, f, c);
+    for (int k = 0; k < nc; k++) SEED(c[k], LAND_CENTRE_SIGHT);
+    for (int r = top; r > 0; r--) {
+        for (int q = 0; q < qlen[r]; q++) {
+            int i = queue[r][q];
+            if (range[i] != r) continue;
+            int nb[6], m = hex_neighbors(i, w->width, w->height, nb);
+            for (int k = 0; k < m; k++) SEED(nb[k], r - 1);
+        }
+    }
+#undef SEED
+    for (int i = 0; i < n; i++) out[i] = range[i] >= 0;
+}
+
+void fog_look(Game *g) {
+    static uint8_t vis[MAP_MAX_TILES];
+    for (int f = 0; f < g->faction_count; f++) {
+        if (!g->factions[f].used || g->factions[f].gone) continue;
+        fog_visible(g, f, vis);
+        for (int i = 0; i < world_size(&g->world); i++) {
+            if (vis[i]) g->world.tiles[i].explored |= (uint8_t)(1u << f);
+        }
+    }
+}
+
+/* --- What buildings need and make ------------------------------------------------- */
+
+static bool draws_on_ground(int b) { return b == B_MINE || b == B_PURIFIER || b == B_HYDROPONICS || b == B_EXTRACTOR; }
+
+void recipe_for(const Game *g, int index, int building, int tier, int owner, Recipe *out) {
+    const World *w = &g->world;
+    const Tile *tile = &w->tiles[index];
+    const BuildingDef *def = &BUILDINGS[building];
+    const TierDef *t = &TIERS[def->upgradable ? tier : TIER_MANUAL];
+    memset(out, 0, sizeof *out);
+    double richness = 1;
+    if (draws_on_ground(building) && tile->rich == RICH_POOR) richness = RICH_POOR_FACTOR;
+    if (draws_on_ground(building) && tile->rich == RICH_RICH) richness = RICH_RICH_FACTOR;
+    int rare = def->deposit ? rare_good(g, index) : -1;
+    for (int r = 0; r < RES_COUNT; r++) {
+        int need = def->inputs[r];
+        if (need) out->inputs[r] = (int)js_round(need * (r == RES_POWER ? t->power : t->output));
+        int base = r == rare ? EXTRACTOR_OUTPUT : def->outputs[r];
+        int ground = base + terrain_yield(tile->terrain, building, r);
+        int make = (int)js_round((ground > 0 ? ground : 0) * richness);
+        if (make) out->outputs[r] = (int)js_round(make * t->output);
+    }
+    out->inputs[RES_PARTS] += t->upkeep_parts;
+    if (def->bonus_neighbor) {
+        int nb[6], m = hex_neighbors(index, w->width, w->height, nb), count = 0;
+        for (int k = 0; k < m; k++) count += w->tiles[nb[k]].building == def->bonus_neighbor && w->tiles[nb[k]].owner == owner;
+        if (count > def->bonus_max) count = def->bonus_max;
+        for (int r = 0; r < RES_COUNT; r++) {
+            int extra = def->bonus[r] * count;
+            out->bonus[r] = extra;
+            out->outputs[r] += extra;
+        }
+    }
+    out->crew = (int)ceil(def->crew * t->crew);
+    out->trade_capacity = (int)js_round(def->trade_capacity * t->output);
+    out->pollution = t->pollution;
+}
+
+void recipe_at(const Game *g, int index, Recipe *out) {
+    const Tile *t = &g->world.tiles[index];
+    recipe_for(g, index, t->building, t->tier, t->owner, out);
+}
+
+int housing(const Game *g, int f) {
+    int homes = HOUSE_BASE_HOUSING;
+    for (int i = 0; i < world_size(&g->world); i++) {
+        const Tile *t = &g->world.tiles[i];
+        if (t->building && t->owner == f) homes += BUILDINGS[t->building].housing;
+    }
+    return homes;
+}
+
+void total_stock(const Game *g, int f, int out[RES_COUNT]) {
+    memset(out, 0, sizeof(int) * RES_COUNT);
+    for (int i = 0; i < world_size(&g->world); i++) {
+        const Tile *t = &g->world.tiles[i];
+        if (t->owner != f) continue;
+        for (int r = 0; r < RES_COUNT; r++) out[r] += t->stock[r];
+    }
+}

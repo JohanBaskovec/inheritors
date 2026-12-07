@@ -1,0 +1,103 @@
+#ifndef INH_APP_H
+#define INH_APP_H
+
+#include <SDL3/SDL.h>
+
+#include "game.h"
+#include "mapview.h"
+#include "ui.h"
+
+enum { TAB_WORLD, TAB_INDUSTRY, TAB_MARKET, TAB_COUNT };
+
+/* What a button does. */
+enum {
+    A_NONE,
+    A_TAB,
+    A_END_TURN,
+    A_UNDO,
+    A_CLOSE_SHEET,
+    A_BUILD,
+    A_ROAD,
+    A_UPGRADE_ROAD,
+    A_UPGRADE,
+    A_PAUSE,
+    A_RESUME,
+    A_DEMOLISH,
+    A_SURVEY,
+    A_SALVAGE,
+    A_CLAIM,
+    A_REPORT_CLOSE,
+    A_REPORT_OPEN,
+    A_GOTO,
+    A_MARKET_OPEN,
+    A_ORDER,
+    A_MENU,
+    A_MENU_CLOSE,
+    A_NEW_GAME,
+    A_RESET_TURN,
+    A_TOAST_CLOSE,
+};
+
+/* Market order buttons pack the good, side, field and step into one number. */
+enum { OF_ON, OF_LIMIT, OF_STOCK, OF_PER };
+#define ORDER_ARG(res, buy, field, up) (((res) << 6) | ((buy) << 5) | ((field) << 2) | (up))
+
+#define UNDO_MAX 40
+
+typedef struct {
+    SDL_Window *window;
+    SDL_Renderer *renderer;
+    Ui ui;
+    MapView map;
+
+    Game *game;
+    /* Workspace for forecasts. */
+    Game *scratch;
+    /* Moves this season can be taken back; the start of the season is kept for a reset. */
+    Game *undo[UNDO_MAX];
+    int undo_count;
+    Game *turn_start;
+    /* What the season will do, and what the player sees now: redone after every move. */
+    Forecast *fc;
+    uint8_t visible[MAP_MAX_TILES];
+
+    int tab;
+    int selected;
+    bool show_report, show_menu;
+    int market_open;
+    char toast[320];
+
+    int width, height; /* pixels */
+    float density;     /* pixels per window point */
+    bool dirty;
+    bool loaded;
+    /* Debug: save the first frame to this file and quit. */
+    const char *screenshot;
+
+    /* One pointer (mouse, or the first finger): pan, tap, press, scroll. */
+    bool down, on_ui, dragged;
+    float down_x, down_y, last_x, last_y;
+    Uint64 last_ticks;
+    float scroll_dy;
+    /* Keep drawing until then: scrolling glides on. */
+    Uint64 animate_until;
+    /* Two fingers: pinch to zoom. */
+    int fingers;
+    SDL_FingerID finger_id[2];
+    SDL_FPoint finger[2];
+} App;
+
+/* screens.c */
+void app_layout(App *a);
+void app_press(App *a, int action, int arg);
+/* Recomputes what depends on the game after it changed. */
+void app_refresh(App *a);
+
+/* main.c */
+void app_save(App *a);
+void app_new_game(App *a, uint32_t seed);
+uint32_t app_fresh_seed(void);
+/* Centres the map on a hex, a little above the middle so a sheet leaves it in view. */
+void app_focus(App *a, int index);
+
+#endif

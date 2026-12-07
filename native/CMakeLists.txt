@@ -22,6 +22,10 @@ if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 add_library(inh_core STATIC
+  src/core/actions.c
+  src/core/data.c
+  src/core/economy.c
+  src/core/game.c
   src/core/hex.c
   src/core/mapgen.c
   src/core/rng.c
@@ -35,7 +39,7 @@ endif()
 
 if(INH_BUILD_TESTS)
   enable_testing()
-  add_executable(test_core tests/test_core.c)
+  add_executable(test_core tests/test_core.c tests/test_economy.c)
   target_link_libraries(test_core PRIVATE inh_core)
   target_compile_options(test_core PRIVATE ${INH_WARNINGS})
   add_test(NAME core COMMAND test_core)
@@ -53,6 +57,7 @@ include(cmake/Deps.cmake)
 set(APP_SOURCES
   src/app/main.c
   src/app/mapview.c
+  src/app/screens.c
   src/app/ui.c
 )
 
@@ -72,6 +77,8 @@ if(EMSCRIPTEN)
   set_target_properties(${APP} PROPERTIES SUFFIX ".html" OUTPUT_NAME "index")
   target_link_options(${APP} PRIVATE
     -sALLOW_MEMORY_GROWTH=1
+    -lidbfs.js
+    -sEXPORTED_RUNTIME_METHODS=UTF8ToString
     "--preload-file=${CMAKE_CURRENT_SOURCE_DIR}/assets@/assets"
     "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html"
   )
