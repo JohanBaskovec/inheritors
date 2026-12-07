@@ -1,6 +1,7 @@
 import { faction, holdings, newFaction, player } from './factions';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { HOUSES, HOUSE_BY_ID } from '../data/houses';
+import { FACTIONS } from '../data/factions';
 import { LAW_EFFECTS } from '../data/laws';
 import { POLITICS } from '../data/politics';
 import { yearlyDeathChance } from './dynasty';
@@ -18,19 +19,11 @@ function addPerson(state: GameState, house: string, age: number, rand: () => num
   return c;
 }
 
-/** What a holding is, by the hex it stands on. */
-function holdingKind(state: GameState, index: number, k: number): BuildingId | null {
-  const t = state.tiles[index].terrain;
-  if (t === 'rock') return 'mine';
-  if (t === 'ice') return 'purifier';
-  if (t === 'plains') return k % 2 ? 'smelter' : 'hydroponics';
-  return null;
-}
-
 /**
  * Seats the four rival houses on the map, away from the player's buildings
- * and each other: a hall and up to two holdings each. Also gives each house
- * a head and an heir.
+ * and each other. Each lands like you: a hall for its ship, the same first
+ * buildings, colonists, credits and stores. Also gives each house a head and
+ * an heir.
  */
 export function newRivals(state: GameState, rand: () => number) {
   const { width, height } = state;
@@ -60,21 +53,28 @@ export function newRivals(state: GameState, rand: () => number) {
     if (seat >= 0) {
       seats.push(seat);
       placeHolding(state, house.id, seat, 'hall');
+      // Landed like you: the hall is its ship, with the same first buildings and stores.
       const around = neighbors(seat, width, height).filter((n) => !state.tiles[n].building && !state.tiles[n].road && !state.tiles[n].owner);
-      for (let k = 0; k < 2 && around.length; k++) {
-        const n = around.splice(Math.floor(rand() * around.length), 1)[0];
-        const kind = holdingKind(state, n, k);
-        if (!kind || !BUILDINGS[kind].terrain.includes(state.tiles[n].terrain)) continue;
-        placeHolding(state, house.id, n, kind);
+      const rules = FACTIONS.house;
+      for (const b of rules.startingBuildings) {
+        const n = around.find((i) => BUILDINGS[b].terrain.includes(state.tiles[i].terrain));
+        if (n === undefined) continue;
+        around.splice(around.indexOf(n), 1);
+        placeHolding(state, house.id, n, b);
       }
+      state.tiles[seat].stock = { ...rules.startingStock };
     }
     const lead = addPerson(state, house.id, 35 + Math.floor(rand() * 26), rand);
     const heir = addPerson(state, house.id, Math.max(4, ageOf(lead, state.turn) - 22 - Math.floor(rand() * 8)), rand, lead);
-    const [lo, hi] = P.startingWealth;
     r.headId = lead.id;
     r.heirId = heir.id;
-    r.credits = Math.round(lo + rand() * (hi - lo));
-    r.army.troops = Math.round(P.startingTroops + house.aggression * P.troopsPerAggression);
+    r.credits = FACTIONS.house.startingCredits;
+    r.population = FACTIONS.house.startingPopulation;
+    r.influence = POLITICS.startingInfluence;
+    r.orders = { alloy: { mode: 'sell', amount: 0 } };
+    // Facing the Weave, they come down armed; among houses, they recruit as they grow.
+    const troops = Math.round(P.startingTroops + house.aggression * P.troopsPerAggression);
+    r.army.troops = player(state).kind === 'weave' ? troops : Math.round(troops * P.landedTroopShare);
   }
 }
 
@@ -95,11 +95,16 @@ export function rivalHead(state: GameState, houseId: string): Character | undefi
   return charById(state, faction(state, houseId)?.headId ?? null);
 }
 
-/** Council seats: 1, plus wealth and holdings, less any scandal; at most the cap. */
+/**
+ * Council seats, counted as for you: 1, plus wealth, buildings and halls taken
+ * from others, less any scandal; at most the cap.
+ */
 export function rivalSeats(state: GameState, houseId: string): number {
   const r = rival(state, houseId);
   if (!r) return 0;
-  const n = 1 + Math.floor(r.credits / POLITICS.creditsPerSeat) + Math.floor(holdings(state, houseId).length / POLITICS.holdingsPerSeat) - (r.scandal > 0 ? P.scandalSeats : 0);
+  const held = holdings(state, houseId);
+  const halls = held.filter((h) => h.kind === 'hall' && h.index !== r.capital).length;
+  const n = 1 + Math.floor(Math.max(0, r.credits) / POLITICS.creditsPerSeat) + Math.floor(held.length / POLITICS.buildingsPerSeat) + halls - (r.scandal > 0 ? P.scandalSeats : 0);
   return Math.max(1, Math.min(POLITICS.seatCap, n));
 }
 
@@ -128,6 +133,12 @@ export function aggression(state: GameState, houseId: string): number {
   return Math.max(0, Math.min(1, a));
 }
 
+/** Troops a house wants: its agenda and temper, growing with its colony. */
+export function troopTarget(state: GameState, houseId: string): number {
+  const grown = Math.min(1, holdings(state, houseId).length / P.fullTroopsAt);
+  return Math.round((P.startingTroops + aggression(state, houseId) * P.troopsPerAggression) * grown);
+}
+
 /**
  * One season for the rival houses and the council's purse: income, troops,
  * scandals fading, heads aging and dying. Returns news lines.
@@ -144,8 +155,9 @@ export function rivalSeason(state: GameState, rand: () => number): string[] {
     const r = rival(state, house.id);
     if (!r) continue;
     const seats = rivalSeats(state, house.id);
-    r.credits += P.incomeBase + P.incomePerHolding * holdings(state, house.id).length + dividend * seats + Math.floor(rand() * P.incomeRandom) - r.army.troops * P.troopUpkeep;
-    const target = Math.round(P.startingTroops + aggression(state, house.id) * P.troopsPerAggression);
+    // Income comes from its colony's season; here it gets its dividend and pays its troops.
+    r.credits += dividend * seats - r.army.troops * P.troopUpkeep;
+    const target = troopTarget(state, house.id);
     if (r.army.troops < target && r.credits > P.recruitAbove) {
       const n = Math.min(3, target - r.army.troops);
       r.army.troops += n;

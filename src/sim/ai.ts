@@ -1,0 +1,280 @@
+import { BUILDINGS, type BuildingId } from '../data/buildings';
+import { COLONISTS } from '../data/colonists';
+import { FACTIONS } from '../data/factions';
+import { HOUSE_BY_ID, type Product } from '../data/houses';
+import { AI } from '../data/ai';
+import { POLITICS } from '../data/politics';
+import { ROADS } from '../data/transport';
+import { build, buildCost, buildRoad, canUpgrade, inPlaceActions, roadCost, setOrder, upgrade, upgradeCost, upgradeRoad, type ActionResult } from './actions';
+import { villageBlock } from './clans';
+import { neighbors } from './hex';
+import { holdings, homeGroundOf } from './factions';
+import { tradePrice } from './market';
+import { findNetworks, networkOf, networkStock } from './network';
+import { housing, recipeAt } from './recipe';
+import type { GameState, MarketOrder, Stock } from './state';
+
+/**
+ * The computer's hand for a house. It plays with the same actions as you
+ * (build, roads, rail, market orders) and reads only what you can read: its
+ * own buildings, its stores, and the map. Each season, before the colony
+ * works, it fixes what is short (power, food, homes, trade) and then grows
+ * the lines of production its agenda favours.
+ */
+
+/** What a faction's buildings would make and use if every one ran, and the crew they need. */
+export function colonyPlan(s: GameState, fid: string) {
+  const made: Stock = {};
+  const used: Stock = {};
+  let crew = 0;
+  let trade = 0;
+  s.tiles.forEach((t, i) => {
+    if (!t.building || t.owner !== fid || t.paused) return;
+    const r = recipeAt(s, i);
+    crew += r.crew;
+    trade += r.tradeCapacity;
+    for (const [k, v] of Object.entries(r.outputs)) made[k as keyof Stock] = (made[k as keyof Stock] ?? 0) + v;
+    for (const [k, v] of Object.entries(r.inputs)) used[k as keyof Stock] = (used[k as keyof Stock] ?? 0) + v;
+  });
+  return { made, used, crew, trade };
+}
+
+const spare = (p: ReturnType<typeof colonyPlan>, r: keyof Stock) => (p.made[r] ?? 0) - (p.used[r] ?? 0);
+
+/** The next building one line of production needs. */
+function nextFor(product: Product, p: ReturnType<typeof colonyPlan>): BuildingId {
+  switch (product) {
+    case 'alloy':
+      return spare(p, 'ore') < BUILDINGS.smelter.inputs.ore! ? 'mine' : 'smelter';
+    case 'parts':
+      return spare(p, 'alloy') < BUILDINGS.fabricator.inputs.alloy! ? nextFor('alloy', p) : 'fabricator';
+    case 'food':
+      return spare(p, 'water') < BUILDINGS.hydroponics.inputs.water! ? 'purifier' : 'hydroponics';
+  }
+}
+
+export function focusOf(fid: string): Product[] {
+  return HOUSE_BY_ID[fid]?.focus ?? ['alloy'];
+}
+
+/** Credits a house keeps back for its troops' pay. */
+export function reserveOf(s: GameState, fid: string): number {
+  return AI.reserve + s.factions[fid].army.troops * POLITICS.rivals.troopUpkeep * AI.upkeepSeasons;
+}
+
+/**
+ * What the colony wants built, most pressing first. The planner places the
+ * first it can; one it can't place (no rock in reach, say) gives way to the
+ * next, and food is always the last resort.
+ */
+export function wants(s: GameState, fid: string): BuildingId[] {
+  const f = s.factions[fid];
+  const p = colonyPlan(s, fid);
+  const homes = housing(s, FACTIONS[f.kind].baseHousing, fid);
+  const foodNeed = Math.ceil(f.population * COLONISTS.foodPerColonist);
+  const count = (id: BuildingId) => s.tiles.filter((t) => t.building === id && t.owner === fid).length;
+  const freeCrew = f.population - p.crew;
+  const focus = linesOf(s, fid, p);
+  const out: BuildingId[] = [];
+  const want = (id: BuildingId) => {
+    if (!out.includes(id)) out.push(id);
+  };
+  if (spare(p, 'power') < 0) want('generator');
+  if (!count('depot')) want('depot');
+  // One working line of its first product before anything else.
+  const first = focus[0];
+  if (first !== 'food' && !(p.made[first] ?? 0)) want(nextFor(first, p));
+  // Feed everyone, then grow.
+  if ((p.made.food ?? 0) < foodNeed + (first === 'food' ? AI.foodToSell : 0) && freeCrew >= 1) want(nextFor('food', p));
+  if (f.population >= homes - 1 && (p.made.food ?? 0) >= foodNeed + 1) want('habitat');
+  if (freeCrew < 2) return out;
+  if (spare(p, 'power') < AI.spareStart) want('generator');
+  // Enough depots for what it sells.
+  const selling = (p.made.alloy ?? 0) - (p.used.alloy ?? 0) + (p.made.parts ?? 0) + Math.max(0, spare(p, 'food') - foodNeed);
+  if (selling > p.trade) want('depot');
+  // Grow its products in turn, the one it has least of first; food if nothing else fits.
+  const amount = (x: Product) => (x === 'food' ? spare(p, 'food') - foodNeed : (p.made[x] ?? 0) * (x === 'parts' ? AI.partsWeight : 1));
+  for (const x of [...focus].sort((a, b) => amount(a) - amount(b))) want(nextFor(x, p));
+  want(nextFor('food', p));
+  return out;
+}
+
+/** Whether there is land in reach for a building, whatever it costs. */
+function inReach(s: GameState, fid: string, id: BuildingId): boolean {
+  return place(s, fid, id, { budget: Infinity, probe: true }) !== null;
+}
+
+/** Its agenda's lines of production that it can build here; food if none. */
+export function linesOf(s: GameState, fid: string, p = colonyPlan(s, fid)): Product[] {
+  const lines = focusOf(fid).filter((x) => (x === 'food' ? true : (p.made[x] ?? 0) > 0 || inReach(s, fid, nextFor(x, p))));
+  return lines.length ? lines : ['food'];
+}
+
+/** The building the colony wants most, or null to wait. */
+export function decide(s: GameState, fid: string): BuildingId | null {
+  return wants(s, fid)[0] ?? null;
+}
+
+/**
+ * Builds a building next to the faction's main network, laying roads toward
+ * the terrain it needs. Searches outward over free land only: it never passes
+ * through another faction's hexes, villages or forest.
+ */
+export function place(
+  s: GameState,
+  fid: string,
+  id: BuildingId,
+  opts: { from?: number[]; maxRoad?: number; budget?: number; probe?: boolean } = {},
+): GameState | null {
+  const terrain = BUILDINGS[id].terrain;
+  const f = s.factions[fid];
+  const net = findNetworks(s, fid).find((n) => n.tiles.has(f.capital)) ?? findNetworks(s, fid)[0];
+  if (!net && !opts.from) return null;
+  const from = new Set(opts.from ?? net!.tiles);
+  const budget = opts.budget ?? f.credits - reserveOf(s, fid);
+  const maxRoad = opts.maxRoad ?? AI.maxRoad;
+  const prev = new Map<number, number>();
+  const queue = [...from];
+  const seen = new Set(from);
+  for (let q = 0; q < queue.length; q++) {
+    const i = queue[q];
+    for (const n of neighbors(i, s.width, s.height)) {
+      const t = s.tiles[n];
+      if (seen.has(n) || t.building || t.road || t.owner || t.terrain === 'forest' || villageBlock(s, n) || homeGroundOf(s, n, fid)) continue;
+      seen.add(n);
+      prev.set(n, i);
+      if (terrain.includes(t.terrain)) {
+        const path: number[] = [];
+        for (let p = prev.get(n)!; !from.has(p); p = prev.get(p)!) path.push(p);
+        if (path.length > maxRoad) return null;
+        const cost = buildCost(s, id, fid) + path.length * roadCost(s, 'road', fid);
+        if (budget < cost) return null;
+        // Only asking whether there is room: answer without building.
+        if (opts.probe) return s;
+        let next = s;
+        for (const p of path) {
+          const r = buildRoad(next, p, fid);
+          if (!r.ok) return null;
+          next = r.state;
+        }
+        const r = build(next, n, id, fid);
+        return r.ok ? r.state : null;
+      }
+      queue.push(n);
+    }
+  }
+  return null;
+}
+
+const ok = (s: GameState, r: ActionResult) => (r.ok ? r.state : s);
+
+/** Its buildings worth mechanizing, most crew saved first: those still worked by hand. */
+function upgradeCandidates(s: GameState, fid: string): number[] {
+  return s.tiles
+    .flatMap((t, i) => (t.owner === fid && t.building && t.tier === 'manual' && AI.mechanize.includes(t.building) ? [i] : []))
+    .sort((a, b) => BUILDINGS[s.tiles[b].building!].crew - BUILDINGS[s.tiles[a].building!].crew || a - b);
+}
+
+/** Whether a house has the credits to spare for mechanizing. */
+function wantsUpgrade(s: GameState, fid: string): number | null {
+  if (holdings(s, fid).length < AI.upgradeFromBuildings) return null;
+  const i = upgradeCandidates(s, fid)[0];
+  if (i === undefined) return null;
+  const cost = upgradeCost(s, i)!;
+  const parts = focusOf(fid).includes('parts') ? 0 : cost.parts * tradePrice(s.market, 'parts');
+  return s.factions[fid].credits >= reserveOf(s, fid) + cost.credits + parts + AI.upgradeMargin ? i : null;
+}
+
+/** Mechanizes one building, if it has the parts there and the power to spare. */
+function upgradeStep(s: GameState, fid: string): GameState {
+  const i = wantsUpgrade(s, fid);
+  if (i === null || canUpgrade(s, i, fid)) return s;
+  const p = colonyPlan(s, fid);
+  const power = BUILDINGS[s.tiles[i].building!].inputs.power ?? 0;
+  if (spare(p, 'power') < power) return s;
+  return ok(s, upgrade(s, i, fid));
+}
+
+/** The orders a house keeps on the market: sell what it makes for sale, keep what it needs. */
+function wantedOrders(s: GameState, fid: string): Partial<Record<'alloy' | 'parts' | 'food', MarketOrder>> {
+  const f = s.factions[fid];
+  const p = colonyPlan(s, fid);
+  const focus = linesOf(s, fid, p);
+  const out: Partial<Record<'alloy' | 'parts' | 'food', MarketOrder>> = {};
+  if (focus.includes('parts') && (p.used.alloy ?? 0) > 0) out.alloy = { mode: 'sell', amount: AI.alloyKept };
+  else out.alloy = { mode: 'sell', amount: 0 };
+  const parts = AI.partsForUpgrade;
+  if (focus.includes('parts')) out.parts = { mode: 'sell', amount: parts };
+  else {
+    // Buy machine parts for mechanizing, up to what one upgrade takes.
+    const i = wantsUpgrade(s, fid);
+    const net = i === null ? null : networkOf(s, i);
+    const have = net ? (networkStock(s, net.buildings).parts ?? 0) : 0;
+    out.parts = i !== null && have < parts ? { mode: 'buy', amount: parts } : { mode: 'hold', amount: 0 };
+  }
+  // Surplus food is sold by every house, past a few seasons of meals.
+  out.food = { mode: 'sell', amount: Math.ceil(f.population * COLONISTS.foodPerColonist) * AI.foodSeasonsKept };
+  return out;
+}
+
+const FOR_SALE = ['alloy', 'parts', 'food'] as const;
+
+/** A site holding goods for sale that no depot there can ship: they can't reach one over full roads. */
+function strandedSite(s: GameState, fid: string): number[] | null {
+  for (const net of findNetworks(s, fid)) {
+    if (net.sites.length < 2) continue;
+    for (const site of net.sites) {
+      if (site.some((i) => s.tiles[i].building === 'depot')) continue;
+      const goods = site.reduce((sum, i) => sum + FOR_SALE.reduce((g, r) => g + (s.tiles[i].stock[r] ?? 0), 0), 0);
+      if (goods >= AI.strandedGoods) return site;
+    }
+  }
+  return null;
+}
+
+/** A house's moves for the season, on a copy. Returns the state after them. */
+export function aiTurn(state: GameState, fid: string): GameState {
+  const s = structuredClone(state);
+  aiMoves(s, fid);
+  return s;
+}
+
+/** A house's moves for the season, made on `state` itself. */
+export function aiMoves(state: GameState, fid: string) {
+  inPlaceActions(() => movesOn(state, fid));
+}
+
+function movesOn(state: GameState, fid: string): GameState {
+  let s = state;
+  const f = s.factions[fid];
+  if (!f || (f.population <= 0 && !findNetworks(s, fid).length)) return s;
+  for (const [r, order] of Object.entries(wantedOrders(s, fid)) as [keyof typeof f.orders, MarketOrder][]) {
+    const have = s.factions[fid].orders[r];
+    if (!have || have.mode !== order.mode || have.amount !== order.amount) s = ok(s, setOrder(s, r, order, fid));
+  }
+  // Roads full last season: lay rail on that network.
+  const report = s.factions[fid].lastReport;
+  for (const fr of report?.freight ?? []) {
+    if (fr.used < fr.capacity) continue;
+    for (const i of fr.roads) if (s.tiles[i].road === 'road' && ROADS.road.upgradesTo) s = ok(s, upgradeRoad(s, i, fid));
+  }
+  // Goods stranded behind full roads: a depot where they are.
+  const stranded = strandedSite(s, fid);
+  if (stranded) s = place(s, fid, 'depot', { from: stranded, maxRoad: 0, budget: s.factions[fid].credits - AI.reserve }) ?? s;
+  const blocked = new Set<BuildingId>();
+  for (let tries = 0; tries < AI.buildsPerSeason; tries++) {
+    let placed = false;
+    for (const id of wants(s, fid)) {
+      if (blocked.has(id)) continue;
+      const next = place(s, fid, id);
+      if (next) {
+        s = next;
+        placed = true;
+        break;
+      }
+      blocked.add(id);
+    }
+    if (!placed) break;
+  }
+  return upgradeStep(s, fid);
+}

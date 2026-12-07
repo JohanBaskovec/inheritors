@@ -7,6 +7,8 @@ export const CONFIG = {
   storageCap: 50,
   /** Share of the build cost returned on demolish. */
   demolishRefund: 0.5,
+  /** Hexes around each house's seat that no one else may build on, until land claims come. */
+  homeRadius: 2,
   goalCredits: 5000,
   goalSeasons: 40,
   /** Terrain guaranteed near the landing site: at least `min` hexes within `radius`. */

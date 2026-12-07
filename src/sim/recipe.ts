@@ -33,7 +33,7 @@ export function recipeAt(state: GameState, index: number): Recipe {
   if (tier.upkeepParts) inputs.parts = (inputs.parts ?? 0) + tier.upkeepParts;
   if (def.bonus) {
     const count = neighbors(index, state.width, state.height).filter(
-      (n) => state.tiles[n].building === def.bonus!.neighbor,
+      (n) => state.tiles[n].building === def.bonus!.neighbor && state.tiles[n].owner === tile.owner,
     ).length;
     const times = Math.min(count, def.bonus.max);
     for (const r of RESOURCE_IDS) {

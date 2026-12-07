@@ -8,9 +8,12 @@ import { build, type ActionResult } from './actions';
 import { yearlyDeathChance } from './dynasty';
 import { ageOf, charById, chronicle } from './family';
 import { distance, neighbors, toCoord } from './hex';
-import { aggression, killRivalHead, placeHolding, rival } from './rivals';
+import { aggression, killRivalHead, rival } from './rivals';
 import { stateRand } from './rng';
-import type { Faction, GameState } from './state';
+import type { Faction, GameState, Stock } from './state';
+import { aiMoves, place, wants } from './ai';
+import { blankReport, economySeason } from './economy';
+import { updatePrices } from './market';
 
 const P = POLITICS.rivals;
 const fail = (error: string): ActionResult => ({ ok: false, error });
@@ -327,11 +330,6 @@ export function offerPact(state: GameState, id: string): ActionResult {
 
 // --- The year ----------------------------------------------------------------
 
-function holdingKind(state: GameState, index: number, rand: () => number): BuildingId {
-  const t = state.tiles[index].terrain;
-  return t === 'rock' ? 'mine' : t === 'ice' ? 'purifier' : rand() < 0.5 ? 'smelter' : 'hydroponics';
-}
-
 const village = (state: GameState, i: number) => state.clans.some((c) => !c.gone && c.village === i);
 
 /** Cuts or burns a forest hex: its organ dies, and creatures in nearby dens bite. */
@@ -353,11 +351,36 @@ function mayClear(id: string, r: Faction): boolean {
   return id !== 'lindqvist' || (r.trust ?? 0) < 0;
 }
 
+/** Whether a house wants to build and finds no open land in reach for any of it. */
+function landShort(state: GameState, id: string): boolean {
+  const want = wants(state, id);
+  return want.length > 0 && want.every((b) => place(state, id, b, { budget: Infinity, probe: true }) === null);
+}
+
+/**
+ * The newcomers' four seasons: each house makes its moves and its colony
+ * works, as houses do in the house campaign.
+ */
+function colonySeasons(next: GameState, rand: () => number) {
+  for (let k = 0; k < SEASONS_PER_TURN; k++) {
+    for (const [id] of liveHouses(next)) aiMoves(next, id);
+    const sold: Stock = {};
+    const bought: Stock = {};
+    for (const [id, f] of liveHouses(next)) {
+      const report = blankReport(next, id);
+      f.status = economySeason(next, id, rand, report, sold, bought);
+      report.creditsAfter = f.credits;
+      f.builtThisTurn = [];
+      f.lastReport = report;
+    }
+    updatePrices(next.market, sold, bought, rand);
+  }
+}
+
 function houseYear(state: GameState, id: string, r: Faction, rand: () => number, log: string[]) {
   const name = houseName(id);
-  for (let k = 0; k < SEASONS_PER_TURN; k++) {
-    r.credits += P.incomeBase + P.incomePerHolding * holdings(state, id).length + Math.floor(rand() * P.incomeRandom) - r.army.troops * P.troopUpkeep;
-  }
+  // Its colony worked the four seasons already; here it pays its troops and recruits.
+  r.credits -= r.army.troops * P.troopUpkeep * SEASONS_PER_TURN;
   const target = Math.round(P.startingTroops + aggression(state, id) * P.troopsPerAggression);
   if (r.army.troops < target && r.credits > P.recruitAbove) {
     const n = Math.min(6, target - r.army.troops);
@@ -370,25 +393,16 @@ function houseYear(state: GameState, id: string, r: Faction, rand: () => number,
     r.credits += n * P.troopCost;
   }
 
-  // Expansion.
-  const times = r.credits >= W.expandCost && rand() < W.expandChance ? 1 : 0;
-  for (let k = 0; k < times; k++) {
-    const around = [...new Set(holdings(state, id).flatMap((h) => neighbors(h.index, state.width, state.height)))].filter((i) => {
-      const t = state.tiles[i];
-      return !t.owner && !t.building && !village(state, i);
-    });
-    const open = around.filter((i) => !isForest(state, i));
-    const forest = mayClear(id, r) ? around.filter((i) => isForest(state, i)) : [];
-    const preferred = id === 'okafor' ? open.filter((i) => state.tiles[i].terrain === 'rock') : [];
-    const pool = preferred.length ? preferred : open.length ? open : forest;
-    if (!pool.length) break;
-    const i = pool[Math.floor(rand() * pool.length)];
-    if (isForest(state, i)) {
-      cutForest(state, i, r);
+  // Out of open land, a house that doesn't fear or respect the forest cuts into it to build.
+  if (mayClear(id, r) && r.credits >= W.clearCost && rand() < W.expandChance && landShort(state, id)) {
+    const edge = [...new Set(holdings(state, id).flatMap((h) => neighbors(h.index, state.width, state.height)))].filter(
+      (i) => isForest(state, i) && !state.tiles[i].building && !state.tiles[i].owner && !village(state, i),
+    );
+    if (edge.length) {
+      cutForest(state, edge[Math.floor(rand() * edge.length)], r);
+      r.credits -= W.clearCost;
       log.push(`${name} cleared a forest hex to build.`);
     }
-    placeHolding(state, id, i, holdingKind(state, i, rand));
-    r.credits -= W.expandCost;
   }
 
   if (!r.pact && !r.absorbed) {
@@ -411,6 +425,7 @@ function houseYear(state: GameState, id: string, r: Faction, rand: () => number,
       state.tiles[i].terrain = 'plains';
       state.wild = state.wild.filter((w) => w !== i);
       log.push(`Runoff from ${name}'s ${BUILDINGS[h.kind].name.toLowerCase()} killed a forest hex.`);
+      break;
     }
   }
 
@@ -546,6 +561,7 @@ export function endWeaveTurn(state: GameState): GameState {
   player(next).influence = Math.min(W.sporesCap, player(next).influence + got.spores);
   body.push(`You grew ${got.biomass} biomass and ${got.spores} spores.`);
 
+  colonySeasons(next, rand);
   next.turn += SEASONS_PER_TURN;
   touchedYear(next, touched);
   for (const [id, r] of liveHouses(next)) {

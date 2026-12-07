@@ -1,3 +1,5 @@
+import { CONFIG } from '../data/config';
+import { distance, toCoord } from './hex';
 import type { Faction, GameState, Holding } from './state';
 
 /** The faction played from the screen. */
@@ -63,4 +65,13 @@ export function newFaction(id: string, kind: string, name: string, color: string
 /** Lets go of a tile with nothing left on it. */
 export function releaseIfEmpty(tile: GameState['tiles'][number]) {
   if (!tile.building && !tile.road) tile.owner = null;
+}
+
+/** Another house whose home ground (the hexes around its seat) a tile lies in. */
+export function homeGroundOf(state: GameState, index: number, fid: string): Faction | undefined {
+  if (state.factions[fid]?.kind !== 'house') return undefined;
+  const at = toCoord(index, state.width);
+  return Object.values(state.factions).find(
+    (f) => f.id !== fid && f.kind === 'house' && f.capital >= 0 && distance(at, toCoord(f.capital, state.width)) <= CONFIG.homeRadius,
+  );
 }

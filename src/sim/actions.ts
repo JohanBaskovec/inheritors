@@ -1,4 +1,4 @@
-import { releaseIfEmpty } from './factions';
+import { homeGroundOf, releaseIfEmpty } from './factions';
 import { HOUSE_BY_ID } from '../data/houses';
 import { houseEffects } from './family';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
@@ -13,19 +13,36 @@ import { villageBlock } from './clans';
 
 export type ActionResult = { ok: true; state: GameState } | { ok: false; error: string };
 
+let inPlace = false;
+
+/**
+ * Runs actions on the state they are given instead of on a copy, for the
+ * computer's moves on a state that is already its own to change. A refused
+ * action still changes nothing.
+ */
+export function inPlaceActions<T>(fn: () => T): T {
+  const was = inPlace;
+  inPlace = true;
+  try {
+    return fn();
+  } finally {
+    inPlace = was;
+  }
+}
+
 function clone(state: GameState): GameState {
-  return structuredClone(state);
+  return inPlace ? state : structuredClone(state);
 }
 
 /** Why a building can't go on a tile, or null if it can. */
 /** What a building costs, after the head of the house's industry discount. */
-export function buildCost(state: GameState, id: BuildingId): number {
-  return Math.round(BUILDINGS[id].cost * houseEffects(state).buildFactor);
+export function buildCost(state: GameState, id: BuildingId, fid: string = state.playerId): number {
+  return Math.round(BUILDINGS[id].cost * houseEffects(state, fid).buildFactor);
 }
 
 /** What a road or rail costs, after the industry discount. */
-export function roadCost(state: GameState, kind: RoadId): number {
-  return Math.round(ROADS[kind].cost * houseEffects(state).buildFactor);
+export function roadCost(state: GameState, kind: RoadId, fid: string = state.playerId): number {
+  return Math.round(ROADS[kind].cost * houseEffects(state, fid).buildFactor);
 }
 
 export function canBuild(state: GameState, index: number, id: BuildingId, fid: string = state.playerId): string | null {
@@ -34,12 +51,14 @@ export function canBuild(state: GameState, index: number, id: BuildingId, fid: s
   if (!FACTIONS[state.factions[fid].kind].buildable.includes(id)) return 'Not available to your faction';
   if (tile.owner && tile.owner !== fid) return `Held by ${state.factions[tile.owner]?.name ?? HOUSE_BY_ID[tile.owner]?.name ?? 'another house'}`;
   if (tile.building) return 'Hex already has a building';
+  const home = homeGroundOf(state, index, fid);
+  if (home) return `Home ground of ${home.name}`;
   const village = villageBlock(state, index);
   if (village) return village;
   if (!def.terrain.includes(tile.terrain)) {
     return `Needs ${def.terrain.join(' or ')}`;
   }
-  const cost = buildCost(state, id);
+  const cost = buildCost(state, id, fid);
   if (state.factions[fid].credits < cost) return `Costs ${cost} credits, you have ${state.factions[fid].credits}`;
   return null;
 }
@@ -53,7 +72,7 @@ export function build(state: GameState, index: number, id: BuildingId, fid: stri
   tile.tier = 'manual';
   tile.road = null;
   tile.owner = fid;
-  next.factions[fid].credits -= buildCost(state, id);
+  next.factions[fid].credits -= buildCost(state, id, fid);
   next.factions[fid].builtThisTurn.push(id);
   return { ok: true, state: next };
 }
@@ -63,12 +82,14 @@ export function canBuildRoad(state: GameState, index: number, fid: string = stat
   if (!FACTIONS[state.factions[fid].kind].canBuildRoads) return 'Your faction cannot build roads';
   if (tile.owner && tile.owner !== fid) return `Held by ${state.factions[tile.owner]?.name ?? HOUSE_BY_ID[tile.owner]?.name ?? 'another house'}`;
   if (tile.building) return 'Hex already has a building';
+  const home = homeGroundOf(state, index, fid);
+  if (home) return `Home ground of ${home.name}`;
   const village = villageBlock(state, index);
   if (village) return village;
   if (tile.road) return 'Hex already has a road';
   if (tile.terrain === 'forest') return 'Clear the forest first';
-  if (state.factions[fid].credits < roadCost(state, 'road')) {
-    return `Costs ${roadCost(state, 'road')} credits, you have ${state.factions[fid].credits}`;
+  if (state.factions[fid].credits < roadCost(state, 'road', fid)) {
+    return `Costs ${roadCost(state, 'road', fid)} credits, you have ${state.factions[fid].credits}`;
   }
   return null;
 }
@@ -79,7 +100,7 @@ export function buildRoad(state: GameState, index: number, fid: string = state.p
   const next = clone(state);
   next.tiles[index].road = 'road';
   next.tiles[index].owner = fid;
-  next.factions[fid].credits -= roadCost(state, 'road');
+  next.factions[fid].credits -= roadCost(state, 'road', fid);
   return { ok: true, state: next };
 }
 
@@ -88,7 +109,7 @@ export function canUpgradeRoad(state: GameState, index: number, fid: string = st
   const road = state.tiles[index].road;
   const to = road ? ROADS[road].upgradesTo : undefined;
   if (!to) return 'Cannot be upgraded';
-  if (state.factions[fid].credits < roadCost(state, to)) return `Costs ${roadCost(state, to)} credits, you have ${state.factions[fid].credits}`;
+  if (state.factions[fid].credits < roadCost(state, to, fid)) return `Costs ${roadCost(state, to, fid)} credits, you have ${state.factions[fid].credits}`;
   return null;
 }
 
@@ -99,7 +120,7 @@ export function upgradeRoad(state: GameState, index: number, fid: string = state
   const next = clone(state);
   const to = ROADS[state.tiles[index].road!].upgradesTo!;
   next.tiles[index].road = to;
-  next.factions[fid].credits -= roadCost(state, to);
+  next.factions[fid].credits -= roadCost(state, to, fid);
   return { ok: true, state: next };
 }
 
@@ -110,7 +131,7 @@ export function upgradeCost(state: GameState, index: number): { credits: number;
   const tier = nextTier(tile.tier);
   if (!tier?.upgrade) return null;
   return {
-    credits: Math.round(BUILDINGS[tile.building].cost * tier.upgrade.costFactor * houseEffects(state).upgradeFactor),
+    credits: Math.round(BUILDINGS[tile.building].cost * tier.upgrade.costFactor * houseEffects(state, tile.owner ?? state.playerId).upgradeFactor),
     parts: tier.upgrade.parts,
   };
 }

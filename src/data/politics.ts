@@ -32,6 +32,10 @@ export const POLITICS = {
     startingTroops: 8,
     /** Extra starting and target troops at aggression 1. */
     troopsPerAggression: 12,
+    /** Share of those troops a house lands with; it recruits the rest as its colony grows. */
+    landedTroopShare: 0.5,
+    /** A house wants its full troops once it has this many buildings. */
+    fullTroopsAt: 12,
     incomeBase: 30,
     incomePerHolding: 15,
     incomeRandom: 20,

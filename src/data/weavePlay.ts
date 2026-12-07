@@ -69,8 +69,9 @@ export const WEAVE_PLAY = {
   lobeBreakChance: 0.25,
 
   /** The newcomers. */
-  expandCost: 400,
+  /** Out of open land, a house willing to cut the forest clears a hex with this chance a year, at this cost. */
   expandChance: 0.55,
+  clearCost: 60,
   /** A frightened house that loses its hall flees the surface. */
   fleeFear: 60,
   pollutionChance: 0.12,

@@ -15,7 +15,12 @@ export interface HouseDef {
   aggression: number;
   /** 0 to 1: how readily it schemes. */
   cunning: number;
+  /** What its colony makes to sell, in the order it builds them. */
+  focus: Product[];
 }
+
+/** A line of production a house can build its colony around. */
+export type Product = 'alloy' | 'parts' | 'food';
 
 export const HOUSES: HouseDef[] = [
   {
@@ -28,6 +33,7 @@ export const HOUSES: HouseDef[] = [
     laws: { tax: { none: 2, levy: -2 }, robotics: { free: 2, licensed: -1, banned: -2 }, ai: { advisors: 1 }, undying: { full: 1 }, war: { claims: 1 } },
     aggression: 0.3,
     cunning: 0.4,
+    focus: ['alloy', 'parts'],
   },
   {
     id: 'lindqvist',
@@ -39,6 +45,7 @@ export const HOUSES: HouseDef[] = [
     laws: { tax: { tithe: 1 }, robotics: { licensed: 2, banned: 1, free: -1 }, ai: { restricted: 1 }, undying: { limited: 2, none: 1 }, war: { claims: 2, open: -2 } },
     aggression: 0.1,
     cunning: 0.2,
+    focus: ['food', 'alloy'],
   },
   {
     id: 'sato',
@@ -50,6 +57,7 @@ export const HOUSES: HouseDef[] = [
     laws: { tax: { tithe: 1 }, robotics: { free: 2, banned: -2 }, ai: { advisors: 2, banned: -2 }, undying: { full: 2, none: -2 } },
     aggression: 0.2,
     cunning: 0.5,
+    focus: ['alloy', 'parts'],
   },
   {
     id: 'demir',
@@ -61,6 +69,7 @@ export const HOUSES: HouseDef[] = [
     laws: { tax: { levy: 1, none: -1 }, robotics: { licensed: 1 }, ai: { banned: 1 }, undying: { limited: 2 }, war: { open: 2, claims: -1 } },
     aggression: 0.6,
     cunning: 0.3,
+    focus: ['alloy'],
   },
 ];
 

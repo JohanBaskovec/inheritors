@@ -1,7 +1,7 @@
 import { player } from '../src/sim/factions';
 import { describe, expect, test } from 'vitest';
 import { SPORES } from '../src/data/weave';
-import { build } from '../src/sim/actions';
+import { build, canBuild } from '../src/sim/actions';
 import { resolveEvent } from '../src/sim/events';
 import { livingFamily } from '../src/sim/family';
 import { newGame } from '../src/sim/mapgen';
@@ -15,7 +15,7 @@ import { apply, at } from './helpers';
 function harvesting(): GameState {
   const s = newGame(5);
   player(s).credits = 2000;
-  const i = s.tiles.findIndex((t) => t.terrain === 'forest');
+  const i = s.tiles.findIndex((t, k) => t.terrain === 'forest' && canBuild(s, k, 'harvester') === null);
   return apply(s, (x) => build(x, i, 'harvester'));
 }
 

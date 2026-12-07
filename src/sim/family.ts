@@ -72,14 +72,14 @@ export interface HouseEffects {
 }
 
 /** What the head of the house (helped by uploaded ancestors) does for the colony. */
-export function houseEffects(state: GameState): HouseEffects {
-  const h = head(state);
+export function houseEffects(state: GameState, fid: string = state.playerId): HouseEffects {
+  const h = charById(state, state.factions[fid]?.headId ?? null);
   const skills = { industry: 0, trade: 0, diplomacy: 0, war: 0, science: 0 } as Record<SkillId, number>;
   let mood = 0;
   if (h && h.died === null) {
     Object.assign(skills, effectiveSkills(h));
     for (const t of h.traits) mood += TRAITS[t]?.mood ?? 0;
-    for (const a of advisors(state)) {
+    for (const a of fid === state.playerId ? advisors(state) : []) {
       const as = effectiveSkills(a);
       for (const s of SKILLS) skills[s.id] += Math.floor(as[s.id] * (LAW_EFFECTS.advisorShare[state.laws.ai] ?? DYNASTY.advisorShare));
     }

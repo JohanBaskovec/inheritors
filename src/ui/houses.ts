@@ -1,4 +1,6 @@
 import { holdings, player } from '../sim/factions';
+import { RESOURCES } from '../data/resources';
+import type { Faction } from '../sim/state';
 import { CHAPTERS, ENDINGS, MYSTERY } from '../data/mystery';
 import type { ActionResult } from '../sim/actions';
 import { clansPanel } from './clans';
@@ -229,6 +231,13 @@ function stat(value: string, label: string) {
   return h('div', { class: 'stat' }, h('b', null, value), h('span', null, label));
 }
 
+/** What a house's colony made last season, in a line. */
+function colonyLine(r: Faction): string {
+  const made = r.lastReport?.produced ?? {};
+  const goods = (['alloy', 'parts', 'food', 'ore'] as const).filter((g) => (made[g] ?? 0) > 0).map((g) => `${made[g]} ${RESOURCES[g].name.toLowerCase()}`);
+  return goods.length ? `Last season it made ${goods.join(', ')}.` : 'Its colony is only getting started.';
+}
+
 /** A rival house's card: its head and heir, what it wants, how it sees you. */
 export function houseCard(state: GameState, houseId: string, actions: HouseActions & { onClose(): void }): HTMLElement {
   const house = HOUSE_BY_ID[houseId];
@@ -266,6 +275,15 @@ export function houseCard(state: GameState, houseId: string, actions: HouseActio
         stat(`${r.army.troops}`, 'troops'),
         stat(wealthWord(r.credits), 'treasury'),
       ),
+      h('h3', null, 'Colony'),
+      h(
+        'div',
+        { class: 'stats' },
+        stat(`${r.population}`, 'colonists'),
+        stat(`${holdings(state, houseId).length}`, 'buildings'),
+        stat(`${r.mood}`, 'mood'),
+      ),
+      h('p', { class: 'muted' }, colonyLine(r)),
       h('h3', null, 'Family'),
       h('div', { class: 'people' }, member(lead, 'Head of the house'), member(heir, 'Heir')),
       h('h3', null, 'Wants'),
