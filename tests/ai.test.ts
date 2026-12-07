@@ -1,9 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { FACTIONS } from '../src/data/factions';
 import { aiTurn, decide } from '../src/sim/ai';
-import { holdings, homeGroundOf, player, rivalHouses } from '../src/sim/factions';
-import { canBuild, canBuildRoad } from '../src/sim/actions';
-import { neighbors } from '../src/sim/hex';
+import { holdings, player, rivalHouses } from '../src/sim/factions';
 import { forecast } from '../src/sim/forecast';
 import { newGame } from '../src/sim/mapgen';
 import { endTurn } from '../src/sim/turn';
@@ -38,31 +36,18 @@ describe('rival houses play the real economy', () => {
     }
   });
 
-  test('a house builds only on free land and with its own credits', () => {
+  test('a house builds only on its own or open land and with its own credits', () => {
     const s = newGame(3);
     const after = aiTurn(s, 'okafor');
     for (let i = 0; i < s.tiles.length; i++) {
       const [a, b] = [s.tiles[i], after.tiles[i]];
       if (a.building === b.building && a.road === b.road) continue;
-      expect(a.owner).toBeNull();
+      expect([null, 'okafor']).toContain(a.owner);
       expect(b.owner).toBe('okafor');
     }
     expect(after.factions.okafor.credits).toBeLessThan(s.factions.okafor.credits);
     expect(after.factions.okafor.credits).toBeGreaterThanOrEqual(0);
     expect(player(after)).toEqual(player(s));
-  });
-
-  test("no one builds on another house's home ground", () => {
-    const s = newGame(3);
-    const seat = s.factions.okafor.capital;
-    const near = neighbors(seat, s.width, s.height).find((i) => !s.tiles[i].building)!;
-    expect(canBuild(s, near, 'generator')).toMatch(/Home ground of House Okafor/);
-    expect(canBuildRoad(s, near)).toMatch(/Home ground/);
-    expect(canBuild(s, near, 'generator', 'okafor')).toBeNull();
-    const after = playBot(3, 20, s);
-    for (const r of rivalHouses(after)) {
-      for (const h of holdings(after, r.id)) expect(homeGroundOf(after, h.index, r.id)).toBeUndefined();
-    }
   });
 
   test('its first moves fix power and trade before growing', () => {

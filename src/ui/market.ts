@@ -57,7 +57,7 @@ function orderControl(ctx: Ctx, r: ResourceId): HTMLElement {
 
 export function marketView(ctx: Ctx, rerender: () => void): HTMLElement {
   const state = ctx.state();
-  const depots = state.tiles.flatMap((t, i) => (t.building === 'depot' ? [i] : []));
+  const depots = state.tiles.flatMap((t, i) => (t.building === 'depot' && t.owner === state.playerId ? [i] : []));
   const capacity = depots.reduce((sum, i) => sum + recipeAt(state, i).tradeCapacity, 0);
   const stock = totalStock(state);
   const trades = player(state).lastReport?.trades ?? [];

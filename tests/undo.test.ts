@@ -11,7 +11,7 @@ const ok = (r: { ok: boolean }) => (r as unknown as { state: GameState }).state;
 
 function twoBuilds() {
   const s0 = newGame(5);
-  const plains = s0.tiles.map((_, i) => i).filter((i) => s0.tiles[i].terrain === 'plains' && !s0.tiles[i].building && !s0.tiles[i].owner && i !== player(s0).capital);
+  const plains = s0.tiles.map((_, i) => i).filter((i) => s0.tiles[i].terrain === 'plains' && !s0.tiles[i].building && s0.tiles[i].owner === s0.playerId);
   const s1 = ok(build(s0, plains[0], 'generator'));
   const s2 = ok(build(s1, plains[5], 'generator'));
   let log = newLog(s0);

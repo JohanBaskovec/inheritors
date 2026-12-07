@@ -6,7 +6,7 @@ import type { SkillId } from '../data/traits';
 import type { Effect } from './effects';
 import type { TierId } from '../data/tiers';
 
-export const SAVE_VERSION = 15;
+export const SAVE_VERSION = 16;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 

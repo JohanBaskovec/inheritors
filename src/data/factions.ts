@@ -20,6 +20,8 @@ export interface FactionRules {
   baseHousing: number;
   buildable: BuildingId[];
   canBuildRoads: boolean;
+  /** Whether it must claim land before building on it. */
+  claimsLand: boolean;
 }
 
 export const FACTIONS: Record<string, FactionRules> = {
@@ -33,8 +35,9 @@ export const FACTIONS: Record<string, FactionRules> = {
     startingStock: { food: 30 },
     startingPopulation: 8,
     baseHousing: 10,
-    buildable: ['generator', 'purifier', 'hydroponics', 'harvester', 'mine', 'smelter', 'fabricator', 'biolab', 'habitat', 'depot'],
+    buildable: ['generator', 'purifier', 'hydroponics', 'harvester', 'mine', 'smelter', 'fabricator', 'biolab', 'habitat', 'depot', 'outpost'],
     canBuildRoads: true,
+    claimsLand: true,
   },
   weave: {
     id: 'weave',
@@ -48,5 +51,6 @@ export const FACTIONS: Record<string, FactionRules> = {
     baseHousing: 0,
     buildable: ['spore_tower', 'digester', 'den'],
     canBuildRoads: false,
+    claimsLand: false,
   },
 };

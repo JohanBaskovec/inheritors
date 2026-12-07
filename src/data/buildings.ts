@@ -10,6 +10,7 @@ export type BuildingId =
   | 'fabricator'
   | 'habitat'
   | 'depot'
+  | 'outpost'
   | 'hall'
   | 'harvester'
   | 'biolab'
@@ -161,6 +162,17 @@ export const BUILDING_LIST: BuildingDef[] = [
     tradeCapacity: 10,
     upgradable: true,
     description: 'Buys and sells goods on the colony market, following your market orders.',
+  },
+  {
+    id: 'outpost',
+    name: 'Outpost',
+    cost: 120,
+    terrain: ['plains', 'rock', 'ice'],
+    crew: 0,
+    inputs: {},
+    outputs: {},
+    upgradable: false,
+    description: 'A claim office far from home. Land near it is priced from here instead of from your capital.',
   },
   {
     id: 'hall',

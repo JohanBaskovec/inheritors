@@ -3,6 +3,7 @@ import type { BuildingId } from '../data/buildings';
 import { TIER_LIST } from '../data/tiers';
 import { hexAt, hexCenter, inBounds, neighbors, toCoord, toIndex } from '../sim/hex';
 import { forecast } from '../sim/forecast';
+import { claimsLand } from '../sim/land';
 import type { BuildingStatus, GameState } from '../sim/state';
 
 const R = 28; // hex radius in world units
@@ -504,6 +505,19 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
         }
         ctx.fill();
         break;
+      case 'outpost': // flag on a pole
+        ctx.lineWidth = 2.5;
+        ctx.lineCap = 'round';
+        ctx.moveTo(-6, 10);
+        ctx.lineTo(-6, -10);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-6, -10);
+        ctx.lineTo(9, -5);
+        ctx.lineTo(-6, 0);
+        ctx.closePath();
+        ctx.fill();
+        break;
       case 'habitat': // dome
         ctx.arc(0, 6, 10, Math.PI, 0);
         ctx.closePath();
@@ -592,6 +606,42 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
     for (let i = 0; i < s.tiles.length; i++) {
       const { x, y } = center(i);
       drawTerrain(i, x, y);
+    }
+
+    // Land: each house's claims, tinted and outlined in its colour.
+    for (let i = 0; i < s.tiles.length; i++) {
+      const o = s.tiles[i].owner;
+      if (!o || !claimsLand(s, o)) continue;
+      const color = o === s.playerId ? COLORS.amber : s.factions[o].color;
+      const { x, y } = center(i);
+      hexPath(x, y, R);
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.07;
+      ctx.fill();
+      // Edge k (between corners k and k + 1) faces 60k degrees; outline the edges facing other land.
+      const inside = new Set<number>();
+      for (const n of neighbors(i, s.width, s.height)) {
+        if (s.tiles[n].owner !== o) continue;
+        const c = center(n);
+        inside.add((((Math.round(Math.atan2(c.y - y, c.x - x) / (Math.PI / 3)) % 6) + 6) % 6));
+      }
+      const corner = (k: number) => {
+        const a = (Math.PI / 180) * (60 * k - 30);
+        return { x: x + (R - 2) * Math.cos(a), y: y + (R - 2) * Math.sin(a) };
+      };
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        if (inside.has(k)) continue;
+        const [p, q] = [corner(k), corner(k + 1)];
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(q.x, q.y);
+      }
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.7;
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.globalAlpha = 1;
     }
 
     // Links: roads and buildings joined to their linked neighbours. Rail is

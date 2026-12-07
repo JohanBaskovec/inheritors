@@ -29,4 +29,8 @@ export const AI = {
   upgradeMargin: 300,
   /** Machine parts it keeps (or buys) for its next upgrade. */
   partsForUpgrade: 2,
+  /** Its land reaching this many hexes from every centre, it builds an outpost at the far edge. */
+  outpostAt: 5,
+  /** Credits it keeps beyond an outpost's price before building one. */
+  outpostMargin: 100,
 };

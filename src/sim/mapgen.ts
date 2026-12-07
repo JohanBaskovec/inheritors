@@ -1,4 +1,5 @@
 import { WEAVE_PLAY } from '../data/weavePlay';
+import { claimStart } from './land';
 import { setupWeave } from './weavePlay';
 import { newWeave } from './weave';
 import { defaultLaws } from '../data/laws';
@@ -170,6 +171,7 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     return state;
   }
   newWeave(state);
+  claimStart(state, playerId);
   newFamily(state, rand);
   newRivals(state, rand);
   newClans(state, rand);

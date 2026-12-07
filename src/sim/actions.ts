@@ -1,5 +1,4 @@
-import { homeGroundOf, releaseIfEmpty } from './factions';
-import { HOUSE_BY_ID } from '../data/houses';
+import { claimBlock, claimCost, claimPrice, claimsLand, holderName, releaseIfEmpty, takeLand } from './land';
 import { houseEffects } from './family';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { CONFIG } from '../data/config';
@@ -34,7 +33,6 @@ function clone(state: GameState): GameState {
   return inPlace ? state : structuredClone(state);
 }
 
-/** Why a building can't go on a tile, or null if it can. */
 /** What a building costs, after the head of the house's industry discount. */
 export function buildCost(state: GameState, id: BuildingId, fid: string = state.playerId): number {
   return Math.round(BUILDINGS[id].cost * houseEffects(state, fid).buildFactor);
@@ -45,20 +43,36 @@ export function roadCost(state: GameState, kind: RoadId, fid: string = state.pla
   return Math.round(ROADS[kind].cost * houseEffects(state, fid).buildFactor);
 }
 
+/** A building and the land under it, if the hex still has to be claimed. */
+export function buildPrice(state: GameState, index: number, id: BuildingId, fid: string = state.playerId): number {
+  return buildCost(state, id, fid) + claimCost(state, index, fid);
+}
+
+/** A road and the land under it. */
+export function roadPrice(state: GameState, index: number, fid: string = state.playerId): number {
+  return roadCost(state, 'road', fid) + claimCost(state, index, fid);
+}
+
+/** Why a faction may not put anything on a hex: someone else's, a village's, or not land it can claim. */
+function landBlock(state: GameState, index: number, fid: string): string | null {
+  const tile = state.tiles[index];
+  if (tile.owner && tile.owner !== fid) return `Held by ${holderName(state, tile.owner)}`;
+  if (tile.building) return 'Hex already has a building';
+  if (claimsLand(state, fid) && tile.owner !== fid) return claimBlock(state, index, fid);
+  return villageBlock(state, index);
+}
+
+/** Why a building can't go on a tile, or null if it can. A hex not yet yours is claimed with it. */
 export function canBuild(state: GameState, index: number, id: BuildingId, fid: string = state.playerId): string | null {
   const tile = state.tiles[index];
   const def = BUILDINGS[id];
   if (!FACTIONS[state.factions[fid].kind].buildable.includes(id)) return 'Not available to your faction';
-  if (tile.owner && tile.owner !== fid) return `Held by ${state.factions[tile.owner]?.name ?? HOUSE_BY_ID[tile.owner]?.name ?? 'another house'}`;
-  if (tile.building) return 'Hex already has a building';
-  const home = homeGroundOf(state, index, fid);
-  if (home) return `Home ground of ${home.name}`;
-  const village = villageBlock(state, index);
-  if (village) return village;
+  const land = landBlock(state, index, fid);
+  if (land) return land;
   if (!def.terrain.includes(tile.terrain)) {
     return `Needs ${def.terrain.join(' or ')}`;
   }
-  const cost = buildCost(state, id, fid);
+  const cost = buildPrice(state, index, id, fid);
   if (state.factions[fid].credits < cost) return `Costs ${cost} credits, you have ${state.factions[fid].credits}`;
   return null;
 }
@@ -68,6 +82,7 @@ export function build(state: GameState, index: number, id: BuildingId, fid: stri
   if (error) return { ok: false, error };
   const next = clone(state);
   const tile = next.tiles[index];
+  if (claimsLand(next, fid) && tile.owner !== fid) takeLand(next, index, fid);
   tile.building = id;
   tile.tier = 'manual';
   tile.road = null;
@@ -80,17 +95,12 @@ export function build(state: GameState, index: number, id: BuildingId, fid: stri
 export function canBuildRoad(state: GameState, index: number, fid: string = state.playerId): string | null {
   const tile = state.tiles[index];
   if (!FACTIONS[state.factions[fid].kind].canBuildRoads) return 'Your faction cannot build roads';
-  if (tile.owner && tile.owner !== fid) return `Held by ${state.factions[tile.owner]?.name ?? HOUSE_BY_ID[tile.owner]?.name ?? 'another house'}`;
-  if (tile.building) return 'Hex already has a building';
-  const home = homeGroundOf(state, index, fid);
-  if (home) return `Home ground of ${home.name}`;
-  const village = villageBlock(state, index);
-  if (village) return village;
+  const land = landBlock(state, index, fid);
+  if (land) return land;
   if (tile.road) return 'Hex already has a road';
   if (tile.terrain === 'forest') return 'Clear the forest first';
-  if (state.factions[fid].credits < roadCost(state, 'road', fid)) {
-    return `Costs ${roadCost(state, 'road', fid)} credits, you have ${state.factions[fid].credits}`;
-  }
+  const cost = roadPrice(state, index, fid);
+  if (state.factions[fid].credits < cost) return `Costs ${cost} credits, you have ${state.factions[fid].credits}`;
   return null;
 }
 
@@ -98,6 +108,7 @@ export function buildRoad(state: GameState, index: number, fid: string = state.p
   const error = canBuildRoad(state, index, fid);
   if (error) return { ok: false, error };
   const next = clone(state);
+  if (claimsLand(next, fid) && next.tiles[index].owner !== fid) takeLand(next, index, fid);
   next.tiles[index].road = 'road';
   next.tiles[index].owner = fid;
   next.factions[fid].credits -= roadCost(state, 'road', fid);
@@ -200,7 +211,26 @@ export function demolish(state: GameState, index: number, fid: string = state.pl
   } else {
     t.road = null;
   }
-  releaseIfEmpty(t);
+  releaseIfEmpty(next, index);
+  return { ok: true, state: next };
+}
+
+/** Why a faction can't claim a hex, or null if it can. */
+export function canClaim(state: GameState, index: number, fid: string = state.playerId): string | null {
+  if (!claimsLand(state, fid)) return 'Your faction does not claim land';
+  const why = claimBlock(state, index, fid);
+  if (why) return why;
+  const price = claimPrice(state, index, fid);
+  if (state.factions[fid].credits < price) return `Costs ${price} credits, you have ${state.factions[fid].credits}`;
+  return null;
+}
+
+/** Claims a hex as the faction's land, to build on later. */
+export function claim(state: GameState, index: number, fid: string = state.playerId): ActionResult {
+  const error = canClaim(state, index, fid);
+  if (error) return { ok: false, error };
+  const next = clone(state);
+  takeLand(next, index, fid);
   return { ok: true, state: next };
 }
 

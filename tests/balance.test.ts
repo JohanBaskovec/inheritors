@@ -16,7 +16,8 @@ describe('balance', () => {
     }
     const reached = results.filter((r) => r.goal !== null);
     const average = results.reduce((sum, r) => sum + r.credits, 0) / results.length;
-    expect(reached.length, JSON.stringify(results)).toBeGreaterThanOrEqual(6);
+    // 5, not 6, since land claims (6.3) made growing cost a little more; the goal goes in 6.6.
+    expect(reached.length, JSON.stringify(results)).toBeGreaterThanOrEqual(5);
     expect(average).toBeGreaterThan(4500);
     for (const r of reached) expect(r.goal!).toBeGreaterThan(20);
     // No colony collapses below its starting size.

@@ -1,4 +1,5 @@
 import { faction, holdings, newFaction, player } from './factions';
+import { claimStart } from './land';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { HOUSES, HOUSE_BY_ID } from '../data/houses';
 import { FACTIONS } from '../data/factions';
@@ -63,6 +64,7 @@ export function newRivals(state: GameState, rand: () => number) {
         placeHolding(state, house.id, n, b);
       }
       state.tiles[seat].stock = { ...rules.startingStock };
+      claimStart(state, house.id);
     }
     const lead = addPerson(state, house.id, 35 + Math.floor(rand() * 26), rand);
     const heir = addPerson(state, house.id, Math.max(4, ageOf(lead, state.turn) - 22 - Math.floor(rand() * 8)), rand, lead);

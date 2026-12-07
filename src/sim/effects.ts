@@ -1,4 +1,5 @@
-import { player, releaseIfEmpty } from './factions';
+import { player } from './factions';
+import { releaseIfEmpty } from './land';
 import { ENDINGS } from '../data/mystery';
 import { applyEnding } from './mystery';
 import { enforceUndying, mayLead, partsInStore, robotBlocked, takeParts } from './undying';
@@ -285,7 +286,7 @@ export function applyEffects(state: GameState, effects: Effect[]) {
           t.tier = 'manual';
           t.stock = {};
           delete t.paused;
-          releaseIfEmpty(t);
+          releaseIfEmpty(state, e.index);
         }
         break;
       }

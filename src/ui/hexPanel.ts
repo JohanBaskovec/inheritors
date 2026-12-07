@@ -9,9 +9,12 @@ import { TERRAIN } from '../data/terrain';
 import { TIERS, nextTier } from '../data/tiers';
 import {
   build,
-  buildCost,
+  buildPrice,
   buildRoad,
+  canClaim,
+  claim,
   roadCost,
+  roadPrice,
   canBuild,
   canBuildRoad,
   canPause,
@@ -43,6 +46,8 @@ import { amounts, plural, signed } from './format';
 import { opinionWord } from './houses';
 import { clanCard } from './clans';
 import { clanAt } from '../sim/clans';
+import { LAND } from '../data/land';
+import { centreDistance, claimCost, claimPrice, claimsLand } from '../sim/land';
 
 /** One line on what a building type needs and makes, at the manual tier. */
 export function buildingSummary(def: BuildingDef): string {
@@ -281,17 +286,21 @@ function emptyView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
     );
   }
   const faction = FACTIONS[player(state).kind];
+  const land = landSection(ctx, index);
+  if (land) parts.push(land);
+  // On open land the price includes the claim.
+  const withClaim = claimCost(state, index, state.playerId) ? ' with the land' : '';
   const options = faction.buildable
     .map((id) => BUILDINGS[id])
     .filter((def) => def.terrain.includes(tile.terrain))
     .map((def) =>
-      optionButton(def.name, `${buildCost(state, def.id)} cr`, needsView(state, index, def.id), canBuild(state, index, def.id), () =>
+      optionButton(def.name, `${buildPrice(state, index, def.id)} cr${withClaim}`, needsView(state, index, def.id), canBuild(state, index, def.id), () =>
         ctx.apply(build(state, index, def.id)),
       ),
     );
   if (!tile.road && faction.canBuildRoads && tile.terrain !== 'forest') {
     options.push(
-      optionButton('Road', `${roadCost(state, 'road')} cr`, ROADS.road.description, canBuildRoad(state, index), () =>
+      optionButton('Road', `${roadPrice(state, index)} cr${withClaim}`, ROADS.road.description, canBuildRoad(state, index), () =>
         ctx.apply(buildRoad(state, index)),
       ),
     );
@@ -308,6 +317,28 @@ function emptyView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
   }
   if (options.length) parts.push(h('h3', null, 'Build'), h('div', { class: 'options' }, ...options));
   return parts;
+}
+
+/** Whose land a hex is, and the claim button if it is open land you could take. */
+function landSection(ctx: Ctx, index: number): Node | null {
+  const state = ctx.state();
+  if (!claimsLand(state, state.playerId)) return null;
+  const tile = state.tiles[index];
+  if (tile.owner === state.playerId) return tile.road ? null : h('p', { class: 'muted' }, 'Your land.');
+  const d = centreDistance(state, index, state.playerId);
+  const forest = tile.terrain === 'forest' ? ` Claiming the Weave's forest angers it (−${LAND.forestHarm} attitude).` : '';
+  return h(
+    'div',
+    null,
+    h('h3', null, 'Land'),
+    optionButton(
+      'Claim this hex',
+      `${claimPrice(state, index, state.playerId)} cr`,
+      `Open land, ${plural(d, 'hex', 'hexes')} from your capital or nearest outpost: ${LAND.claimBase} credits plus ${LAND.claimPerHex} per hex. Claims must touch your land. Building here claims it too.${forest}`,
+      canClaim(state, index),
+      () => ctx.apply(claim(state, index)),
+    ),
+  );
 }
 
 function villageView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
@@ -328,12 +359,15 @@ function rivalView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
   const def = holding ? BUILDINGS[holding.kind] : null;
   const lead = rivalHead(state, house.id);
   const opinion = state.houses[house.id]?.opinion ?? 0;
+  const what = tile.road ? ROADS[tile.road].name.toLowerCase() : 'land';
   return [
-    h('header', null, h('h2', null, def ? `${house.name}: ${def.name.toLowerCase()}` : house.name), close),
+    h('header', null, h('h2', null, def ? `${house.name}: ${def.name.toLowerCase()}` : `${house.name}: ${what}`), close),
     h('p', { class: 'muted' }, `On ${TERRAIN[tile.terrain].name.toLowerCase()} · held by ${house.name}, ${house.agenda.toLowerCase()}.`),
     h('p', null, `Led by ${lead ? fullName(state, lead) : 'no one'}. Opinion of you: ${opinionWord(opinion)} (${signed(opinion)}).`),
-    h('p', { class: 'muted' }, holding?.kind === 'hall' ? 'The seat of the house. Taken in war, it houses colonists and brings influence.' : 'Taken in war, it becomes yours and runs like your own buildings.'),
-    siege(ctx, index),
+    def
+      ? h('p', { class: 'muted' }, holding?.kind === 'hall' ? 'The seat of the house. Taken in war, it houses colonists and brings influence.' : 'Taken in war, it becomes yours and runs like your own buildings.')
+      : h('p', { class: 'muted' }, 'Their land: no one else may claim it or build on it.'),
+    ...(def ? [siege(ctx, index)] : []),
     h('div', { class: 'actions' }, h('button', { onclick: () => ctx.openHouse(house.id) }, `About ${house.name}`)),
   ];
 }

@@ -96,7 +96,10 @@ export function diffCues(prev: GameState, next: GameState, focus: number | null)
       } else if (a.road !== b.road && b.road) {
         sound('road');
         bursts.push({ index: i, kind: 'road' });
-      } else if (a.owner !== b.owner && b.owner !== null && a.building === b.building) {
+      } else if (!a.owner && b.owner === next.playerId && !b.building && !b.road) {
+        sound('choose');
+        bursts.push({ index: i, kind: 'pulse' });
+      } else if (a.owner !== b.owner && b.owner !== null && a.building && a.building === b.building) {
         bursts.push({ index: i, kind: 'capture' });
       }
     }
@@ -194,6 +197,7 @@ export function describeAction(prev: GameState, next: GameState): string {
       if (a.road !== b.road) return b.road ? (a.road ? `upgrade ${b.road}` : `build ${b.road}`) : `remove ${a.road}`;
       if (a.terrain === 'forest' && b.terrain !== 'forest') return player(next).pollution > player(prev).pollution ? 'burn forest' : 'clear forest';
       if (a.terrain !== 'forest' && b.terrain === 'forest') return 'grow forest';
+      if (!a.owner && b.owner === next.playerId) return 'claim land';
     }
   }
   if (player(prev).orders !== player(next).orders && JSON.stringify(player(prev).orders) !== JSON.stringify(player(next).orders)) return 'market order';

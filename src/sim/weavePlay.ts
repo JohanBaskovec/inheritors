@@ -1,4 +1,5 @@
-import { holdings, player, releaseIfEmpty, rivalHouses } from './factions';
+import { holdings, player, rivalHouses } from './factions';
+import { releaseIfEmpty } from './land';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { FACTIONS } from '../data/factions';
 import { HOUSES, HOUSE_BY_ID } from '../data/houses';
@@ -146,8 +147,7 @@ export function income(state: GameState): { biomass: number; spores: number } {
 export function canGrow(state: GameState, index: number): string | null {
   const t = state.tiles[index];
   if (t.terrain !== 'plains') return 'The Weave grows only into open plains';
-  if (t.owner) return `Held by ${houseName(t.owner)}`;
-  if (t.building) return 'Something stands here';
+  if (t.building || t.road) return t.owner ? `Held by ${houseName(t.owner)}` : 'Something stands here';
   if (!neighbors(index, state.width, state.height).some((n) => isForest(state, n) && !state.wild.includes(n))) return 'Must touch your forest';
   if (player(state).credits < W.growCost) return `Costs ${W.growCost} biomass, you have ${player(state).credits}`;
   return null;
@@ -157,6 +157,8 @@ export function grow(state: GameState, index: number): ActionResult {
   const error = canGrow(state, index);
   if (error) return fail(error);
   const next = structuredClone(state);
+  // Empty land a house has claimed is taken back too.
+  next.tiles[index].owner = null;
   next.tiles[index].terrain = 'forest';
   player(next).credits -= W.growCost;
   return { ok: true, state: next };
@@ -264,8 +266,8 @@ export function overgrow(state: GameState, index: number): ActionResult {
 
 /** A house gives up its holdings and leaves the surface. */
 function abandon(state: GameState, id: string) {
-  for (const h of holdings(state, id)) {
-    const t = state.tiles[h.index];
+  for (const t of state.tiles) {
+    if (t.owner !== id) continue;
     t.building = null;
     t.tier = 'manual';
     t.stock = {};
@@ -339,7 +341,7 @@ function cutForest(state: GameState, i: number, r: Faction) {
   if (t.building && t.building !== 'heart') {
     t.building = null;
     t.tier = 'manual';
-    releaseIfEmpty(t);
+    releaseIfEmpty(state, i);
   }
   if (dens(state, i)) r.army.troops = Math.max(0, r.army.troops - W.denLosses);
   state.wild = state.wild.filter((w) => w !== i);
@@ -399,7 +401,9 @@ function houseYear(state: GameState, id: string, r: Faction, rand: () => number,
       (i) => isForest(state, i) && !state.tiles[i].building && !state.tiles[i].owner && !village(state, i),
     );
     if (edge.length) {
-      cutForest(state, edge[Math.floor(rand() * edge.length)], r);
+      const i = edge[Math.floor(rand() * edge.length)];
+      cutForest(state, i, r);
+      state.tiles[i].owner = id;
       r.credits -= W.clearCost;
       log.push(`${name} cleared a forest hex to build.`);
     }

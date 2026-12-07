@@ -75,7 +75,7 @@ export function weaveHexPanel(ctx: Ctx, index: number, close: HTMLElement): HTML
     const hold = tile.building ? { index, kind: tile.building } : undefined;
     const lead = rivalHead(state, tile.owner);
     parts.push(
-      h('header', null, h('h2', null, `${houseName(tile.owner)}: ${hold ? BUILDINGS[hold.kind].name.toLowerCase() : 'holding'}`), close),
+      h('header', null, h('h2', null, `${houseName(tile.owner)}: ${hold ? BUILDINGS[hold.kind].name.toLowerCase() : 'land'}`), close),
       h('p', { class: 'muted' }, `${HOUSE_BY_ID[tile.owner].agenda}, led by ${lead ? fullName(state, lead) : 'no one'}. ${standing(r)[0].toUpperCase()}${standing(r).slice(1)}.`),
       h('p', null, `Touched ${Math.round(r.touched ?? 0)}% · fear ${Math.round(r.fear ?? 0)} · trust ${Math.round(r.trust ?? 0)} · ${r.army.troops} troops.`),
       option(

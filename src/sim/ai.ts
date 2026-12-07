@@ -8,7 +8,8 @@ import { ROADS } from '../data/transport';
 import { build, buildCost, buildRoad, canUpgrade, inPlaceActions, roadCost, setOrder, upgrade, upgradeCost, upgradeRoad, type ActionResult } from './actions';
 import { villageBlock } from './clans';
 import { neighbors } from './hex';
-import { holdings, homeGroundOf } from './factions';
+import { holdings } from './factions';
+import { centreDistance, claimCost } from './land';
 import { tradePrice } from './market';
 import { findNetworks, networkOf, networkStock } from './network';
 import { housing, recipeAt } from './recipe';
@@ -117,8 +118,9 @@ export function decide(s: GameState, fid: string): BuildingId | null {
 
 /**
  * Builds a building next to the faction's main network, laying roads toward
- * the terrain it needs. Searches outward over free land only: it never passes
- * through another faction's hexes, villages or forest.
+ * the terrain it needs, claiming the land on the way. Searches outward over
+ * its own empty land and open land it may claim: it never passes through
+ * another faction's hexes, villages or forest.
  */
 export function place(
   s: GameState,
@@ -140,14 +142,16 @@ export function place(
     const i = queue[q];
     for (const n of neighbors(i, s.width, s.height)) {
       const t = s.tiles[n];
-      if (seen.has(n) || t.building || t.road || t.owner || t.terrain === 'forest' || villageBlock(s, n) || homeGroundOf(s, n, fid)) continue;
+      if (seen.has(n) || t.building || t.road || (t.owner && t.owner !== fid) || t.terrain === 'forest' || villageBlock(s, n)) continue;
       seen.add(n);
       prev.set(n, i);
       if (terrain.includes(t.terrain)) {
+        // The road out from the network, nearest hex first, so each claim touches land already held.
         const path: number[] = [];
-        for (let p = prev.get(n)!; !from.has(p); p = prev.get(p)!) path.push(p);
+        for (let p = prev.get(n)!; !from.has(p); p = prev.get(p)!) path.unshift(p);
         if (path.length > maxRoad) return null;
-        const cost = buildCost(s, id, fid) + path.length * roadCost(s, 'road', fid);
+        const land = [...path, n].reduce((sum, k) => sum + claimCost(s, k, fid), 0);
+        const cost = buildCost(s, id, fid) + path.length * roadCost(s, 'road', fid) + land;
         if (budget < cost) return null;
         // Only asking whether there is room: answer without building.
         if (opts.probe) return s;
@@ -276,5 +280,22 @@ function movesOn(state: GameState, fid: string): GameState {
     }
     if (!placed) break;
   }
+  s = outpostStep(s, fid);
   return upgradeStep(s, fid);
+}
+
+/** Its land stretching far from every centre: an outpost on its farthest empty hex, so claims there come cheap. */
+function outpostStep(s: GameState, fid: string): GameState {
+  if (s.factions[fid].credits < reserveOf(s, fid) + buildCost(s, 'outpost', fid) + AI.outpostMargin) return s;
+  let best = -1;
+  let far = AI.outpostAt - 1;
+  s.tiles.forEach((t, i) => {
+    if (t.owner !== fid || t.building || t.road || !BUILDINGS.outpost.terrain.includes(t.terrain)) return;
+    const d = centreDistance(s, i, fid);
+    if (d > far) {
+      far = d;
+      best = i;
+    }
+  });
+  return best < 0 ? s : ok(s, build(s, best, 'outpost', fid));
 }

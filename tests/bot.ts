@@ -7,6 +7,7 @@ import { FACTIONS } from '../src/data/factions';
 import type { TerrainId } from '../src/data/terrain';
 import { build, buildRoad, setOrder, upgradeRoad } from '../src/sim/actions';
 import { neighbors } from '../src/sim/hex';
+import { claimCost } from '../src/sim/land';
 import { findNetworks } from '../src/sim/network';
 import { housing, recipeAt } from '../src/sim/recipe';
 import type { GameState, Stock } from '../src/sim/state';
@@ -28,7 +29,7 @@ function plan(s: GameState) {
   return { made, used, crew };
 }
 
-/** Builds a building next to the landing network, laying roads toward the terrain it needs. */
+/** Builds a building next to the landing network, laying roads toward the terrain it needs and claiming the land. */
 function place(s: GameState, id: BuildingId): GameState | null {
   const terrain: TerrainId = BUILDINGS[id].terrain[0];
   const net = findNetworks(s).find((n) => n.tiles.has(player(s).capital));
@@ -41,13 +42,15 @@ function place(s: GameState, id: BuildingId): GameState | null {
     const i = queue.shift()!;
     for (const n of neighbors(i, s.width, s.height)) {
       const t = s.tiles[n];
-      if (seen.has(n) || t.building || t.road || t.owner || t.terrain === 'forest') continue;
+      if (seen.has(n) || t.building || t.road || (t.owner && t.owner !== s.playerId) || t.terrain === 'forest') continue;
       seen.add(n);
       prev.set(n, i);
       if (t.terrain === terrain) {
+        // Out from the network, so each hex claimed touches land already held.
         const path: number[] = [];
-        for (let p = prev.get(n)!; !net.tiles.has(p); p = prev.get(p)!) path.push(p);
-        const cost = BUILDINGS[id].cost + path.length * ROADS.road.cost;
+        for (let p = prev.get(n)!; !net.tiles.has(p); p = prev.get(p)!) path.unshift(p);
+        const land = [...path, n].reduce((sum, k) => sum + claimCost(s, k, s.playerId), 0);
+        const cost = BUILDINGS[id].cost + path.length * ROADS.road.cost + land;
         if (player(s).credits < cost) return null;
         for (const p of path) {
           const r = buildRoad(s, p);

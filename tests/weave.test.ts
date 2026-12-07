@@ -76,10 +76,13 @@ describe('the Weave', () => {
     expect(player(idle).status[at(4, 4)].reason).toMatch(/withholds/);
   });
 
-  test('a healthy forest creeps into empty land', () => {
+  test('a healthy forest creeps into empty land, but not land you have claimed', () => {
     const s = blankState();
     s.tiles[at(6, 6)].terrain = 'forest';
     s.weave.initialForests = 1;
+    weaveSeason(s, 0, () => 0);
+    expect(forestCount(s)).toBe(1);
+    for (const t of s.tiles) t.owner = null;
     weaveSeason(s, 0, () => 0);
     expect(forestCount(s)).toBe(2);
   });

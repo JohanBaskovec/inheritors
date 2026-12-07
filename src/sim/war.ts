@@ -1,4 +1,5 @@
-import { holdings, player, releaseIfEmpty } from './factions';
+import { holdings, player } from './factions';
+import { releaseIfEmpty } from './land';
 import { allyStrength } from './clans';
 import { BUILDINGS } from '../data/buildings';
 import { DYNASTY } from '../data/dynasty';
@@ -131,7 +132,7 @@ export function declareWar(state: GameState, houseId: string): ActionResult {
 
 export function canBesiege(state: GameState, index: number): string | null {
   const owner = state.tiles[index].owner;
-  if (!owner) return 'Not a rival holding';
+  if (!owner || !state.tiles[index].building) return 'Not a rival holding';
   if (!warWith(state, owner)) return `You are not at war with ${HOUSE_BY_ID[owner].name}`;
   if (player(state).army.troops + player(state).army.drones === 0) return 'You have no army';
   if (player(state).army.target === index) return 'Already besieging it';
@@ -299,7 +300,7 @@ function raid(state: GameState, war: War, rand: () => number, news: string[]) {
     tile.tier = 'manual';
     tile.stock = {};
     delete tile.paused;
-    releaseIfEmpty(tile);
+    releaseIfEmpty(state, target);
     war.score += WAR.score.raidLost;
     player(state).mood = Math.max(0, player(state).mood - 5);
     const line = `${house.name} raided and burned your ${name}.`;

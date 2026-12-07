@@ -33,6 +33,8 @@ function withVillage(opinion = 0): GameState {
   const v = at(6, 6);
   s.tiles[v].terrain = 'forest';
   for (const n of neighbors(v, s.width, s.height)) s.tiles[n].terrain = 'forest';
+  // The forest around the village is no one's land.
+  for (const i of [v, ...neighbors(v, s.width, s.height)]) s.tiles[i].owner = null;
   s.weave.initialForests = 7;
   newClans(s, createRng(1));
   s.clans = s.clans.slice(0, 1);

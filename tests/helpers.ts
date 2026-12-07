@@ -10,7 +10,7 @@ import { SAVE_VERSION } from '../src/sim/state';
 
 export const at = (col: number, row: number) => toIndex({ col, row }, CONFIG.mapWidth);
 
-/** An all-plains test map with the given rock and ice tiles and no buildings. */
+/** An all-plains test map with the given rock and ice tiles and no buildings, all of it your land. */
 export function blankState(
   opts: { rock?: number[]; ice?: number[]; credits?: number; population?: number } = {},
 ): GameState {
@@ -22,7 +22,7 @@ export function blankState(
     building: null,
     tier: 'manual',
     road: null,
-    owner: null,
+    owner: 'varga',
     stock: {},
   }));
   const you = newFaction('varga', 'house', 'House Varga', '#ffb347', false, 0);
