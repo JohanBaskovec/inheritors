@@ -14,7 +14,7 @@ import { changeOpinion } from './contracts';
 import { charById, chronicle, fullName, livingFamily } from './family';
 import { breakPact } from './spores';
 import { killRivalHead, rival } from './rivals';
-import { endWar } from './war';
+import { endWarWith, joinWar } from './war';
 import { stateRand } from './rng';
 import type { Character, GameState } from './state';
 
@@ -49,6 +49,8 @@ export type Effect =
   | { kind: 'claim'; houseId: string; on: 'them' | 'you' }
   /** Ends a war. Positive credits are tribute paid to you; negative, what you paid (charged by a credits effect). */
   | { kind: 'peace'; houseId: string; credits: number }
+  /** Joins the side of the war that called you. */
+  | { kind: 'joinWar'; warId: number }
   /** The Weave's attitude toward you. Negative amounts are remembered. */
   | { kind: 'weave'; amount: number }
   /** A forest hex becomes plains; `harm` hurts the Weave. */
@@ -134,6 +136,8 @@ export function describe(state: GameState, e: Effect): string | null {
       return `${state.clans.find((c) => c.id === e.clanId)?.name ?? 'The clan'} opinion ${signed(e.amount)}`;
     case 'peace':
       return e.credits > 0 ? `Peace with ${houseDef(state, e.houseId)?.name}, +${e.credits} credits` : `Peace with ${houseDef(state, e.houseId)?.name}`;
+    case 'joinWar':
+      return 'Your house goes to war at their side';
     case 'claim':
       return e.on === 'them' ? `A claim on ${houseDef(state, e.houseId)?.name}` : `${houseDef(state, e.houseId)?.name} gains a claim on you`;
     case 'law':
@@ -305,12 +309,12 @@ export function applyEffects(state: GameState, effects: Effect[]) {
         state.spores.colony = Math.max(0, Math.min(100, state.spores.colony + e.amount));
         if (!state.spores.familyMasks) for (const m of livingFamily(state)) m.exposure = Math.min(100, (m.exposure ?? 0) + e.amount / 2);
         break;
-      case 'peace': {
-        const r = rival(state, e.houseId);
-        if (!r || !state.wars.some((w) => w.houseId === e.houseId)) break;
-        if (e.credits > 0) player(state).credits += Math.min(e.credits, r.credits);
-        r.credits = Math.max(0, r.credits - e.credits);
-        endWar(state, e.houseId, e.credits > 0 ? `they paid ${e.credits} credits` : e.credits < 0 ? `you paid ${-e.credits} credits` : 'neither side gained');
+      case 'peace':
+        endWarWith(state, e.houseId, e.credits);
+        break;
+      case 'joinWar': {
+        const w = state.wars.find((x) => x.id === e.warId);
+        if (w) joinWar(state, w, state.playerId, 'defenders');
         break;
       }
       case 'claim': {

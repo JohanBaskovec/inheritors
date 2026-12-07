@@ -1,3 +1,6 @@
+import { isMember } from './federation';
+import { warsOf } from './war';
+import { WAR } from '../data/war';
 import { houseDefs } from './houses';
 import { startingOrders } from './market';
 import { faction, holdings, newFaction, player } from './factions';
@@ -57,6 +60,7 @@ export function newRivals(state: GameState, rand: () => number) {
     }
     const r = newFaction(house.id, 'house', house.name, house.color, true, seat);
     state.factions[house.id] = r;
+    state.federation.push(house.id);
     if (seat >= 0) {
       seats.push(seat);
       // The same ground you landed on: open neighbours, rock and ice in reach.
@@ -98,7 +102,7 @@ export function placeHolding(state: GameState, id: string, index: number, kind: 
 /** A rival house's record, if it is still in the game. */
 export function rival(state: GameState, houseId: string): Faction | undefined {
   const f = faction(state, houseId);
-  return f && f.id !== state.playerId ? f : undefined;
+  return f && f.id !== state.playerId && !f.gone ? f : undefined;
 }
 
 export function rivalHead(state: GameState, houseId: string): Character | undefined {
@@ -111,7 +115,7 @@ export function rivalHead(state: GameState, houseId: string): Character | undefi
  */
 export function rivalSeats(state: GameState, houseId: string): number {
   const r = rival(state, houseId);
-  if (!r) return 0;
+  if (!r || !isMember(state, houseId)) return 0;
   const held = holdings(state, houseId);
   const halls = held.filter((h) => h.kind === 'hall' && h.index !== r.capital).length;
   const n = 1 + Math.floor(Math.max(0, r.credits) / POLITICS.creditsPerSeat) + Math.floor(held.length / POLITICS.buildingsPerSeat) + halls - (r.scandal > 0 ? P.scandalSeats : 0);
@@ -124,6 +128,7 @@ export function hallsHeld(state: GameState): number {
 }
 
 export function playerSeats(state: GameState): number {
+  if (!isMember(state, state.playerId)) return 0;
   const buildings = state.tiles.filter((t) => t.building && t.owner === state.playerId).length;
   const n = 1 + Math.floor(Math.max(0, player(state).credits) / POLITICS.creditsPerSeat) + Math.floor(buildings / POLITICS.buildingsPerSeat) + hallsHeld(state);
   return Math.min(POLITICS.seatCap, n);
@@ -148,7 +153,7 @@ export function troopTarget(state: GameState, houseId: string): number {
 export function rivalSeason(state: GameState, rand: () => number): string[] {
   const news: string[] = [];
   const dividend = LAW_EFFECTS.dividendPerSeat[state.laws.tax] ?? 0;
-  if (dividend) {
+  if (dividend && playerSeats(state)) {
     const paid = dividend * playerSeats(state);
     player(state).credits += paid;
     news.push(`The council paid you ${paid} credits from the trade tax.`);
@@ -159,20 +164,34 @@ export function rivalSeason(state: GameState, rand: () => number): string[] {
     const seats = rivalSeats(state, house.id);
     // Income comes from its colony's season; here it gets its dividend and pays its troops.
     r.credits += dividend * seats - r.army.troops * P.troopUpkeep;
-    const target = troopTarget(state, house.id);
+    // Troops are colonists taken from work, as yours are; at war a house wants more of them.
+    const target = Math.round(troopTarget(state, house.id) * (warsOf(state, house.id).length ? WAR.ai.atWarTroops : 1));
     if (r.army.troops < target && r.credits > P.recruitAbove) {
-      const n = Math.min(3, target - r.army.troops);
+      const n = Math.max(0, Math.min(3, target - r.army.troops, r.population - P.keepColonists));
       r.army.troops += n;
+      r.population -= n;
       r.credits -= n * P.troopCost;
     }
     if (r.credits < 0) {
-      // Broke houses disband troops.
+      // Broke houses send troops home.
       const n = Math.min(r.army.troops, Math.ceil(-r.credits / P.troopCost));
       r.army.troops -= n;
+      r.population += n;
       r.credits += n * P.troopCost;
     }
     if (r.scandal > 0) r.scandal -= 1;
     news.push(...rivalFamilySeason(state, house.id, rand));
+  }
+  // Your house, when the computer plays it, keeps troops by the same rule (you pay them in the war season).
+  const you = player(state);
+  if (you.ai && you.kind === 'house') {
+    const target = Math.round(troopTarget(state, you.id) * (warsOf(state, you.id).length ? WAR.ai.atWarTroops : 1));
+    const n = Math.max(0, Math.min(3, target - you.army.troops, you.population - P.keepColonists));
+    if (n && you.credits > P.recruitAbove) {
+      you.army.troops += n;
+      you.population -= n;
+      you.credits -= n * WAR.troopCredits;
+    }
   }
   const income = influenceIncome(state);
   player(state).influence = Math.min(POLITICS.maxInfluence, player(state).influence + income);

@@ -27,10 +27,22 @@ export const POLITICS = {
   /** ...and with or against a house that cares strongly about the law. */
   opinionCares: 3,
 
+  /** The federation: leaving and coming back. */
+  federation: {
+    /** Opinion every member loses of a house that leaves. */
+    leaveOpinion: -20,
+    /** Seasons out, at peace with every member, before a house may ask to come back. */
+    rejoinAfter: 8,
+    /** A member answering a call to arms, and one staying out: the attacked member's opinion of it. */
+    answeredOpinion: 15,
+    ignoredOpinion: -10,
+  },
   rivals: {
     startingWealth: [1400, 2400] as [number, number],
     /** Open, unforested hexes a seat needs within 4 (of 61), so it has room to grow. */
     openAroundSeat: 30,
+    /** Colonists a house keeps at work, whatever troops it wants. */
+    keepColonists: 8,
     startingTroops: 8,
     /** Extra starting and target troops at aggression 1. */
     troopsPerAggression: 12,

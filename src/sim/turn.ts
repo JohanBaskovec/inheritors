@@ -1,3 +1,4 @@
+import { relationsSeason } from './relations';
 import { lookAll } from './fog';
 import { player } from './factions';
 import { RESOURCES, TRADE_IDS } from '../data/resources';
@@ -34,7 +35,7 @@ export function endTurn(state: GameState): GameState {
   // What everyone saw before the season moved: kept for hexes that drop out of sight.
   lookAll(next);
   // The computer's houses make their moves for the season, as you just did.
-  for (const f of Object.values(next.factions)) if (f.ai && f.kind === 'house') aiMoves(next, f.id);
+  for (const f of Object.values(next.factions)) if (f.ai && f.kind === 'house' && !f.gone) aiMoves(next, f.id);
   const rand = () => {
     const [value, s] = rngNext(next.rngState);
     next.rngState = s;
@@ -44,7 +45,7 @@ export function endTurn(state: GameState): GameState {
 
   // 1–7. Every house's season on the one market, the player's first: the same work the forecast runs.
   const before = Object.fromEntries(TRADE_IDS.map((r) => [r, tradePrice(next.market, r)]));
-  const houses = Object.values(next.factions).filter((f) => f.kind === 'house' && f.id !== next.playerId);
+  const houses = Object.values(next.factions).filter((f) => f.kind === 'house' && f.id !== next.playerId && !f.gone);
   const fids = [next.playerId, ...houses.map((f) => f.id)];
   const reports: Record<string, SeasonReport> = { [next.playerId]: report };
   for (const f of houses) reports[f.id] = blankReport(next, f.id);
@@ -73,6 +74,7 @@ export function endTurn(state: GameState): GameState {
   councilSession(next, rand, report.politics);
   report.influence = player(next).influence - influenceBefore;
   if (!next.gameOver) report.war = warSeason(next, rand);
+  relationsSeason(next);
   report.weave = [...weaveSeason(next, report.pollution, rand), ...sporeSeason(next, rand)];
   report.clans = clanSeason(next);
   if (!next.gameOver) report.weave.push(...mysterySeason(next, rand));

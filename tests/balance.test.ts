@@ -35,7 +35,7 @@ function aiOnly(seed: number): Run {
   for (const id of houses) run.landBefore[id] = s.tiles.filter((t) => t.owner === id).length;
   for (let k = 0; k < SEASONS && !s.gameOver; k++) {
     s = endTurn(s);
-    for (const w of s.wars) run.warred.add(w.houseId).add(s.playerId);
+    for (const w of s.wars) for (const id of [...w.attackers, ...w.defenders]) run.warred.add(id);
     for (const id of houses) run.lowest[id] = Math.min(run.lowest[id] ?? Infinity, s.factions[id].population);
     for (const r of TRADE_IDS) {
       const share = s.market.prices[r]! / RESOURCES[r].market!.basePrice;

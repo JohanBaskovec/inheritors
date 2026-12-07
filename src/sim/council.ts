@@ -1,3 +1,4 @@
+import { isMember } from './federation';
 import { agendaOf } from './temper';
 import { houseDef, houseDefs } from './houses';
 import { player } from './factions';
@@ -18,7 +19,7 @@ export function motionTitle(lawId: string, option: string): string {
 /** How each rival house will vote, before you have your say. */
 export function makeMotion(state: GameState, lawId: string, option: string, proposer: string, rand: () => number): CouncilMotion {
   const current = state.laws[lawId];
-  const votes = houseDefs(state).filter((h) => rival(state, h.id)).map((h) => {
+  const votes = houseDefs(state).filter((h) => rival(state, h.id) && isMember(state, h.id)).map((h) => {
     let score = (lawPreference(agendaOf(state, h.id), lawId, option) - lawPreference(agendaOf(state, h.id), lawId, current)) * 10 + Math.round(rand() * 8 - 4);
     if (proposer === 'player') score += Math.round((state.houses[h.id]?.opinion ?? 0) / 5);
     if (proposer === h.id) score = 100;
@@ -123,11 +124,13 @@ function wish(state: GameState, houseId: string): { lawId: string; option: strin
 export function councilSession(state: GameState, rand: () => number, news: string[]) {
   if (state.turn < POLITICS.sessionEvery || state.turn % POLITICS.sessionEvery !== 0) return;
   let motion: CouncilMotion | null = null;
+  const sitting = isMember(state, state.playerId) && !player(state).ai;
+  if (!isMember(state, state.playerId)) state.proposal = null;
   if (state.proposal) {
     motion = makeMotion(state, state.proposal.lawId, state.proposal.option, 'player', rand);
     state.proposal = null;
   } else {
-    const houses = houseDefs(state).filter((h) => rival(state, h.id));
+    const houses = houseDefs(state).filter((h) => rival(state, h.id) && isMember(state, h.id));
     const start = (state.turn / POLITICS.sessionEvery) % houses.length;
     for (let k = 0; k < houses.length && !motion; k++) {
       const h = houses[(start + k) % houses.length];
@@ -139,6 +142,13 @@ export function councilSession(state: GameState, rand: () => number, news: strin
     news.push('The council met; no one proposed a change.');
     return;
   }
+  if (!sitting) {
+    // Without you at the table, the members vote among themselves.
+    const { forSeats, againstSeats, passes } = tally(motion, 'abstain', false);
+    if (passes) state.laws[motion.lawId] = motion.option;
+    news.push(`The council voted on ${motionTitle(motion.lawId, motion.option)}: ${passes ? 'passed' : 'failed'}, ${forSeats} seats to ${againstSeats}.`);
+    return;
+  }
   state.events.push(motionCard(state, motion));
   news.push(`The council meets on ${motionTitle(motion.lawId, motion.option)}.`);
 }
@@ -147,6 +157,7 @@ export function councilSession(state: GameState, rand: () => number, news: strin
 export function canPropose(state: GameState, lawId: string, option: string): string | null {
   if (!LAW_BY_ID[lawId]?.options.some((o) => o.id === option)) return 'No such law';
   if (state.laws[lawId] === option) return 'Already the law';
+  if (!isMember(state, state.playerId)) return 'Only members of the federation sit on its council';
   if (state.proposal) return 'You already have a motion before the council';
   if (player(state).influence < POLITICS.proposeCost) return `Needs ${POLITICS.proposeCost} influence, you have ${player(state).influence}`;
   return null;

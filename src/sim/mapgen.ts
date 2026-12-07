@@ -229,7 +229,10 @@ export function newGame(seed: number, factionId = 'house', setup: Setup = {}): G
     grievances: [],
     schemeTurn: {},
     wars: [],
+    nextWarId: 1,
     truces: {},
+    federation: [],
+    relations: {},
     weave: { attitude: 0, memory: 0, initialForests: 1, lastChange: 0, pactUntil: 0, communedTurn: -99 },
     spores: { colony: 0, touched: 0, masks: false, familyMasks: false },
     clans: [],
@@ -251,6 +254,7 @@ export function newGame(seed: number, factionId = 'house', setup: Setup = {}): G
     return state;
   }
   newWeave(state);
+  state.federation.push(playerId);
   claimStart(state, playerId);
   newFamily(state, rand, setup.family ?? randomFamily(rand, drawn.belief));
   newRivals(state, rand);

@@ -51,7 +51,9 @@ function nudge(market: MarketState, r: ResourceId, dir: 1 | -1) {
 
 /** What a house gets for one unit at a market price: its head's trade skill, less the trade tax. */
 export function sellPrice(state: GameState, fid: string, market: number): number {
-  return Math.round(market * houseEffects(state, fid).sellFactor * (1 - (LAW_EFFECTS.taxRate[state.laws.tax] ?? 0)));
+  // The federation's trade tax falls on its members only.
+  const tax = state.federation.includes(fid) ? (LAW_EFFECTS.taxRate[state.laws.tax] ?? 0) : 0;
+  return Math.round(market * houseEffects(state, fid).sellFactor * (1 - tax));
 }
 
 /** What a house pays for one unit at a market price. */

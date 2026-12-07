@@ -9,7 +9,7 @@ import type { TierId } from '../data/tiers';
 import type { Seen } from './fog';
 import type { HouseDef } from '../data/houses';
 
-export const SAVE_VERSION = 21;
+export const SAVE_VERSION = 22;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -286,13 +286,16 @@ export interface SporeState {
   familyMasks: boolean;
 }
 
+/** A war between two sides, each led by its first faction; any faction may be on either side. */
 export interface War {
-  houseId: string;
+  id: number;
+  /** The side that declared it, its leader first, then allies who joined. */
+  attackers: string[];
+  /** The side attacked, its leader first, then allies who answered the call. */
+  defenders: string[];
   since: number;
-  /** −100 to 100: how the war is going for you. */
+  /** −100 to 100: how the war is going for the attackers. */
   score: number;
-  /** Who declared it. */
-  attacker: 'player' | string;
 }
 
 /**
@@ -343,6 +346,10 @@ export interface Faction {
   pact?: boolean;
   absorbed?: boolean;
   fled?: boolean;
+  /** A house that lost every holding and colonist: out of the game. */
+  gone?: boolean;
+  /** The turn a house left the federation, if it has. */
+  leftTurn?: number;
 }
 
 export interface ChronicleEntry {
@@ -429,8 +436,13 @@ export interface GameState {
   /** House id → turn you last plotted against it (one scheme a season each). */
   schemeTurn: Record<string, number>;
   wars: War[];
-  /** House id → the turn a truce with it ends. */
+  nextWarId: number;
+  /** Two factions' ids, sorted and joined by '|' → the turn their truce ends. */
   truces: Record<string, number>;
+  /** The federation's members: the founding houses that have not left it. Members never fight each other. */
+  federation: string[];
+  /** Opinions between factions other than of you ('from>to' → −100 to 100); a house's opinion of you is in `houses`. */
+  relations: Record<string, number>;
   weave: WeaveState;
   spores: SporeState;
   clans: Clan[];

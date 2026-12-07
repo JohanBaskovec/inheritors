@@ -1,3 +1,6 @@
+import { pairKey } from '../src/sim/relations';
+import { isMember, leaveFederation } from '../src/sim/federation';
+import { POLITICS } from '../src/data/politics';
 import { classicGame } from './helpers';
 import { holdings as holdingsOf } from '../src/sim/factions';
 import { rival } from '../src/sim/rivals';
@@ -28,10 +31,12 @@ function ok(r: { ok: true; state: GameState } | { ok: false; error: string }): G
   return r.state;
 }
 
+/** A game where the other houses have left the federation, so its law of war applies to fighting them. */
 function game(): GameState {
   const s = classicGame(4);
   player(s).credits = 5000;
   player(s).population = 40;
+  s.federation = [s.playerId];
   return s;
 }
 
@@ -57,6 +62,19 @@ describe('armies', () => {
 });
 
 describe('declaring war', () => {
+  test('members of the federation never fight each other: one leaves first', () => {
+    const s = classicGame(4);
+    s.claims.push('demir');
+    expect(canDeclareWar(s, 'demir')).toMatch(/leave it first/);
+    const out = ok(leaveFederation(s));
+    expect(isMember(out, out.playerId)).toBe(false);
+    expect(out.houses.demir.opinion).toBe(s.houses.demir.opinion + POLITICS.federation.leaveOpinion);
+    expect(canDeclareWar(out, 'demir')).toBeNull();
+    // Outside the federation its law doesn't bind you: no claim needed.
+    out.claims = [];
+    expect(canDeclareWar(out, 'sato')).toBeNull();
+  });
+
   test('needs a claim while the law allows only wars on claims', () => {
     const s = game();
     expect(canDeclareWar(s, 'demir')).toMatch(/claim/);
@@ -85,7 +103,7 @@ describe('declaring war', () => {
 });
 
 describe('sieges and raids', () => {
-  test('a strong army takes a holding, then the hall', () => {
+  test('a strong army takes a holding, then the hall, and a house with nothing left is gone', () => {
     let s = game();
     s.claims.push('okafor');
     s = ok(declareWar(s, 'okafor'));
@@ -105,17 +123,20 @@ describe('sieges and raids', () => {
     for (let k = 0; k < 4 && s.tiles[hall.index].owner === 'okafor'; k++) warSeason(s, createRng(10 + k));
     expect(s.tiles[hall.index].building).toBe('hall');
     expect(influenceIncome(s)).toBe(income + 1);
-    expect(warWith(s, 'okafor')!.score).toBeGreaterThan(50);
+    // With nothing left, the house is gone, and so is the war.
+    expect(holdingsOf(s, 'okafor').length).toBe(0);
+    expect(s.factions.okafor.gone).toBe(true);
+    expect(warWith(s, 'okafor')).toBeUndefined();
   });
 
-  test('an undefended colony loses buildings to raids', () => {
+  test('an undefended colony loses buildings to sieges and raids', () => {
     let s = game();
     s.claims.push('demir');
     s = ok(declareWar(s, 'demir'));
     rival(s, 'demir')!.army.troops = 30;
-    const before = s.tiles.filter((t) => t.building).length;
+    const before = s.tiles.filter((t) => t.building && t.owner === s.playerId).length;
     for (let k = 0; k < 6; k++) warSeason(s, createRng(k));
-    expect(s.tiles.filter((t) => t.building).length).toBeLessThan(before);
+    expect(s.tiles.filter((t) => t.building && t.owner === s.playerId).length).toBeLessThan(before);
     expect(warWith(s, 'demir')!.score).toBeLessThan(0);
   });
 
@@ -150,7 +171,7 @@ describe('peace', () => {
     const yielded = ok(makePeace(s, 'sato', 'yield'));
     expect(player(yielded).credits).toBe(5000 - WAR.demandTribute);
     expect(yielded.wars.length).toBe(0);
-    expect(yielded.truces.sato).toBe(s.turn + WAR.truceSeasons);
+    expect(yielded.truces[pairKey(s.playerId, 'sato')]).toBe(s.turn + WAR.truceSeasons);
     warWith(s, 'sato')!.score = 60;
     const won = ok(makePeace(s, 'sato', 'tribute'));
     expect(player(won).credits).toBeGreaterThan(5000);
@@ -163,7 +184,8 @@ describe('peace', () => {
     s.houses.demir.opinion = -80;
     rival(s, 'demir')!.army.troops = 40;
     for (let k = 0; k < 20 && !warWith(s, 'demir'); k++) warSeason(s, createRng(k));
-    expect(warWith(s, 'demir')!.attacker).toBe('demir');
+    expect(warWith(s, 'demir')!.attackers[0]).toBe('demir');
+    expect(isMember(s, 'demir')).toBe(false);
     expect(s.events.some((e) => e.defId === 'war')).toBe(true);
     expect(s.grievances).not.toContain('demir');
   });

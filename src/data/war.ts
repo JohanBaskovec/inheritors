@@ -55,4 +55,22 @@ export const WAR = {
   /** Share of the house's treasury looted when you take a holding, and its hall. */
   loot: 0.15,
   hallLoot: 0.3,
+  /** How the computer's houses make war on anyone, you included. */
+  ai: {
+    /** Chance a season of declaring, at aggression 1 with one reason; more reasons, more likely. */
+    declareChance: 0.1,
+    /** Its army against the target's home guard, before it dares. */
+    strength: 1.3,
+    minTroops: 6,
+    /** The target's land must lie within this many hexes of its own. */
+    reach: 4,
+    /** Hatred enough to be a reason on its own. */
+    hatred: -40,
+    /** It marches on a holding when its army is at least this share of the defence there; else it stays home. */
+    marchAt: 0.9,
+    /** Wars between other factions end in white peace after this many seasons, if neither side is winning. */
+    peaceAfter: 12,
+    /** Troops it wants while at war, against peacetime. */
+    atWarTroops: 1.5,
+  },
 };

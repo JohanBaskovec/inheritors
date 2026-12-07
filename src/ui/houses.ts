@@ -1,3 +1,4 @@
+import { canLeave, isMember, members, rejoinBlocked } from '../sim/federation';
 import { houseDef, houseDefs } from '../sim/houses';
 import { explored } from '../sim/fog';
 import { holdings, player } from '../sim/factions';
@@ -13,7 +14,7 @@ import { TRAITS } from '../data/traits';
 import { SCHEMES } from '../data/schemes';
 import { canPropose, motionTitle, nextSession } from '../sim/council';
 import { canScheme, schemeOdds } from '../sim/schemes';
-import { canBuildDrones, canDeclareWar, canRecruit, commanders, fieldStrength, peaceTerms, warWith } from '../sim/war';
+import { canBuildDrones, canDeclareWar, canRecruit, commanders, fieldStrength, foesIn, inWar, opponentOf, peaceTerms, scoreFor, warsOf, warWith } from '../sim/war';
 import { BUILDINGS } from '../data/buildings';
 import { WAR } from '../data/war';
 import { SPORES, WEAVE, sporeStage, weaveMood } from '../data/weave';
@@ -55,6 +56,8 @@ export interface HouseActions {
   onCommander(id: number | null): void;
   onRecall(): void;
   onDeclareWar(houseId: string): void;
+  onLeaveFederation(): void;
+  onRejoin(): void;
   onPeace(houseId: string, terms: 'white' | 'tribute' | 'yield'): void;
   onMasks(who: 'colony' | 'family', on: boolean): void;
   onCommune(): void;
@@ -114,39 +117,51 @@ function armyPanel(state: GameState, actions: HouseActions): HTMLElement {
     h(
       'p',
       { class: 'muted' },
-      `Troops are colonists taken from work; drones need machine parts and stay home to guard when the army marches. A commander adds ${Math.round(WAR.commandPerWar * 100)}% strength per point of war skill, and can fall in battle. To attack, declare war on a house you hold a claim on, then tap one of its hexes on the map and besiege it.`,
+      `Troops are colonists taken from work; drones need machine parts and stay home to guard when the army marches. A commander adds ${Math.round(WAR.commandPerWar * 100)}% strength per point of war skill, and can fall in battle. To attack, declare war on a house (a fellow member of the federation only once one of you has left it), then tap one of its buildings on the map and besiege it. Houses at war besiege and raid your buildings the same way.`,
     ),
   );
 }
 
 function warsPanel(state: GameState, actions: HouseActions): HTMLElement | null {
   if (!state.wars.length) return null;
+  const mine = warsOf(state, state.playerId);
+  const others = state.wars.filter((w) => !inWar(w, state.playerId));
+  const side = (ids: string[]) => ids.map((id) => (id === state.playerId ? 'you' : state.factions[id].name)).join(', ');
   return h(
     'section',
     { class: 'panel' },
     h('h2', null, 'Wars'),
-    ...state.wars.map((w) => {
-      const house = houseDef(state, w.houseId);
-      const t = peaceTerms(state, w.houseId)!;
+    ...mine.map((w) => {
+      const foe = opponentOf(w, state.playerId);
+      const f = state.factions[foe];
+      const t = peaceTerms(state, foe)!;
+      const score = scoreFor(w, state.playerId);
+      const allies = foesIn(w, foe).filter((x) => x !== state.playerId);
+      const theirs = foesIn(w, state.playerId).filter((x) => x !== foe);
       return h(
         'div',
         { class: 'war' },
-        h('h3', null, h('span', { style: `color:${house.color}` }, house.name), ` · ${w.attacker === 'player' ? 'your war' : 'they attacked'} · ${plural(state.turn - w.since, 'season')}`),
-        h('div', { class: 'score' }, h('i', { style: `left:${50 + w.score / 2}%` })),
-        h('p', { class: 'muted' }, `War score ${signed(w.score)}. Taking holdings and winning battles raise it; raids on you lower it.`),
+        h('h3', null, h('span', { style: `color:${f.color}` }, f.name), ` · ${w.attackers[0] === state.playerId ? 'your war' : w.defenders[0] === state.playerId ? 'they attacked' : 'you joined'} · ${plural(state.turn - w.since, 'season')}`),
+        allies.length || theirs.length ? h('p', { class: 'muted' }, [allies.length ? `With you: ${side(allies)}.` : '', theirs.length ? `With them: ${side(theirs)}.` : ''].join(' ')) : null,
+        h('div', { class: 'score' }, h('i', { style: `left:${50 + score / 2}%` })),
+        h('p', { class: 'muted' }, `War score ${signed(score)}. Taking holdings and winning battles raise it; raids on you lower it.${t.whole ? '' : ' You are not leading this war: peace is a separate peace, and the war goes on without you.'}`),
         h(
           'div',
           { class: 'actions wrap' },
-          h('button', { disabled: !t.white, title: t.white ? '' : 'They think they can still win', onclick: () => actions.onPeace(w.houseId, 'white') }, 'Offer peace'),
+          h('button', { disabled: !t.white, title: t.white ? '' : 'They think they can still win', onclick: () => actions.onPeace(foe, 'white') }, 'Offer peace'),
           h(
             'button',
-            { disabled: t.tribute === null, title: t.tribute === null ? `They pay once the score is +${WAR.tributeScore}` : '', onclick: () => actions.onPeace(w.houseId, 'tribute') },
+            { disabled: t.tribute === null, title: t.tribute === null ? `They pay once the score is +${WAR.tributeScore}` : '', onclick: () => actions.onPeace(foe, 'tribute') },
             t.tribute === null ? 'Demand tribute' : `Demand ${t.tribute} cr`,
           ),
-          h('button', { class: 'danger', disabled: player(state).credits < t.yieldCost, onclick: () => actions.onPeace(w.houseId, 'yield') }, `Pay ${t.yieldCost} cr for peace`),
+          h('button', { class: 'danger', disabled: player(state).credits < t.yieldCost, onclick: () => actions.onPeace(foe, 'yield') }, `Pay ${t.yieldCost} cr for peace`),
         ),
       );
     }),
+    others.length ? h('h3', null, 'Elsewhere on the planet') : null,
+    ...others.map((w) =>
+      h('p', { class: 'muted' }, `${side(w.attackers)} against ${side(w.defenders)}, ${plural(state.turn - w.since, 'season')}; ${w.score > 20 ? 'the attackers are winning' : w.score < -20 ? 'the defenders are winning' : 'neither side is winning'}.`),
+    ),
   );
 }
 
@@ -194,6 +209,36 @@ export function housesView(state: GameState, actions: HouseActions): HTMLElement
     }),
   );
 
+  const inside = isMember(state, state.playerId);
+  const rejoinWhy = inside ? null : rejoinBlocked(state, state.playerId);
+  const federation = h(
+    'section',
+    { class: 'panel' },
+    h('h2', null, 'Federation'),
+    h(
+      'p',
+      { class: 'muted' },
+      `The founding houses' democratic alliance: its members sit on the council, share its taxes and laws, and never fight each other. Members: ${members(state).map((id) => (id === state.playerId ? 'you' : state.factions[id].name)).join(', ')}.`,
+    ),
+    ...houseDefs(state)
+      .filter((d) => rival(state, d.id) && !isMember(state, d.id))
+      .map((d) => h('div', { class: 'status warn' }, `${d.name} has left the federation: it may fight anyone, and anyone may fight it.`)),
+    inside
+      ? h(
+          'div',
+          { class: 'actions' },
+          h('button', { class: 'danger', disabled: !!canLeave(state), title: canLeave(state) ?? '', onclick: actions.onLeaveFederation }, 'Leave the federation'),
+        )
+      : h('div', { class: 'actions' }, h('button', { disabled: !!rejoinWhy, title: rejoinWhy ?? '', onclick: actions.onRejoin }, 'Ask to come back')),
+    h(
+      'p',
+      { class: 'muted' },
+      inside
+        ? `Leaving frees you to fight its members, but costs your council seats, its tax share and ${-POLITICS.federation.leaveOpinion} opinion with every member.`
+        : `Outside the federation, you have no seat and pay no trade tax, and its law of war doesn't bind you. You may ask to come back after ${POLITICS.federation.rejoinAfter} seasons at peace with every member, if most members think well of you.${rejoinWhy ? ` ${rejoinWhy}.` : ''}`,
+    ),
+  );
+
   const houses = h(
     'section',
     { class: 'panel' },
@@ -212,14 +257,14 @@ export function housesView(state: GameState, actions: HouseActions): HTMLElement
             'span',
             { class: 'who' },
             h('b', { style: `color:${house.color}` }, house.name),
-            h('small', { class: 'muted' }, `${agendaOf(state, house.id).name} · ${plural(rivalSeats(state, house.id), 'seat')} · ${rival(state, house.id)!.army.troops} troops`),
+            h('small', { class: 'muted' }, `${agendaOf(state, house.id).name} · ${isMember(state, house.id) ? plural(rivalSeats(state, house.id), 'seat') : 'left the federation'} · ${rival(state, house.id)!.army.troops} troops${warsOf(state, house.id).length ? ' · at war' : ''}`),
           ),
           h('span', { class: `traits ${o <= -10 ? 'down' : o >= 10 ? 'up' : 'muted'}` }, `${opinionWord(o)} ${signed(o)}`),
         );
       }),
     ),
   );
-  return h('div', { class: 'page' }, warsPanel(state, actions), weavePanel(state, actions), clansPanel(state, actions.onClan, actions.onShowOnMap), armyPanel(state, actions), council, houses, planetsPanel(state));
+  return h('div', { class: 'page' }, warsPanel(state, actions), weavePanel(state, actions), clansPanel(state, actions.onClan, actions.onShowOnMap), armyPanel(state, actions), federation, council, houses, planetsPanel(state));
 }
 
 /** The worlds of the game: one for now, more once rockets fly. */
@@ -314,6 +359,10 @@ export function houseCard(state: GameState, houseId: string, actions: HouseActio
       h('h3', null, 'Wants'),
       wants.length ? h('ul', { class: 'plain' }, ...wants.map((w) => h('li', null, w))) : h('p', null, 'Nothing in particular.'),
       h('p', { class: 'muted' }, `Trades in ${agenda.wants.join(', ')}. ${contracts ? `${plural(contracts, 'contract')} with you.` : 'No contracts with you.'}`),
+      !isMember(state, houseId) ? h('div', { class: 'status warn' }, `Left the federation in ${dateLabel(r.leftTurn ?? state.turn).toLowerCase()}: no seat, and free to fight anyone.`) : null,
+      ...warsOf(state, houseId)
+        .filter((w) => !inWar(w, state.playerId))
+        .map((w) => h('div', { class: 'status warn' }, `At war with ${foesIn(w, houseId).map((id) => state.factions[id].name).join(', ')}.`)),
       state.claims.includes(houseId) ? h('div', { class: 'status ok' }, `You hold a claim on ${house.name}: a just cause for war.`) : null,
       state.grievances.includes(houseId) ? h('div', { class: 'status warn' }, `${house.name} holds a claim on you.`) : null,
       h('h3', null, 'War'),
@@ -326,7 +375,7 @@ export function houseCard(state: GameState, houseId: string, actions: HouseActio
               'button',
               { class: 'option', disabled: !!canDeclareWar(state, houseId), onclick: () => actions.onDeclareWar(houseId) },
               h('span', { class: 'name' }, 'Declare war'),
-              h('span', { class: 'cost' }, state.claims.includes(houseId) ? 'uses your claim' : `${WAR.noClaimInfluence} influence`),
+              h('span', { class: 'cost' }, state.claims.includes(houseId) ? 'uses your claim' : isMember(state, state.playerId) ? `${WAR.noClaimInfluence} influence` : 'no claim needed'),
               h('span', { class: 'detail' }, `Their opinion falls to ${WAR.warOpinion}. ${r.army.troops} troops defend them; you have ${Math.round(fieldStrength(state))} strength.`),
               canDeclareWar(state, houseId) ? h('span', { class: 'why' }, canDeclareWar(state, houseId)) : null,
             ),

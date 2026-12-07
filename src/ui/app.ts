@@ -1,3 +1,4 @@
+import { askToRejoin, leaveFederation } from '../sim/federation';
 import { beliefOf, leader, temperAggression, temperCunning, temperWord } from '../sim/temper';
 import { player } from '../sim/factions';
 import { COLONISTS } from '../data/colonists';
@@ -125,6 +126,8 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
       openHouse(houseId);
     },
     onPeace: (houseId, terms) => apply(makePeace(state, houseId, terms)),
+    onLeaveFederation: () => apply(leaveFederation(state)),
+    onRejoin: () => apply(askToRejoin(state)),
     onMasks: (who, on) => apply(setMasks(state, who, on)),
     onClan: (result) => apply(result),
     onCommune: () => {
