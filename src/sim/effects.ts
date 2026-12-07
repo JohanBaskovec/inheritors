@@ -15,6 +15,7 @@ import { charById, chronicle, fullName, livingFamily } from './family';
 import { breakPact } from './spores';
 import { killRivalHead, rival } from './rivals';
 import { endWarWith, joinWar } from './war';
+import { releaseIn } from './court';
 import { stateRand } from './rng';
 import type { Character, GameState } from './state';
 
@@ -51,6 +52,8 @@ export type Effect =
   | { kind: 'peace'; houseId: string; credits: number }
   /** Joins the side of the war that called you. */
   | { kind: 'joinWar'; warId: number }
+  /** A courtier's new wage, a change in loyalty, or their dismissal. */
+  | { kind: 'courtier'; who: number; wage?: number; loyalty?: number; dismiss?: boolean }
   /** The Weave's attitude toward you. Negative amounts are remembered. */
   | { kind: 'weave'; amount: number }
   /** A forest hex becomes plains; `harm` hurts the Weave. */
@@ -138,6 +141,13 @@ export function describe(state: GameState, e: Effect): string | null {
       return e.credits > 0 ? `Peace with ${houseDef(state, e.houseId)?.name}, +${e.credits} credits` : `Peace with ${houseDef(state, e.houseId)?.name}`;
     case 'joinWar':
       return 'Your house goes to war at their side';
+    case 'courtier': {
+      if (e.dismiss) return `${who(e.who)} leaves your court`;
+      const bits = [];
+      if (e.wage !== undefined) bits.push(`wage ${e.wage} a season`);
+      if (e.loyalty) bits.push(`loyalty ${signed(e.loyalty)}`);
+      return `${who(e.who)}: ${bits.join(', ')}`;
+    }
     case 'claim':
       return e.on === 'them' ? `A claim on ${houseDef(state, e.houseId)?.name}` : `${houseDef(state, e.houseId)?.name} gains a claim on you`;
     case 'law':
@@ -312,6 +322,17 @@ export function applyEffects(state: GameState, effects: Effect[]) {
       case 'peace':
         endWarWith(state, e.houseId, e.credits);
         break;
+      case 'courtier': {
+        const c = charById(state, e.who);
+        if (!c || c.died !== null || c.employer !== state.playerId) break;
+        if (e.dismiss) {
+          releaseIn(state, c);
+          break;
+        }
+        if (e.wage !== undefined) c.wage = e.wage;
+        if (e.loyalty && c.loyalty !== undefined) c.loyalty = Math.max(0, Math.min(100, c.loyalty + e.loyalty));
+        break;
+      }
       case 'joinWar': {
         const w = state.wars.find((x) => x.id === e.warId);
         if (w) joinWar(state, w, state.playerId, 'defenders');

@@ -57,5 +57,6 @@ export function newFaction(id: string, kind: string, name: string, color: string
     status: {},
     lastReport: null,
     scandal: 0,
+    court: [],
   };
 }

@@ -1,3 +1,4 @@
+import { spiedSeats } from './court';
 import type { BuildingId } from '../data/buildings';
 import { LAND } from '../data/land';
 import type { TierId } from '../data/tiers';
@@ -57,6 +58,8 @@ function lookFrom(state: GameState, fid: string): Set<number> {
     if (t.owner === fid) seed(i, LAND.sight);
   });
   for (const c of centres(state, fid)) seed(c, LAND.centreSight);
+  // Spies send word of what is around the seats they are planted at.
+  for (const c of spiedSeats(state, fid)) seed(c, LAND.centreSight);
   for (let r = top; r > 0; r--) {
     for (const i of buckets[r]) {
       if (range[i] !== r) continue;

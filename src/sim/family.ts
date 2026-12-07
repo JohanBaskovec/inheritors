@@ -6,6 +6,7 @@ import { DYNASTY } from '../data/dynasty';
 
 import { SKILLS, TRAITS, type SkillId } from '../data/traits';
 import type { Character, GameState } from './state';
+import { withMinisters } from './court';
 
 export function ageOf(c: Character, turn: number): number {
   return Math.floor(((c.died ?? turn) - c.born) / 4);
@@ -78,7 +79,7 @@ export interface HouseEffects {
   mood: number;
 }
 
-/** What the head of the house (helped by uploaded ancestors) does for the colony. */
+/** What the head of the house (helped by uploaded ancestors and its ministers) does for the colony. */
 export function houseEffects(state: GameState, fid: string = state.playerId): HouseEffects {
   const h = charById(state, state.factions[fid]?.headId ?? null);
   const skills = Object.fromEntries(SKILLS.map((s) => [s.id, 0])) as Record<SkillId, number>;
@@ -91,6 +92,7 @@ export function houseEffects(state: GameState, fid: string = state.playerId): Ho
       for (const s of SKILLS) skills[s.id] += Math.floor(as[s.id] * (LAW_EFFECTS.advisorShare[state.laws.ai] ?? DYNASTY.advisorShare));
     }
   }
+  withMinisters(state, fid, skills);
   const e = DYNASTY.effects;
   const trade = Math.min(e.priceEdgeMax, skills.trade * e.priceEdgePerTrade);
   return {

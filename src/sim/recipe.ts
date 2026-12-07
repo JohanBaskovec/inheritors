@@ -1,3 +1,4 @@
+import { directorAt, directorBoost } from './court';
 import { BUILDINGS, type Amounts } from '../data/buildings';
 import { RESOURCE_IDS } from '../data/resources';
 import { DEPOSITS } from '../data/deposits';
@@ -52,8 +53,19 @@ export function recipeAt(state: GameState, index: number): Recipe {
       }
     }
   }
+  // A director gets more out of a building with fewer hands.
+  let crew = Math.ceil(def.crew * tier.crew);
+  const director = tile.owner && state.factions?.[tile.owner]?.court?.length ? directorAt(state, index) : undefined;
+  if (director) {
+    const share = directorBoost(director);
+    for (const r of RESOURCE_IDS) {
+      if (!outputs[r]) continue;
+      outputs[r] = outputs[r]! + Math.max(1, Math.round(outputs[r]! * share));
+    }
+    if (crew > 1) crew -= 1;
+  }
   return {
-    crew: Math.ceil(def.crew * tier.crew),
+    crew,
     inputs,
     outputs,
     bonus,

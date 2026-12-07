@@ -1,3 +1,4 @@
+import { governed } from './court';
 import { houseDef } from './houses';
 import { FACTIONS } from '../data/factions';
 
@@ -45,7 +46,11 @@ export function centreDistance(state: GameState, index: number, fid: string, fro
 
 /** What a hex costs to claim. */
 export function claimPrice(state: GameState, index: number, fid: string): number {
-  return LAND.claimBase + LAND.claimPerHex * centreDistance(state, index, fid);
+  let hexes = centreDistance(state, index, fid);
+  // From an outpost with a governor, each hex costs half.
+  const ruled = governed(state, fid);
+  if (ruled.length) hexes = Math.min(hexes, Math.ceil(centreDistance(state, index, fid, ruled) / 2));
+  return LAND.claimBase + LAND.claimPerHex * hexes;
 }
 
 /** What building on a hex costs on top of the building: the claim, if it isn't yours yet. */

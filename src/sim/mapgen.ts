@@ -11,6 +11,7 @@ import { newWeave } from './weave';
 import { defaultLaws } from '../data/laws';
 import { POLITICS } from '../data/politics';
 import { newRivals } from './rivals';
+import { refreshSeekers } from './court';
 import { newFaction } from './factions';
 import { newClans } from './clans';
 import { newMystery } from './mystery';
@@ -246,6 +247,7 @@ export function newGame(seed: number, factionId = 'house', setup: Setup = {}): G
     // The Weave held this land before the newcomers came down.
     newWeave(state, WEAVE_PLAY.forestThreshold);
     newRivals(state, rand);
+    refreshSeekers(state, rand);
     newClans(state, rand);
     placeDeposits(state, Object.values(state.factions).map((f) => f.capital));
     setupWeave(state);
@@ -258,6 +260,7 @@ export function newGame(seed: number, factionId = 'house', setup: Setup = {}): G
   claimStart(state, playerId);
   newFamily(state, rand, setup.family ?? randomFamily(rand, drawn.belief));
   newRivals(state, rand);
+  refreshSeekers(state, rand);
   newClans(state, rand);
   placeDeposits(state, Object.values(state.factions).map((f) => f.capital));
   lookAll(state);

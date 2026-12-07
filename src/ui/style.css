@@ -567,3 +567,10 @@ table.goods td.pos { color: var(--ok); }
 .setup-head { display: flex; gap: 12px; align-items: center; margin: 6px 0; }
 .setup-head p { margin: 2px 0 0; }
 .setup ul.plain li { margin: 4px 0; }
+
+/* Court */
+.court-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.court-row .person { flex: 1 1 240px; min-width: 0; margin: 0; }
+.court-pick { display: flex; gap: 6px; align-items: center; flex: 1 1 220px; min-width: 0; max-width: 100%; }
+.court-pick select { flex: 1 1 0; width: 0; min-width: 0; min-height: 44px; font: inherit; font-size: 14px; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 0 8px; }
+.court-row > button.small, .court-pick button { padding: 0 14px; font-size: 14px; flex: none; }

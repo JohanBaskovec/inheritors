@@ -28,6 +28,7 @@ import type { Ctx } from './context';
 import { h } from './dom';
 import { eventCard, gameOverCard } from './eventCard';
 import { characterCard, familyView } from './family';
+import { appoint, dismiss } from '../sim/court';
 import { houseCard, housesView, type HouseActions } from './houses';
 import { hexPanel } from './hexPanel';
 import { industryView } from './industry';
@@ -587,7 +588,7 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
           : tab === 'industry'
         ? industryView(ctx)
         : tab === 'family'
-          ? familyView(state, openCharacter)
+          ? familyView(state, openCharacter, { onAppoint: (id, post) => apply(appoint(state, id, post)), onDismiss: (id) => apply(dismiss(state, id)) })
           : tab === 'houses'
             ? housesView(state, houseActions)
             : marketView(ctx, renderPage),

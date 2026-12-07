@@ -43,6 +43,8 @@ export const POLITICS = {
     openAroundSeat: 30,
     /** Colonists a house keeps at work, whatever troops it wants. */
     keepColonists: 8,
+    /** Share of its people a house keeps at work, however hard the war. */
+    workShare: 0.6,
     startingTroops: 8,
     /** Extra starting and target troops at aggression 1. */
     troopsPerAggression: 12,

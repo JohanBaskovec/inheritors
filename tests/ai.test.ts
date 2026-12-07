@@ -28,7 +28,8 @@ describe('rival houses play the real economy', () => {
       const s = playBot(seed, 40, classicGame(seed));
       for (const r of rivalHouses(s)) {
         const why = `${r.id} on seed ${seed}`;
-        expect(r.population, why).toBeGreaterThan(FACTIONS.house.startingPopulation);
+        // Troops are colonists under arms: at war a house may put many of them in uniform.
+        expect(r.population + r.army.troops, why).toBeGreaterThan(FACTIONS.house.startingPopulation);
         expect(holdings(s, r.id).length, why).toBeGreaterThanOrEqual(10);
         expect(r.credits, why).toBeGreaterThan(0);
         expect(r.lastReport!.produced.alloy ?? r.lastReport!.produced.food ?? 0, why).toBeGreaterThan(0);

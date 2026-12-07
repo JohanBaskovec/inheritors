@@ -13,7 +13,8 @@ import { LAW_EFFECTS } from '../data/laws';
 import { POLITICS } from '../data/politics';
 import { newFamily, randomFamily, rivalFamilySeason, succeed } from './dynasty';
 import { aggression } from './temper';
-import { charById, effectiveSkills, head } from './family';
+import { charById, head, houseEffects } from './family';
+import { governorInfluence } from './court';
 import { distance, neighbors, toCoord } from './hex';
 import type { Character, Faction, GameState } from './state';
 
@@ -135,9 +136,13 @@ export function playerSeats(state: GameState): number {
 }
 
 export function influenceIncome(state: GameState): number {
-  const h = head(state);
-  const diplomacy = h ? effectiveSkills(h).diplomacy : 0;
-  return POLITICS.influenceBase + Math.floor(diplomacy / POLITICS.influencePerDiplomacy) + hallsHeld(state) * POLITICS.influencePerHall;
+  const diplomacy = head(state) ? houseEffects(state).skills.diplomacy : 0;
+  return POLITICS.influenceBase + Math.floor(diplomacy / POLITICS.influencePerDiplomacy) + hallsHeld(state) * POLITICS.influencePerHall + governorInfluence(state, state.playerId);
+}
+
+/** Colonists a house won't take from work for its army. */
+function keepAtWork(f: Faction): number {
+  return Math.max(P.keepColonists, Math.ceil((f.population + f.army.troops) * P.workShare));
 }
 
 /** Troops a house wants: its head's temper, growing with its colony. */
@@ -167,7 +172,7 @@ export function rivalSeason(state: GameState, rand: () => number): string[] {
     // Troops are colonists taken from work, as yours are; at war a house wants more of them.
     const target = Math.round(troopTarget(state, house.id) * (warsOf(state, house.id).length ? WAR.ai.atWarTroops : 1));
     if (r.army.troops < target && r.credits > P.recruitAbove) {
-      const n = Math.max(0, Math.min(3, target - r.army.troops, r.population - P.keepColonists));
+      const n = Math.max(0, Math.min(3, target - r.army.troops, r.population - keepAtWork(r)));
       r.army.troops += n;
       r.population -= n;
       r.credits -= n * P.troopCost;
@@ -186,7 +191,7 @@ export function rivalSeason(state: GameState, rand: () => number): string[] {
   const you = player(state);
   if (you.ai && you.kind === 'house') {
     const target = Math.round(troopTarget(state, you.id) * (warsOf(state, you.id).length ? WAR.ai.atWarTroops : 1));
-    const n = Math.max(0, Math.min(3, target - you.army.troops, you.population - P.keepColonists));
+    const n = Math.max(0, Math.min(3, target - you.army.troops, you.population - keepAtWork(you)));
     if (n && you.credits > P.recruitAbove) {
       you.army.troops += n;
       you.population -= n;

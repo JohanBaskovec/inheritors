@@ -23,6 +23,8 @@ import {
 import { dateLabel, type Character, type GameState } from '../sim/state';
 import { h } from './dom';
 import { portrait } from './portrait';
+import { courtPanel, type CourtActions } from './court';
+import { hasCourt, postName } from '../sim/court';
 
 const pct = (f: number) => Math.round(Math.abs(f) * 100);
 
@@ -52,6 +54,7 @@ function subtitle(state: GameState, c: Character): string {
   const bits = [c.fate === 'robot' ? `${age}, in a robot body` : `${age}`];
   bits.push(beliefOf(c).name.toLowerCase());
   if (c.id === player(state).headId) bits.push('head of the house');
+  if (c.post && c.employer) bits.push(`${postName(state, c.post).toLowerCase()}${c.employer !== state.playerId ? ` for ${state.factions[c.employer]?.name}` : ''}`);
   const spouse = charById(state, c.spouse);
   if (spouse) bits.push(spouse.died === null ? `married to ${spouse.name}` : `widowed by ${spouse.name}`);
   if (c.education) bits.push(EDUCATION.find((e) => e.id === c.education)?.label.replace(/^An? /, '') ?? c.education);
@@ -68,7 +71,7 @@ function personRow(state: GameState, c: Character, onOpen: (id: number) => void,
   );
 }
 
-export function familyView(state: GameState, onOpen: (id: number) => void): HTMLElement {
+export function familyView(state: GameState, onOpen: (id: number) => void, court?: Omit<CourtActions, 'onOpen'>): HTMLElement {
   const lead = head(state);
   const heir = lead ? findHeir(state, lead.id) : null;
   const sections: HTMLElement[] = [];
@@ -95,6 +98,8 @@ export function familyView(state: GameState, onOpen: (id: number) => void): HTML
       ),
     );
   }
+
+  if (lead && court && hasCourt(state, state.playerId)) sections.push(courtPanel(state, { ...court, onOpen }));
 
   const living = livingFamily(state).filter((c) => c.id !== player(state).headId).sort((a, b) => a.born - b.born);
   sections.push(

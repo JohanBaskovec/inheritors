@@ -1,3 +1,4 @@
+import { warMinisterBonus } from './court';
 import { houseDefs } from './houses';
 import { holdings, player } from './factions';
 import { releaseIfEmpty } from './land';
@@ -88,10 +89,10 @@ export function commanderOf(state: GameState, fid: string = state.playerId): Cha
   return c && c.died === null ? c : undefined;
 }
 
-/** Multiplier from the commander's war skill. */
+/** Multiplier from the commander's war skill, and a minister of war's. */
 export function command(state: GameState, fid: string = state.playerId): number {
   const c = commanderOf(state, fid);
-  return c ? 1 + effectiveSkills(c).war * WAR.commandPerWar : 1;
+  return (c ? 1 + effectiveSkills(c).war * WAR.commandPerWar : 1) + warMinisterBonus(state, fid);
 }
 
 /** The army's fighting strength in the field, with its commander (and, for you, allied clans). */

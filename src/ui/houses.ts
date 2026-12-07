@@ -14,7 +14,8 @@ import { TRAITS } from '../data/traits';
 import { SCHEMES } from '../data/schemes';
 import { canPropose, motionTitle, nextSession } from '../sim/council';
 import { canScheme, schemeOdds } from '../sim/schemes';
-import { canBuildDrones, canDeclareWar, canRecruit, commanders, fieldStrength, foesIn, inWar, opponentOf, peaceTerms, scoreFor, warsOf, warWith } from '../sim/war';
+import { canBuildDrones, canDeclareWar, canRecruit, commanders, fieldStrength, foesIn, inWar, opponentOf, peaceTerms, reasonsForWar, scoreFor, warsOf, warWith } from '../sim/war';
+import { opinion } from '../sim/relations';
 import { BUILDINGS } from '../data/buildings';
 import { WAR } from '../data/war';
 import { SPORES, WEAVE, sporeStage, weaveMood } from '../data/weave';
@@ -22,6 +23,7 @@ import { canCommune, hearsWeave, maskCost, pactActive, voices } from '../sim/spo
 import { forestCount, forestNeighbours, weaveHealth } from '../sim/weave';
 import { ageOf, charById, effectiveSkills, findHeir, fullName, livingFamily } from '../sim/family';
 import { agendaOf, aggression, beliefOf, cunning, temperWord } from '../sim/temper';
+import { agentIn, courtiers, postName } from '../sim/court';
 import { influenceIncome, playerSeats, rival, rivalHead, rivalSeats } from '../sim/rivals';
 import { dateLabel, type GameState } from '../sim/state';
 import { h } from './dom';
@@ -356,6 +358,7 @@ export function houseCard(state: GameState, houseId: string, actions: HouseActio
       h('p', { class: 'muted' }, colonyLine(r)),
       h('h3', null, 'Family'),
       h('div', { class: 'people' }, member(lead, 'Head of the house'), member(heir ?? undefined, 'Heir'), ...kin.map((c) => member(c, c.id === lead?.spouse ? 'Spouse of the head' : c.house === houseId && c.parents.length ? 'Of the blood' : 'Married in'))),
+      ...courtSection(state, houseId, actions),
       h('h3', null, 'Wants'),
       wants.length ? h('ul', { class: 'plain' }, ...wants.map((w) => h('li', null, w))) : h('p', null, 'Nothing in particular.'),
       h('p', { class: 'muted' }, `Trades in ${agenda.wants.join(', ')}. ${contracts ? `${plural(contracts, 'contract')} with you.` : 'No contracts with you.'}`),
@@ -409,6 +412,60 @@ export function houseCard(state: GameState, houseId: string, actions: HouseActio
     ),
   );
 }
+
+/** A house's court as the colony sees it, and what your envoy and spy there report. */
+function courtSection(state: GameState, houseId: string, actions: HouseActions): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  const theirs = courtiers(state, houseId).filter((c) => c.post!.kind !== 'spy');
+  if (theirs.length) {
+    out.push(
+      h('h3', null, 'Court'),
+      h(
+        'div',
+        { class: 'people' },
+        ...theirs.map((c) =>
+          h(
+            'button',
+            { class: 'person', onclick: () => actions.onOpenCharacter(c.id) },
+            portrait(state, c, 40),
+            h('span', { class: 'who' }, h('b', null, fullName(state, c)), h('small', { class: 'muted' }, postName(state, c.post!))),
+          ),
+        ),
+      ),
+    );
+  }
+  const envoy = agentIn(state, state.playerId, 'envoy', houseId);
+  const spy = agentIn(state, state.playerId, 'spy', houseId);
+  if (!envoy && !spy) return out;
+  out.push(h('h3', null, 'Word from your people'));
+  if (envoy) {
+    const plans = Object.values(state.factions)
+      .filter((f) => f.id !== houseId && !f.gone && f.kind === 'house')
+      .map((f) => ({ f, why: reasonsForWar(state, houseId, f.id) }))
+      .filter((x) => x.why.length);
+    const views = Object.values(state.factions)
+      .filter((f) => f.id !== houseId && !f.gone && f.kind === 'house')
+      .map((f) => `${f.id === state.playerId ? 'you' : f.name} ${signed(opinion(state, houseId, f.id))}`);
+    out.push(
+      h('p', null, h('b', null, `${envoy.name}, your envoy: `), plans.length ? plans.map((x) => `they have cause against ${x.f.id === state.playerId ? 'you' : x.f.name} (${x.why.join(', ')})`).join('; ') + '.' : 'they have no cause for war against anyone.'),
+      h('p', { class: 'muted' }, `What they think of the others: ${views.join(', ')}.`),
+    );
+  }
+  if (spy) {
+    const agents = courtiers(state, houseId).filter((c) => c.post!.kind === 'spy');
+    out.push(
+      h(
+        'p',
+        null,
+        h('b', null, `${spy.name}, your spy: `),
+        `${r(state, houseId).credits} credits in their treasury; ${agents.length ? `they keep spies in ${agents.map((c) => (c.post!.target === state.playerId ? 'your house' : state.factions[c.post!.target!].name)).join(', ')}` : 'they keep no spies'}. You see around their seat, and your schemes against them go better.`,
+      ),
+    );
+  }
+  return out;
+}
+
+const r = (state: GameState, id: string) => state.factions[id];
 
 function sporesSection(state: GameState, actions: HouseActions): HTMLElement[] {
   const s = state.spores;

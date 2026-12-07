@@ -4,12 +4,13 @@ import type { ResourceId } from '../data/resources';
 import type { TerrainId } from '../data/terrain';
 import type { RoadId } from '../data/transport';
 import type { SkillId } from '../data/traits';
+import type { JobKind } from '../data/court';
 import type { Effect } from './effects';
 import type { TierId } from '../data/tiers';
 import type { Seen } from './fog';
 import type { HouseDef } from '../data/houses';
 
-export const SAVE_VERSION = 22;
+export const SAVE_VERSION = 23;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -171,6 +172,23 @@ export interface Character {
   genes: Genes;
   /** 0 to 100: spores breathed. At 100 they become Touched. */
   exposure?: number;
+  /** A place at a house's court: the job, the house, a wage a season (none for family) and loyalty (0–100, outsiders only). */
+  post?: Post;
+  employer?: string;
+  wage?: number;
+  loyalty?: number;
+  /** A colony notable looking for a place at court: the turn they began looking. */
+  seeking?: number;
+  /** A colony notable who came forward for a place at court; forgotten once out of work and tied to no one. */
+  notable?: boolean;
+}
+
+/** A job at court: a minister's area, the building a director or governor runs, or the faction an envoy or spy is sent to. */
+export interface Post {
+  kind: JobKind;
+  area?: SkillId;
+  index?: number;
+  target?: string;
 }
 
 export interface EventChoice {
@@ -348,6 +366,8 @@ export interface Faction {
   fled?: boolean;
   /** A house that lost every holding and colonist: out of the game. */
   gone?: boolean;
+  /** Ids of the people holding a post at its court. */
+  court: number[];
   /** The turn a house left the federation, if it has. */
   leftTurn?: number;
 }
