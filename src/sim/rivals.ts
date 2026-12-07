@@ -1,9 +1,10 @@
+import { houseDef, houseDefs } from './houses';
 import { startingOrders } from './market';
 import { faction, holdings, newFaction, player } from './factions';
 import { claimStart } from './land';
 import { prepareLanding } from './mapgen';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
-import { HOUSES, HOUSE_BY_ID } from '../data/houses';
+
 import { FACTIONS } from '../data/factions';
 import { LAW_EFFECTS } from '../data/laws';
 import { POLITICS } from '../data/politics';
@@ -33,7 +34,7 @@ export function newRivals(state: GameState, rand: () => number) {
   const coord = (i: number) => toCoord(i, width);
   const mine = state.tiles.flatMap((t, i) => (t.building || t.road ? [i] : []));
   const seats: number[] = [];
-  for (const house of HOUSES) {
+  for (const house of houseDefs(state)) {
     let seat = -1;
     // Relax the spacing until a hex fits.
     for (const [fromYou, fromOthers] of [[12, 10], [9, 8], [6, 5], [4, 3], [2, 1]]) {
@@ -137,7 +138,7 @@ export function influenceIncome(state: GameState): number {
 /** How much a house wants troops: its agenda and its head's temper. */
 export function aggression(state: GameState, houseId: string): number {
   const h = rivalHead(state, houseId);
-  let a = HOUSE_BY_ID[houseId].aggression;
+  let a = houseDef(state, houseId).aggression;
   for (const t of h?.traits ?? []) a += t === 'ruthless' || t === 'ambitious' ? 0.15 : t === 'kind' || t === 'content' ? -0.1 : 0;
   return Math.max(0, Math.min(1, a));
 }
@@ -160,7 +161,7 @@ export function rivalSeason(state: GameState, rand: () => number): string[] {
     player(state).credits += paid;
     news.push(`The council paid you ${paid} credits from the trade tax.`);
   }
-  for (const house of HOUSES) {
+  for (const house of houseDefs(state)) {
     const r = rival(state, house.id);
     if (!r) continue;
     const seats = rivalSeats(state, house.id);
@@ -199,7 +200,7 @@ export function rivalSeason(state: GameState, rand: () => number): string[] {
 /** The head of a rival house dies; the heir takes over and a new heir is named. Returns the news line. */
 export function killRivalHead(state: GameState, houseId: string, rand: () => number): string {
   const r = rival(state, houseId)!;
-  const house = HOUSE_BY_ID[houseId];
+  const house = houseDef(state, houseId);
   const lead = charById(state, r.headId)!;
   lead.died = state.turn;
   let heir = charById(state, r.heirId ?? null);

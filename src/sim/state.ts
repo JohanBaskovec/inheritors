@@ -7,8 +7,9 @@ import type { SkillId } from '../data/traits';
 import type { Effect } from './effects';
 import type { TierId } from '../data/tiers';
 import type { Seen } from './fog';
+import type { HouseDef } from '../data/houses';
 
-export const SAVE_VERSION = 19;
+export const SAVE_VERSION = 20;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -388,7 +389,6 @@ export interface SeasonReport {
   weave: string[];
   /** Native clans. */
   clans: string[];
-  goalReachedThisSeason: boolean;
 }
 
 export interface GameState {
@@ -403,6 +403,8 @@ export interface GameState {
   turn: number;
   /** The worlds of the game, the one played on first. */
   planets: Planet[];
+  /** The rival houses of this campaign: names, banners and agendas. */
+  houseDefs: HouseDef[];
   market: MarketState;
   /** Other founding houses' opinion of you, from −100 to 100. */
   houses: Record<string, { opinion: number }>;
@@ -442,7 +444,7 @@ export interface GameState {
   width: number;
   height: number;
   tiles: Tile[];
-  /** Turn on which the credits goal was first reached. */
+  /** The Weave campaign: the turn every house was answered. */
   goalReachedTurn: number | null;
 }
 

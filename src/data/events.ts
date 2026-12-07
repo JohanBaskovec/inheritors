@@ -1,3 +1,4 @@
+import { houseDef, houseDefs } from '../sim/houses';
 import { player } from '../sim/factions';
 import { rival } from '../sim/rivals';
 import { BUILDINGS } from './buildings';
@@ -10,7 +11,7 @@ import { livingClans } from '../sim/clans';
 // Random outcomes are rolled when the card is made, so the game stays
 // deterministic for a seed.
 
-import { HOUSES, HOUSE_BY_ID } from './houses';
+
 import { ageOf, advisors, effectiveSkills, findHeir, fullName, livingFamily } from '../sim/family';
 import { ROBOTS } from './undying';
 import { MYSTERY } from './mystery';
@@ -123,12 +124,12 @@ export const EVENT_DEFS: EventDef[] = [
     pick(state, rand) {
       const single = livingFamily(state).filter((c) => c.spouse === null && ageOf(c, state.turn) >= 18 && ageOf(c, state.turn) <= 45);
       const c = pickOne(single, rand);
-      const house = pickOne(HOUSES, rand);
+      const house = pickOne(houseDefs(state), rand);
       return c && house ? { subjectId: c.id, houseId: house.id } : null;
     },
     make(state, ctx, rand) {
       const c = state.characters.find((x) => x.id === ctx.subjectId)!;
-      const house = HOUSE_BY_ID[ctx.houseId!];
+      const house = houseDef(state, ctx.houseId!);
       const suitor = makeSuitor(state, c, house.id, rand);
       const traits = suitor.traits.map((t) => TRAITS[t].name.toLowerCase()).join(', ') || 'unremarkable';
       const age = Math.floor((state.turn - suitor.born) / 4);
@@ -182,12 +183,12 @@ export const EVENT_DEFS: EventDef[] = [
     id: 'gift',
     weight: 2,
     pick(state, rand) {
-      const friends = HOUSES.filter((h) => (state.houses[h.id]?.opinion ?? 0) >= 10);
+      const friends = houseDefs(state).filter((h) => (state.houses[h.id]?.opinion ?? 0) >= 10);
       const h = pickOne(friends, rand);
       return h ? { houseId: h.id } : null;
     },
-    make(_state, ctx) {
-      const house = HOUSE_BY_ID[ctx.houseId!];
+    make(state, ctx) {
+      const house = houseDef(state, ctx.houseId!);
       return {
         title: `A gift from ${house.name}`,
         text: `${house.name} sends a crate of credits chips "in friendship". Accepting puts you in their debt; returning it honours them.`,
@@ -202,12 +203,12 @@ export const EVENT_DEFS: EventDef[] = [
     id: 'insult',
     weight: 2,
     pick(state, rand) {
-      const rivals = HOUSES.filter((h) => (state.houses[h.id]?.opinion ?? 0) <= -10);
+      const rivals = houseDefs(state).filter((h) => (state.houses[h.id]?.opinion ?? 0) <= -10);
       const h = pickOne(rivals, rand);
       return h ? { houseId: h.id } : null;
     },
-    make(_state, ctx) {
-      const house = HOUSE_BY_ID[ctx.houseId!];
+    make(state, ctx) {
+      const house = houseDef(state, ctx.houseId!);
       return {
         title: `${house.name} mocks your house`,
         text: `At the council table, ${house.name} calls your family "squatters with a generator".`,
@@ -285,8 +286,8 @@ export const EVENT_DEFS: EventDef[] = [
     id: 'smear',
     weight: 3,
     pick: hostileSchemer,
-    make(_state, ctx) {
-      const house = HOUSE_BY_ID[ctx.houseId!];
+    make(state, ctx) {
+      const house = houseDef(state, ctx.houseId!);
       return {
         title: 'Whispers in the colony',
         text: `Agents of ${house.name} are telling the colonists your family hoards food while they go hungry.`,
@@ -310,7 +311,7 @@ export const EVENT_DEFS: EventDef[] = [
       return ctx && stores >= 10 ? ctx : null;
     },
     make(state, ctx, rand) {
-      const house = HOUSE_BY_ID[ctx.houseId!];
+      const house = houseDef(state, ctx.houseId!);
       // The fire takes a third of the good you hold most of.
       const totals: Record<string, number> = {};
       for (const t of state.tiles) if (t.owner === state.playerId) for (const [k, v] of Object.entries(t.stock)) totals[k] = (totals[k] ?? 0) + (v ?? 0);
@@ -332,7 +333,7 @@ export const EVENT_DEFS: EventDef[] = [
                 roll: roll(rand),
                 success: [
                   { kind: 'claim', houseId: house.id, on: 'them' },
-                  ...HOUSES.filter((h) => h.id !== house.id).map((h): Effect => ({ kind: 'opinion', houseId: h.id, amount: 3 })),
+                  ...houseDefs(state).filter((h) => h.id !== house.id).map((h): Effect => ({ kind: 'opinion', houseId: h.id, amount: 3 })),
                   { kind: 'chronicle', text: `Proof was found that ${house.name} burned your stores.` },
                 ],
                 failure: [],
@@ -591,7 +592,7 @@ export const EVENT_DEFS: EventDef[] = [
           {
             label: 'Refuse',
             effects: again
-              ? [{ kind: 'influence', amount: -5 }, ...HOUSES.map((h): Effect => ({ kind: 'opinion', houseId: h.id, amount: -4 }))]
+              ? [{ kind: 'influence', amount: -5 }, ...houseDefs(state).map((h): Effect => ({ kind: 'opinion', houseId: h.id, amount: -4 }))]
               : [{ kind: 'trait', who: heir.id, trait: 'resentful' }],
           },
         ],
@@ -768,7 +769,7 @@ function edgeBuildings(state: GameState, all = false): number[] {
 
 /** A house that dislikes you and is cunning enough to act on it. */
 function hostileSchemer(state: GameState, rand: () => number): EventContext | null {
-  const foes = HOUSES.filter((h) => rival(state, h.id) && (state.houses[h.id]?.opinion ?? 0) <= -20 && rand() < 0.4 + h.cunning);
+  const foes = houseDefs(state).filter((h) => rival(state, h.id) && (state.houses[h.id]?.opinion ?? 0) <= -20 && rand() < 0.4 + h.cunning);
   const h = pickOne(foes, rand);
   return h ? { houseId: h.id } : null;
 }

@@ -1,7 +1,9 @@
+import type { HouseDef } from '../data/houses';
+import { houseDefs } from './houses';
 import { player } from './factions';
 import { houseEffects } from './family';
 import { CONTRACTS } from '../data/contracts';
-import { HOUSES } from '../data/houses';
+
 import type { ResourceId } from '../data/resources';
 import type { ActionResult } from './actions';
 import { tradePrice } from './market';
@@ -20,7 +22,7 @@ export function refreshOffers(state: GameState, rand: () => number): number {
   state.offers = state.offers.filter((o) => o.expiresTurn > state.turn);
   if (state.turn < CONTRACTS.firstOfferTurn || state.offers.length >= CONTRACTS.maxOffers) return 0;
   if (rand() >= CONTRACTS.offerChance + houseEffects(state).offerBonus) return 0;
-  const house = pick(HOUSES, rand);
+  const house = pick(houseDefs(state), rand);
   // Favour the house's first wants.
   const resource = house.wants[Math.min(Math.floor(rand() * rand() * house.wants.length), house.wants.length - 1)] as ResourceId;
   const kind: Contract['kind'] = rand() < CONTRACTS.supplyShare ? 'supply' : 'purchase';
@@ -79,6 +81,6 @@ export function changeOpinion(state: GameState, houseId: string, delta: number) 
   h.opinion = Math.max(-100, Math.min(100, h.opinion + delta));
 }
 
-export function newHouses(): GameState['houses'] {
-  return Object.fromEntries(HOUSES.map((h) => [h.id, { opinion: 0 }]));
+export function newHouses(defs: HouseDef[]): GameState['houses'] {
+  return Object.fromEntries(defs.map((h) => [h.id, { opinion: 0 }]));
 }

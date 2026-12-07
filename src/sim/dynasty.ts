@@ -1,18 +1,62 @@
 import { player } from './factions';
 import { isRobot, robotSeason } from './undying';
-import { DYNASTY } from '../data/dynasty';
-import { SKILLS, TRAITS } from '../data/traits';
+import { DYNASTY, type StartingMember } from '../data/dynasty';
+import { NAMES } from '../data/names';
+import { RANDOM_TRAITS, SKILLS, TRAITS, type SkillId } from '../data/traits';
 import { handleDeath, queueEvent } from './events';
 import { ageOf, charById, chronicle, fullName, livingFamily, playerHouseId } from './family';
-import { makeChild, randomGenes } from './people';
+import { addTrait, makeChild, randomGenes } from './people';
 import type { Character, GameState } from './state';
 
 /** The starting family, from the dynasty data. */
-export function newFamily(state: GameState, rand: () => number) {
+/**
+ * A founding family at random: a head in middle age with two traits and one
+ * strong skill, a spouse, and a few children. Names don't repeat.
+ */
+export function randomFamily(rand: () => number): StartingMember[] {
+  const F = DYNASTY.founding;
+  const int = (n: number) => Math.floor(rand() * n) % n;
+  const between = ([lo, hi]: [number, number]) => lo + int(hi - lo + 1);
+  const used = new Set<string>();
+  const name = (sex: 'f' | 'm') => {
+    const free = NAMES[sex].filter((n) => !used.has(n));
+    const n = free[int(free.length)];
+    used.add(n);
+    return n;
+  };
+  const traits = (n: number) => {
+    const out: string[] = [];
+    for (let k = 0; k < n * 3 && out.length < n; k++) addTrait(out, RANDOM_TRAITS[int(RANDOM_TRAITS.length)].id);
+    return out;
+  };
+  const skills = (age: number, focus = 0) => {
+    const grown = Math.min(1, age / 30);
+    const out = {} as Record<SkillId, number>;
+    for (const s of SKILLS) out[s.id] = Math.round((2 + int(6)) * grown);
+    if (focus) out[SKILLS[int(SKILLS.length)].id] += focus;
+    return out;
+  };
+  const headSex = rand() < 0.5 ? 'f' : 'm';
+  const headAge = between(F.headAge);
+  const spouseAge = Math.max(DYNASTY.adultAge + 10, headAge - F.spouseGap + int(F.spouseGap * 2 + 1));
+  const members: StartingMember[] = [
+    { key: 'head', name: name(headSex), sex: headSex, age: headAge, traits: traits(2), skills: skills(headAge, F.headFocus), spouse: 'spouse', educated: true },
+    { key: 'spouse', name: name(headSex === 'f' ? 'm' : 'f'), sex: headSex === 'f' ? 'm' : 'f', age: spouseAge, traits: traits(2), skills: skills(spouseAge), spouse: 'head', educated: true },
+  ];
+  const youngest = Math.min(headAge, spouseAge) - 20;
+  const ages = Array.from({ length: between(F.children) }, () => Math.min(youngest, between(F.childAge))).sort((a, b) => b - a);
+  ages.forEach((age, k) => {
+    const sex = rand() < 0.5 ? 'f' : 'm';
+    members.push({ key: `child${k}`, name: name(sex), sex, age, traits: traits(rand() < 0.5 ? 1 : 0), skills: skills(age), parents: ['head', 'spouse'], educated: age >= DYNASTY.adultAge });
+  });
+  return members;
+}
+
+export function newFamily(state: GameState, rand: () => number, members: StartingMember[] = randomFamily(rand)) {
   const house = playerHouseId(state);
   const ids = new Map<string, number>();
-  for (const m of DYNASTY.start) ids.set(m.key, state.nextCharId++);
-  for (const m of DYNASTY.start) {
+  for (const m of members) ids.set(m.key, state.nextCharId++);
+  for (const m of members) {
     state.characters.push({
       id: ids.get(m.key)!,
       name: m.name,
@@ -31,7 +75,7 @@ export function newFamily(state: GameState, rand: () => number) {
       genes: randomGenes(rand),
     });
   }
-  player(state).headId = ids.get(DYNASTY.start[0].key)!;
+  player(state).headId = ids.get(members[0].key)!;
 }
 
 export function yearlyDeathChance(c: Character, age: number): number {

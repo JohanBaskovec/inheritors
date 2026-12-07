@@ -1,6 +1,7 @@
 import { player } from '../sim/factions';
 import { COLONISTS } from '../data/colonists';
-import { CONFIG } from '../data/config';
+import { playerSeats, rivalSeats } from '../sim/rivals';
+import { houseDefs } from '../sim/houses';
 import { FACTIONS } from '../data/factions';
 import { clearGame, saveGame, saveTurnStart, type SavedTurnStart } from '../save/storage';
 import { canReset, canUndo, newLog, record, resetTurn, undo, type UndoLog } from '../sim/undo';
@@ -9,13 +10,15 @@ import { newGame } from '../sim/mapgen';
 import { totalStock } from '../sim/network';
 import { housing } from '../sim/recipe';
 import { randomSeed } from '../sim/rng';
-import { dateLabel, seasonName, type GameState } from '../sim/state';
+import { dateLabel, seasonName, type Character, type GameState } from '../sim/state';
 import { propose } from '../sim/council';
 import { resolveEvent, seekMatch } from '../sim/events';
 import { planScheme } from '../sim/schemes';
 import { commune, setMasks } from '../sim/spores';
 import { buildDrones, declareWar, disband, makePeace, recall, recruit, setCommander } from '../sim/war';
-import { fullName, head } from '../sim/family';
+import { ageOf, fullName, head, livingFamily } from '../sim/family';
+import { SKILLS, TRAITS } from '../data/traits';
+import { portrait } from './portrait';
 import { endTurn } from '../sim/turn';
 import { forecast } from '../sim/forecast';
 import { signed } from './format';
@@ -352,7 +355,7 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
       commit(newGame(state.seed, factionId));
       map.centerOn(home(state));
       if (factionId === 'weave') showWeaveIntro();
-      else showIntro();
+      else showSetup();
     };
     overlay(
       h(
@@ -364,10 +367,67 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
           h('h1', null, 'Inheritors'),
           h('p', { class: 'lede' }, 'Forty ships warped into an uncharted region of space. On one world, the forests are a single living mind.'),
           h('h3', null, 'Choose your side'),
-          h('p', null, h('b', { class: 'amber' }, 'House Varga. '), 'Lead a family corporation across generations: build industry, trade, scheme on the council, and face a planet that remembers.'),
+          h('p', null, h('b', { class: 'amber' }, 'A house. '), 'Lead a family corporation across generations: build industry, trade, scheme on the council, and face a planet that remembers.'),
           h('p', null, h('b', { class: 'teal' }, 'The Weave. '), 'Be the planet. Grow, think in years, and answer the newcomers who cut your forests: absorb them, drive them off, or make peace.'),
         ),
-        h('div', { class: 'foot' }, h('button', { class: 'primary', onclick: () => pick('house') }, 'House Varga'), h('button', { class: 'teal-btn', onclick: () => pick('weave') }, 'The Weave')),
+        h('div', { class: 'foot' }, h('button', { class: 'primary', onclick: () => pick('house') }, 'A house'), h('button', { class: 'teal-btn', onclick: () => pick('weave') }, 'The Weave')),
+      ),
+    );
+  }
+
+  /** Your house, family and rivals for this campaign, made from its seed: reroll for others. */
+  function showSetup() {
+    const family = livingFamily(state);
+    const lead = head(state)!;
+    const skills = (c: Character) =>
+      SKILLS.map((s) => [s.name, c.skills[s.id]] as const)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 2)
+        .map(([n, v]) => `${n.toLowerCase()} ${v}`)
+        .join(', ');
+    const traits = (c: Character) => c.traits.map((t) => TRAITS[t]?.name.toLowerCase() ?? t).join(', ');
+    const reroll = () => {
+      commit(newGame(randomSeed(), 'house'));
+      map.centerOn(home(state));
+      showSetup();
+    };
+    overlay(
+      h(
+        'div',
+        { class: 'card' },
+        h(
+          'div',
+          { class: 'body setup' },
+          h('h1', { class: 'amber' }, player(state).name),
+          h('p', { class: 'muted' }, `Bound for ${state.planets[0].name}, a world of glowing forests.`),
+          h('h3', null, 'Your family'),
+          h(
+            'div',
+            { class: 'setup-head' },
+            portrait(state, lead, 72),
+            h(
+              'div',
+              null,
+              h('b', null, `${fullName(state, lead)}, ${ageOf(lead, state.turn)}`),
+              h('p', { class: 'muted' }, `Head of the house. ${traits(lead) ? `${traits(lead)[0].toUpperCase()}${traits(lead).slice(1)}; ` : ''}best at ${skills(lead)}.`),
+            ),
+          ),
+          h(
+            'ul',
+            { class: 'plain' },
+            ...family
+              .filter((c) => c.id !== lead.id)
+              .map((c) => h('li', null, `${c.name}, ${ageOf(c, state.turn)}${c.id === lead.spouse ? ' (spouse)' : ''}${c.traits.length ? ` · ${traits(c)}` : ''}`)),
+          ),
+          h('h3', null, 'The other houses'),
+          h(
+            'ul',
+            { class: 'plain' },
+            ...houseDefs(state).map((d) => h('li', null, h('b', { style: `color:${d.color}` }, d.name), ` · ${d.agenda}: ${d.agendaText.charAt(0).toLowerCase()}${d.agendaText.slice(1)}`)),
+          ),
+          h('p', { class: 'muted' }, 'Reroll for another house, family, rivals and planet.'),
+        ),
+        h('div', { class: 'foot' }, h('button', { onclick: reroll }, 'Reroll'), h('button', { class: 'primary', onclick: showIntro }, 'Begin')),
       ),
     );
   }
@@ -452,14 +512,9 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
     if (isWeave(state)) return renderWeaveTopbar();
     const stock = totalStock(state);
     const homes = housing(state, FACTIONS[player(state).kind].baseHousing);
-    const progress = Math.min(1, player(state).credits / CONFIG.goalCredits);
-    const left = CONFIG.goalSeasons - state.turn;
-    const goalText =
-      state.goalReachedTurn !== null
-        ? `Goal reached in ${state.goalReachedTurn} seasons`
-        : left > 0
-          ? `Goal ${CONFIG.goalCredits.toLocaleString()} cr · ${left} seasons left`
-          : `Goal ${CONFIG.goalCredits.toLocaleString()} cr · out of time`;
+    // Standing on the council: your seats of all of them.
+    const seats = playerSeats(state);
+    const allSeats = seats + houseDefs(state).reduce((sum, d) => sum + rivalSeats(state, d.id), 0);
     const foodNeed = Math.ceil(player(state).population * COLONISTS.foodPerColonist);
     const f = forecast(state);
     const crewShort = Object.values(f.status).some((st) => st.reason?.includes('crew'));
@@ -481,8 +536,8 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
         h(
           'div',
           { class: 'goal' },
-          h('div', { class: 'bar' }, h('i', { style: `width:${progress * 100}%` })),
-          h('small', null, goalText),
+          h('div', { class: 'bar' }, h('i', { style: `width:${(seats / Math.max(1, allSeats)) * 100}%` })),
+          h('small', null, `${player(state).name} · ${seats} of ${allSeats} council seats`),
         ),
         undoButton(),
         h('button', { class: 'menu-btn', 'aria-label': 'Menu', onclick: () => showMenu() }, '≡'),
@@ -565,7 +620,7 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
           h(
             'p',
             null,
-            `${f.name} has landed on a world of `,
+            `${player(state).name} has landed on ${state.planets[0].name}, a world of `,
             h('span', { class: 'teal' }, 'glowing forests'),
             ` with ${f.startingPopulation} colonists, ${f.startingCredits} credits, ${f.startingStock.food ?? 0} food and one generator. No reinforcements, no orders: what you build is all there will be.`,
           ),
@@ -579,8 +634,8 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
             h('li', null, 'Later: fabricators make machine parts to automate buildings, and habitats house more colonists.'),
             h('li', null, `You are ${fullName(state, head(state)!)}. Your skills and traits shape the colony; when you die, your heir takes over. Meet the family in the Family tab.`),
             h('li', null, 'The glowing forests are one living thing, the Weave. Pollution and buildings at its edge anger it; clearing or burning it wounds it, and it remembers.'),
-            h('li', null, 'Four other houses share the planet and the council. The Factions tab holds the laws, your army, your schemes and the Weave.'),
-            h('li', null, `Goal: ${CONFIG.goalCredits.toLocaleString()} credits within ${CONFIG.goalSeasons / 4} years.`),
+            h('li', null, `${houseDefs(state).length} other houses share the planet and the council: ${houseDefs(state).map((d) => d.name).join(', ')}. The Factions tab holds the laws, your army, your schemes and the Weave.`),
+            h('li', null, 'There is no last turn: play as long as your line lasts. Grow rich, hold the council, outlast the other houses, or make peace with the planet.'),
           ),
         ),
         h('div', { class: 'foot' }, h('button', { class: 'primary', onclick: closeOverlay }, 'Begin')),
@@ -617,7 +672,7 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
           'div',
           { class: 'body' },
           h('h1', null, 'Menu'),
-          h('p', { class: 'muted' }, `${FACTIONS[player(state).kind].name} · map seed ${state.seed} · version 0.7.0 (forecast and undo)`),
+          h('p', { class: 'muted' }, `${player(state).name} · map seed ${state.seed} · version 0.7.0 (forecast and undo)`),
           h('p', { class: 'muted' }, 'The game saves after every action.'),
           h('div', { class: 'toggles' }, toggle('Sound', 'sound'), toggle('Vibration', 'vibration')),
           h(

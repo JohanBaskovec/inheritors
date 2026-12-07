@@ -1,3 +1,4 @@
+import { classicGame } from './helpers';
 import { player } from '../src/sim/factions';
 import { describe, expect, test } from 'vitest';
 import { EVENTS } from '../src/data/events';
@@ -6,7 +7,6 @@ import { familySeason } from '../src/sim/dynasty';
 import { applyEffects } from '../src/sim/effects';
 import { choiceBlocked, handleDeath, queueEvent, resolveEvent } from '../src/sim/events';
 import { findHeir, head } from '../src/sim/family';
-import { newGame } from '../src/sim/mapgen';
 import { createRng } from '../src/sim/rng';
 import type { GameState } from '../src/sim/state';
 import { commanders } from '../src/sim/war';
@@ -16,7 +16,7 @@ const byName = (s: GameState, name: string) => s.characters.find((c) => c.name =
 
 /** Mara dies rich, with parts in store, and the succession card is waiting. */
 function maraDies(undyingLaw = 'full'): GameState {
-  const s = newGame(5);
+  const s = classicGame(5);
   s.laws.undying = undyingLaw;
   player(s).credits = 5000;
   s.tiles[player(s).capital].stock.parts = 40;
@@ -109,7 +109,7 @@ describe('robot bodies', () => {
   });
 
   test('new campaigns give the undying full rights', () => {
-    const s = newGame(5);
+    const s = classicGame(5);
     expect(s.laws.undying).toBe('full');
   });
 });

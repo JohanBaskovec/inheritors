@@ -48,7 +48,6 @@ export function blankReport(state: GameState, fid: string): SeasonReport {
     freight: [],
     contracts: [],
     newOffers: 0,
-    goalReachedThisSeason: false,
     family: [],
     politics: [],
     influence: 0,

@@ -27,7 +27,7 @@ export interface FactionRules {
 export const FACTIONS: Record<string, FactionRules> = {
   house: {
     id: 'house',
-    name: 'House Varga',
+    name: 'A house',
     kind: 'house',
     turnUnit: 'season',
     startingCredits: 600,

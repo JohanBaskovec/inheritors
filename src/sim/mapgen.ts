@@ -1,3 +1,6 @@
+import { founders, houseIdOf } from './houses';
+import type { StartingMember } from '../data/dynasty';
+import type { HouseDef } from '../data/houses';
 import { PLANET_NAMES } from '../data/planets';
 import { lookAll } from './fog';
 import { WEAVE_PLAY } from '../data/weavePlay';
@@ -154,8 +157,23 @@ export function planetName(seed: number): string {
   return pick(PLANET_NAMES.first) + pick(PLANET_NAMES.middle) + pick(PLANET_NAMES.last);
 }
 
-export function newGame(seed: number, factionId = 'house'): GameState {
+/** Choices for a new campaign beyond its seed. */
+export interface Setup {
+  /** A fixed founding family instead of a random one (tests use this). */
+  family?: StartingMember[];
+  /** Fixed houses instead of the seed's: your family name and the rivals. */
+  player?: string;
+  rivals?: HouseDef[];
+}
+
+/**
+ * A new campaign, all of it from the seed: the planet, your house's name and
+ * family, the rival houses and where everyone lands.
+ */
+export function newGame(seed: number, factionId = 'house', setup: Setup = {}): GameState {
   const faction = FACTIONS[factionId];
+  const drawn = founders(seed);
+  const houses = { player: setup.player ?? drawn.player, rivals: setup.rivals ?? drawn.rivals };
   const { mapWidth: width, mapHeight: height } = CONFIG;
   const terrain = generateTerrain(seed, width, height);
   const landingSite = placeLanding(terrain, width, height);
@@ -168,14 +186,15 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     stock: {},
   }));
   const start = [landingSite, ...neighbors(landingSite, width, height)];
-  const playerId = faction.kind === 'weave' ? 'weave' : 'varga';
+  const playerId = faction.kind === 'weave' ? 'weave' : houseIdOf(houses.player);
   faction.startingBuildings.forEach((b, k) => {
     if (start[k] === undefined) return;
     tiles[start[k]].building = b;
     tiles[start[k]].owner = playerId;
   });
   tiles[landingSite].stock = { ...faction.startingStock };
-  const you = newFaction(playerId, faction.kind, faction.name, faction.kind === 'weave' ? '#3fd0c9' : '#ffb347', false, landingSite);
+  const name = faction.kind === 'weave' ? faction.name : `House ${houses.player}`;
+  const you = newFaction(playerId, faction.kind, name, faction.kind === 'weave' ? '#3fd0c9' : '#ffb347', false, landingSite);
   you.credits = faction.startingCredits;
   you.population = faction.startingPopulation;
   you.influence = POLITICS.startingInfluence;
@@ -188,8 +207,9 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     factions: { [playerId]: you },
     turn: 0,
     planets: [{ id: 'home', name: planetName(seed), width, height }],
+    houseDefs: houses.rivals,
     market: newMarket(),
-    houses: newHouses(),
+    houses: newHouses(houses.rivals),
     contracts: [],
     offers: [],
     nextContractId: 1,
@@ -232,7 +252,7 @@ export function newGame(seed: number, factionId = 'house'): GameState {
   }
   newWeave(state);
   claimStart(state, playerId);
-  newFamily(state, rand);
+  newFamily(state, rand, setup.family);
   newRivals(state, rand);
   newClans(state, rand);
   placeDeposits(state, Object.values(state.factions).map((f) => f.capital));

@@ -2,11 +2,10 @@ import { SAVE_VERSION } from '../src/sim/state';
 import { player } from '../src/sim/factions';
 import { describe, expect, it } from 'vitest';
 import { canUpgrade } from '../src/sim/actions';
-import { newGame } from '../src/sim/mapgen';
 import { recipeAt } from '../src/sim/recipe';
 import { endTurn } from '../src/sim/turn';
 import { migrate } from '../src/save/migrate';
-import { apply, at, blankState, build, setOrder, upgrade } from './helpers';
+import { apply, at, blankState, build, setOrder, upgrade, classicGame } from './helpers';
 import { balancePrice, newMarket, settlePrices } from '../src/sim/market';
 import { forecast } from '../src/sim/forecast';
 import { newFaction } from '../src/sim/factions';
@@ -232,7 +231,7 @@ describe('market', () => {
   });
 
   it('prices stay positive and keep their history', () => {
-    let s = newGame(3);
+    let s = classicGame(3);
     for (let k = 0; k < 60; k++) s = endTurn(s);
     for (const p of Object.values(s.market.prices)) expect(p).toBeGreaterThanOrEqual(1);
     expect(s.market.history.alloy!.length).toBe(40);
@@ -241,13 +240,13 @@ describe('market', () => {
 
 describe('saves', () => {
   it('loads a save from this version', () => {
-    const s = newGame(3);
+    const s = classicGame(3);
     expect(migrate(structuredClone(s))).toEqual(s);
   });
 
   it('discards saves from any other version', () => {
     expect(migrate({ version: 99 })).toBeNull();
-    expect(migrate({ ...newGame(3), version: SAVE_VERSION - 1 })).toBeNull();
+    expect(migrate({ ...classicGame(3), version: SAVE_VERSION - 1 })).toBeNull();
     expect(migrate(null)).toBeNull();
   });
 });

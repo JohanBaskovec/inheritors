@@ -1,3 +1,4 @@
+import { classicGame } from './helpers';
 import { rival } from '../src/sim/rivals';
 import { player } from '../src/sim/factions';
 import { describe, expect, test } from 'vitest';
@@ -6,14 +7,13 @@ import { SCHEME_BY_ID } from '../src/data/schemes';
 import type { Effect } from '../src/sim/effects';
 import { queueEvent, resolveEvent } from '../src/sim/events';
 import { head } from '../src/sim/family';
-import { newGame } from '../src/sim/mapgen';
 import { createRng } from '../src/sim/rng';
 import { rivalHead, rivalSeats } from '../src/sim/rivals';
 import { canScheme, planScheme, schemeOdds } from '../src/sim/schemes';
 import type { GameState } from '../src/sim/state';
 
 function rich(seed = 4): GameState {
-  const s = newGame(seed);
+  const s = classicGame(seed);
   player(s).credits = 2000;
   player(s).influence = 50;
   return s;

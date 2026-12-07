@@ -1,8 +1,9 @@
+import { houseDef, houseDefs } from './houses';
 import { holdings, player, rivalHouses } from './factions';
 import { releaseIfEmpty } from './land';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { FACTIONS } from '../data/factions';
-import { HOUSES, HOUSE_BY_ID } from '../data/houses';
+
 import { POLITICS } from '../data/politics';
 import { WEAVE_PLAY as W } from '../data/weavePlay';
 import { build, type ActionResult } from './actions';
@@ -25,13 +26,13 @@ export const isWeave = (state: GameState) => FACTIONS[player(state).kind]?.kind 
 export const SEASONS_PER_TURN = 4;
 export const yearsPlayed = (state: GameState) => Math.floor(state.turn / SEASONS_PER_TURN);
 
-export function houseName(id: string) {
-  return HOUSE_BY_ID[id]?.name ?? id;
+export function houseName(state: GameState, id: string) {
+  return houseDef(state, id)?.name ?? id;
 }
 
 /** The newcomers still on the planet. */
 export function liveHouses(state: GameState): [string, Faction][] {
-  return HOUSES.flatMap((h) => {
+  return houseDefs(state).flatMap((h) => {
     const r = rival(state, h.id);
     return r && !r.fled ? [[h.id, r] as [string, Faction]] : [];
   });
@@ -146,7 +147,7 @@ export function income(state: GameState): { biomass: number; spores: number } {
 export function canGrow(state: GameState, index: number): string | null {
   const t = state.tiles[index];
   if (t.terrain !== 'plains') return 'The Weave grows only into open plains';
-  if (t.building || t.road) return t.owner ? `Held by ${houseName(t.owner)}` : 'Something stands here';
+  if (t.building || t.road) return t.owner ? `Held by ${houseName(state, t.owner)}` : 'Something stands here';
   if (!neighbors(index, state.width, state.height).some((n) => isForest(state, n) && !state.wild.includes(n))) return 'Must touch your forest';
   if (player(state).credits < W.growCost) return `Costs ${W.growCost} biomass, you have ${player(state).credits}`;
   return null;
@@ -243,7 +244,7 @@ export function overgrow(state: GameState, index: number): ActionResult {
     r.credits = Math.max(0, r.credits - W.overgrowWealth);
     r.fear = clamp((r.fear ?? 0) + W.overgrowFear, 0, 100);
     r.army.troops = Math.max(0, r.army.troops - 1);
-    chronicle(next, `The Weave overgrew a ${wasHall ? 'hall' : 'holding'} of ${houseName(owner)}.`);
+    chronicle(next, `The Weave overgrew a ${wasHall ? 'hall' : 'holding'} of ${houseName(state, owner)}.`);
     if (wasHall && (r.fear ?? 0) >= W.fleeFear) abandon(next, owner);
     else if (wasHall) {
       // The house moves its seat to its next holding.
@@ -257,9 +258,9 @@ export function overgrow(state: GameState, index: number): ActionResult {
   } else {
     r.fear = clamp((r.fear ?? 0) + 5, 0, 100);
     r.trust = clamp((r.trust ?? 0) - 5, -100, 100);
-    chronicle(next, `${houseName(owner)} beat back the Weave's creatures.`);
+    chronicle(next, `${houseName(state, owner)} beat back the Weave's creatures.`);
   }
-  next.weaveLog = [{ title: 'Overgrowth', lines: [won ? `Your roots and creatures took the holding from ${houseName(owner)}.` : `${houseName(owner)} beat back your creatures.`] }];
+  next.weaveLog = [{ title: 'Overgrowth', lines: [won ? `Your roots and creatures took the holding from ${houseName(state, owner)}.` : `${houseName(state, owner)} beat back your creatures.`] }];
   return { ok: true, state: next };
 }
 
@@ -280,7 +281,7 @@ function settleFlight(state: GameState, id: string): string | null {
   if (r.fled || holdings(state, id).length) return null;
   r.fled = true;
   r.army.troops = 0;
-  const line = `${houseName(id)} has abandoned the planet's surface. Its people fled to the orbiting ships.`;
+  const line = `${houseName(state, id)} has abandoned the planet's surface. Its people fled to the orbiting ships.`;
   chronicle(state, line);
   return line;
 }
@@ -325,7 +326,7 @@ export function offerPact(state: GameState, id: string): ActionResult {
   const result = houseAction(state, id, W.pactCost, pactBlocked, (r) => {
     r.pact = true;
   });
-  if (result.ok) chronicle(result.state, `${houseName(id)} swore a pact with the Weave: it will not cut the forest again.`);
+  if (result.ok) chronicle(result.state, `${houseName(state, id)} swore a pact with the Weave: it will not cut the forest again.`);
   return result;
 }
 
@@ -378,7 +379,7 @@ function colonySeasons(next: GameState, rand: () => number) {
 }
 
 function houseYear(state: GameState, id: string, r: Faction, rand: () => number, log: string[]) {
-  const name = houseName(id);
+  const name = houseName(state, id);
   // Its colony worked the four seasons already; here it pays its troops and recruits.
   r.credits -= r.army.troops * P.troopUpkeep * SEASONS_PER_TURN;
   const target = Math.round(P.startingTroops + aggression(state, id) * P.troopsPerAggression);
@@ -481,8 +482,8 @@ function touchedYear(state: GameState, log: string[]) {
     if (r.touched >= W.absorbedAt) {
       r.absorbed = true;
       r.pact = false;
-      log.push(`${houseName(id)} is Touched, every one of them. It belongs to the Weave now.`);
-      chronicle(state, `${houseName(id)} was absorbed into the Weave.`);
+      log.push(`${houseName(state, id)} is Touched, every one of them. It belongs to the Weave now.`);
+      chronicle(state, `${houseName(state, id)} was absorbed into the Weave.`);
     }
   }
 }

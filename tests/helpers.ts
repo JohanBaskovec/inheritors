@@ -1,3 +1,6 @@
+import { newGame } from '../src/sim/mapgen';
+import { DYNASTY } from '../src/data/dynasty';
+import { TEST_HOUSES } from './houses';
 import { startingOrders } from '../src/sim/market';
 import { defaultLaws } from '../src/data/laws';
 import { CONFIG } from '../src/data/config';
@@ -40,7 +43,8 @@ export function blankState(
     turn: 0,
     planets: [{ id: 'home', name: 'Testworld', width, height }],
     market: newMarket(),
-    houses: newHouses(),
+    houseDefs: TEST_HOUSES,
+    houses: newHouses(TEST_HOUSES),
     contracts: [],
     offers: [],
     nextContractId: 1,
@@ -86,3 +90,8 @@ export function apply(state: GameState, ...steps: Step[]): GameState {
 }
 
 export { build, buildRoad, demolish, setOrder, upgrade, upgradeRoad };
+
+/** A real game with the fixed houses and family the tests name: House Varga, Mara's family, Okafor, Lindqvist, Sato and Demir. */
+export function classicGame(seed: number, factionId = 'house'): GameState {
+  return newGame(seed, factionId, { player: 'Varga', rivals: TEST_HOUSES, family: DYNASTY.sample });
+}

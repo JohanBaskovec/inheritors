@@ -1,5 +1,6 @@
+import { houseDef } from './houses';
 import { FACTIONS } from '../data/factions';
-import { HOUSE_BY_ID } from '../data/houses';
+
 import { LAND } from '../data/land';
 import { villageBlock } from './clans';
 import { reveal } from './deposits';
@@ -22,7 +23,7 @@ export function claimsLand(state: GameState, fid: string | null): boolean {
 
 /** Whose name a held hex goes by. */
 export function holderName(state: GameState, fid: string): string {
-  return state.factions[fid]?.name ?? HOUSE_BY_ID[fid]?.name ?? 'another house';
+  return state.factions[fid]?.name ?? houseDef(state, fid)?.name ?? 'another house';
 }
 
 /** The hexes claims are priced from: the capital and every outpost. */

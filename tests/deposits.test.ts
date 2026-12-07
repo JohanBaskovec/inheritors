@@ -3,9 +3,8 @@ import { DEPOSITS } from '../src/data/deposits';
 import { canSalvage, salvage, survey } from '../src/sim/actions';
 import { knows, placeDeposits } from '../src/sim/deposits';
 import { neighbors } from '../src/sim/hex';
-import { newGame } from '../src/sim/mapgen';
 import { recipeAt } from '../src/sim/recipe';
-import { apply, at, blankState, build, player } from './helpers';
+import { apply, at, blankState, build, player, classicGame } from './helpers';
 
 describe('richness, rare finds and surveying', () => {
   it('a survey costs credits and reveals the hex and its neighbours', () => {
@@ -57,7 +56,7 @@ describe('richness, rare finds and surveying', () => {
 
   it('places every rare find on its own ground, away from landing sites', () => {
     for (const seed of [1, 2, 3]) {
-      const s = newGame(seed);
+      const s = classicGame(seed);
       const counts: Record<string, number> = {};
       s.tiles.forEach((t) => {
         if (!t.rare) return;

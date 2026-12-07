@@ -1,8 +1,9 @@
+import { houseDef } from '../sim/houses';
 import { player } from '../sim/factions';
 import { ROBOTS } from '../data/undying';
 import { DYNASTY } from '../data/dynasty';
 import { EDUCATION } from '../data/events';
-import { HOUSE_BY_ID } from '../data/houses';
+
 import { SKILLS, TRAITS } from '../data/traits';
 import { canSeekMatch, MATCHMAKER_FEE } from '../sim/events';
 import {
@@ -158,7 +159,7 @@ export function characterCard(
   const parents = c.parents.map((p) => charById(state, p)).filter((x): x is Character => !!x);
   const spouse = charById(state, c.spouse);
   const kids = childrenOf(state, c.id);
-  const house = c.house === playerHouseId(state) ? null : HOUSE_BY_ID[c.house]?.name ?? (c.house === 'colony' ? 'the colony' : c.house);
+  const house = c.house === playerHouseId(state) ? null : houseDef(state, c.house)?.name ?? (c.house === 'colony' ? 'the colony' : c.house);
   const matchError = c.died === null ? canSeekMatch(state, c.id) : 'gone';
   const showMatch = c.died === null && c.family && matchError !== 'Already married' && matchError !== 'Too young to marry' && matchError !== 'Past the age of matches';
   return h(

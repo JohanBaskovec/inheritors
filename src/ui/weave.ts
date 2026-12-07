@@ -1,7 +1,8 @@
+import { houseDef } from '../sim/houses';
 import { holdings, player, rivalHouses } from '../sim/factions';
 // Screens for playing the Weave.
 import { BUILDINGS, type BuildingId } from '../data/buildings';
-import { HOUSE_BY_ID } from '../data/houses';
+
 import { NATIVES } from '../data/clans';
 import { TERRAIN } from '../data/terrain';
 import { WEAVE_PLAY as W } from '../data/weavePlay';
@@ -61,7 +62,7 @@ function standing(r: Faction): string {
 export function threatLine(state: GameState): string | null {
   if (!state.threat) return null;
   const r = rival(state, state.threat.houseId);
-  return `${houseName(state.threat.houseId)} is marching on your heart with ${r?.army.troops ?? 0} troops. They arrive at the end of this year. Your heart's defence: ${heartDefence(state)}.`;
+  return `${houseName(state, state.threat.houseId)} is marching on your heart with ${r?.army.troops ?? 0} troops. They arrive at the end of this year. Your heart's defence: ${heartDefence(state)}.`;
 }
 
 /** The hex panel when playing the Weave. */
@@ -75,8 +76,8 @@ export function weaveHexPanel(ctx: Ctx, index: number, close: HTMLElement): HTML
     const hold = tile.building ? { index, kind: tile.building } : undefined;
     const lead = rivalHead(state, tile.owner);
     parts.push(
-      h('header', null, h('h2', null, `${houseName(tile.owner)}: ${hold ? BUILDINGS[hold.kind].name.toLowerCase() : 'land'}`), close),
-      h('p', { class: 'muted' }, `${HOUSE_BY_ID[tile.owner].agenda}, led by ${lead ? fullName(state, lead) : 'no one'}. ${standing(r)[0].toUpperCase()}${standing(r).slice(1)}.`),
+      h('header', null, h('h2', null, `${houseName(state, tile.owner)}: ${hold ? BUILDINGS[hold.kind].name.toLowerCase() : 'land'}`), close),
+      h('p', { class: 'muted' }, `${houseDef(state, tile.owner).agenda}, led by ${lead ? fullName(state, lead) : 'no one'}. ${standing(r)[0].toUpperCase()}${standing(r).slice(1)}.`),
       h('p', null, `Touched ${Math.round(r.touched ?? 0)}% · fear ${Math.round(r.fear ?? 0)} · trust ${Math.round(r.trust ?? 0)} · ${r.army.troops} troops.`),
       option(
         'Overgrow it',
@@ -161,8 +162,8 @@ export function newcomersView(state: GameState, apply: (r: ActionResult) => void
       return h(
         'section',
         { class: 'panel weave' },
-        h('div', { class: 'clan-head' }, h('b', { style: `color:${HOUSE_BY_ID[id].color}` }, houseName(id)), h('span', { class: 'muted' }, standing(r))),
-        h('p', { class: 'muted' }, `${HOUSE_BY_ID[id].agenda}${lead && !r.fled ? `, led by ${fullName(state, lead)}` : ''}. ${held.length} holdings, ${r.army.troops} troops.`),
+        h('div', { class: 'clan-head' }, h('b', { style: `color:${houseDef(state, id).color}` }, houseName(state, id)), h('span', { class: 'muted' }, standing(r))),
+        h('p', { class: 'muted' }, `${houseDef(state, id).agenda}${lead && !r.fled ? `, led by ${fullName(state, lead)}` : ''}. ${held.length} holdings, ${r.army.troops} troops.`),
         r.fled
           ? null
           : h('div', { class: 'stats' }, stat(`${Math.round(r.touched ?? 0)}%`, 'Touched'), stat(`${Math.round(r.fear ?? 0)}`, 'fear'), stat(`${Math.round(r.trust ?? 0)}`, 'trust'), stat(r.pact ? 'yes' : 'no', 'pact')),

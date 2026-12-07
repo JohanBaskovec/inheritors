@@ -1,3 +1,4 @@
+import { houseDef, houseDefs } from '../sim/houses';
 import { explored } from '../sim/fog';
 import { holdings, player } from '../sim/factions';
 import { RESOURCES } from '../data/resources';
@@ -5,7 +6,7 @@ import type { Faction } from '../sim/state';
 import { CHAPTERS, ENDINGS, MYSTERY } from '../data/mystery';
 import type { ActionResult } from '../sim/actions';
 import { clansPanel } from './clans';
-import { HOUSES, HOUSE_BY_ID, lawPreference } from '../data/houses';
+import { lawPreference } from '../data/houses';
 import { LAWS } from '../data/laws';
 import { POLITICS } from '../data/politics';
 import { TRAITS } from '../data/traits';
@@ -105,7 +106,7 @@ function armyPanel(state: GameState, actions: HouseActions): HTMLElement {
       ? h(
           'div',
           { class: 'status warn' },
-          `Besieging ${HOUSE_BY_ID[target.owner].name}'s ${BUILDINGS[holding.kind].name.toLowerCase()}: ${a.siege} of ${need} victories.`,
+          `Besieging ${houseDef(state, target.owner).name}'s ${BUILDINGS[holding.kind].name.toLowerCase()}: ${a.siege} of ${need} victories.`,
         )
       : h('p', { class: 'muted' }, 'The army is home, guarding your buildings.'),
     holding ? h('div', { class: 'actions' }, h('button', { onclick: () => actions.onShowOnMap(a.target!) }, 'Show siege'), h('button', { onclick: actions.onRecall }, 'Recall the army')) : null,
@@ -124,7 +125,7 @@ function warsPanel(state: GameState, actions: HouseActions): HTMLElement | null 
     { class: 'panel' },
     h('h2', null, 'Wars'),
     ...state.wars.map((w) => {
-      const house = HOUSE_BY_ID[w.houseId];
+      const house = houseDef(state, w.houseId);
       const t = peaceTerms(state, w.houseId)!;
       return h(
         'div',
@@ -150,7 +151,7 @@ function warsPanel(state: GameState, actions: HouseActions): HTMLElement | null 
 
 export function housesView(state: GameState, actions: HouseActions): HTMLElement {
   const seats = playerSeats(state);
-  const total = seats + HOUSES.reduce((sum, h) => sum + rivalSeats(state, h.id), 0);
+  const total = seats + houseDefs(state).reduce((sum, h) => sum + rivalSeats(state, h.id), 0);
   const council = h(
     'section',
     { class: 'panel' },
@@ -187,7 +188,7 @@ export function housesView(state: GameState, actions: HouseActions): HTMLElement
             );
           }),
         ),
-        h('p', { class: 'muted' }, current.effect, ' ', supporters(law.id, current.id)),
+        h('p', { class: 'muted' }, current.effect, ' ', supporters(state, law.id, current.id)),
       );
     }),
   );
@@ -199,7 +200,7 @@ export function housesView(state: GameState, actions: HouseActions): HTMLElement
     h(
       'div',
       { class: 'people' },
-      ...HOUSES.filter((x) => rival(state, x.id)).map((house) => {
+      ...houseDefs(state).filter((x) => rival(state, x.id)).map((house) => {
         const lead = rivalHead(state, house.id);
         const o = state.houses[house.id]?.opinion ?? 0;
         return h(
@@ -242,9 +243,9 @@ function planetsPanel(state: GameState): HTMLElement {
 
 const plural = (n: number, w: string) => `${n} ${n === 1 ? w : `${w}s`}`;
 
-function supporters(lawId: string, option: string): string {
-  const fans = HOUSES.filter((x) => lawPreference(x, lawId, option) > 0).map((x) => x.name.replace('House ', ''));
-  const foes = HOUSES.filter((x) => lawPreference(x, lawId, option) < 0).map((x) => x.name.replace('House ', ''));
+function supporters(state: GameState, lawId: string, option: string): string {
+  const fans = houseDefs(state).filter((x) => lawPreference(x, lawId, option) > 0).map((x) => x.name.replace('House ', ''));
+  const foes = houseDefs(state).filter((x) => lawPreference(x, lawId, option) < 0).map((x) => x.name.replace('House ', ''));
   return [fans.length ? `Backed by ${fans.join(', ')}.` : '', foes.length ? `Opposed by ${foes.join(', ')}.` : ''].join(' ');
 }
 
@@ -261,7 +262,7 @@ function colonyLine(r: Faction): string {
 
 /** A rival house's card: its head and heir, what it wants, how it sees you. */
 export function houseCard(state: GameState, houseId: string, actions: HouseActions & { onClose(): void }): HTMLElement {
-  const house = HOUSE_BY_ID[houseId];
+  const house = houseDef(state, houseId);
   const r = rival(state, houseId)!;
   const lead = charById(state, r.headId);
   const heir = charById(state, r.heirId ?? null);

@@ -1,6 +1,5 @@
 import { lookAll } from './fog';
 import { player } from './factions';
-import { CONFIG } from '../data/config';
 import { RESOURCES, TRADE_IDS } from '../data/resources';
 import { refreshOffers } from './contracts';
 import { WAR } from '../data/war';
@@ -81,14 +80,6 @@ export function endTurn(state: GameState): GameState {
   if (!next.gameOver) rollRandomEvent(next, rand);
   player(next).builtThisTurn = [];
   player(next).status = status;
-  if (
-    next.goalReachedTurn === null &&
-    player(next).credits >= CONFIG.goalCredits &&
-    next.turn <= CONFIG.goalSeasons
-  ) {
-    next.goalReachedTurn = next.turn;
-    report.goalReachedThisSeason = true;
-  }
   player(next).lastReport = report;
   lookAll(next);
   return next;

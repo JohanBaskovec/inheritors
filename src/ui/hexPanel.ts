@@ -1,8 +1,9 @@
+import { houseDef } from '../sim/houses';
 import { player } from '../sim/factions';
 import { rival } from '../sim/rivals';
 import { BUILDINGS, type BuildingDef } from '../data/buildings';
 import { CONFIG } from '../data/config';
-import { HOUSE_BY_ID } from '../data/houses';
+
 import { ROADS } from '../data/transport';
 import { FACTIONS } from '../data/factions';
 import { TERRAIN } from '../data/terrain';
@@ -415,7 +416,7 @@ function villageView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
 function rivalView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
   const state = ctx.state();
   const tile = state.tiles[index];
-  const house = HOUSE_BY_ID[tile.owner!];
+  const house = houseDef(state, tile.owner!);
   const holding = tile.building ? { index, kind: tile.building } : undefined;
   const def = holding ? BUILDINGS[holding.kind] : null;
   const lead = rivalHead(state, house.id);
@@ -486,6 +487,6 @@ export function hexPanel(ctx: Ctx, index: number, onClose: () => void): HTMLElem
   const sight = sightOf(ctx.state(), index, ctx.state().playerId);
   if (sight !== 'visible') return h('div', { class: 'sheet' }, ...(sight === 'unknown' ? unknownView(close) : rememberedView(ctx, index, close)));
   const tile = ctx.state().tiles[index];
-  const view = tile.owner && tile.owner !== ctx.state().playerId && HOUSE_BY_ID[tile.owner] ? rivalView : clanAt(ctx.state(), index) ? villageView : tile.building ? buildingView : emptyView;
+  const view = tile.owner && tile.owner !== ctx.state().playerId && houseDef(ctx.state(), tile.owner) ? rivalView : clanAt(ctx.state(), index) ? villageView : tile.building ? buildingView : emptyView;
   return h('div', { class: 'sheet' }, ...view(ctx, index, close));
 }

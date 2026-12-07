@@ -4,10 +4,9 @@ import { build, buildPrice, buildCost, buildRoad, canBuild, canBuildRoad, canCla
 import { player, rivalHouses } from '../src/sim/factions';
 import { distance, neighbors, toCoord } from '../src/sim/hex';
 import { centreDistance, claimPrice } from '../src/sim/land';
-import { newGame } from '../src/sim/mapgen';
 import type { GameState } from '../src/sim/state';
 import { canGrow, grow } from '../src/sim/weavePlay';
-import { apply, at, blankState } from './helpers';
+import { apply, at, blankState, classicGame } from './helpers';
 import { playBot } from './bot';
 
 const owned = (s: GameState, fid: string) => s.tiles.flatMap((t, i) => (t.owner === fid ? [i] : []));
@@ -23,7 +22,7 @@ function smallClaim(): GameState {
 
 describe('land claims', () => {
   test('every house starts with the open land around its landing site', () => {
-    const s = newGame(4);
+    const s = classicGame(4);
     for (const f of [player(s), ...rivalHouses(s)]) {
       const seat = toCoord(f.capital, s.width);
       for (const i of owned(s, f.id)) expect(distance(seat, toCoord(i, s.width))).toBeLessThanOrEqual(LAND.startRadius);
@@ -33,7 +32,7 @@ describe('land claims', () => {
   });
 
   test("no one builds on another house's land", () => {
-    const s = newGame(3);
+    const s = classicGame(3);
     const theirs = owned(s, 'okafor').find((i) => !s.tiles[i].building && s.tiles[i].terrain === 'plains')!;
     expect(canBuild(s, theirs, 'generator')).toMatch(/Held by House Okafor/);
     expect(canBuildRoad(s, theirs)).toMatch(/Held by/);
@@ -86,7 +85,7 @@ describe('land claims', () => {
   });
 
   test('the rival houses claim land as they grow', () => {
-    const s = newGame(2);
+    const s = classicGame(2);
     const after = playBot(2, 24, s);
     for (const r of rivalHouses(after)) {
       expect(owned(after, r.id).length, r.id).toBeGreaterThan(owned(s, r.id).length);
@@ -109,7 +108,7 @@ describe('land in the Weave campaign', () => {
   test("the Weave can take back a house's empty land, but not what stands on it", () => {
     let tried = false;
     for (let seed = 1; seed <= 8 && !tried; seed++) {
-      const s = newGame(seed, 'weave');
+      const s = classicGame(seed, 'weave');
       player(s).credits = 1000;
       for (const house of rivalHouses(s)) {
         const empty = owned(s, house.id).find((i) => !s.tiles[i].building && !s.tiles[i].road && s.tiles[i].terrain === 'plains');

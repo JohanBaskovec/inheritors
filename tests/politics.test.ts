@@ -2,27 +2,26 @@ import { holdings as holdingsOf } from '../src/sim/factions';
 import { rival } from '../src/sim/rivals';
 import { player } from '../src/sim/factions';
 import { describe, expect, test } from 'vitest';
-import { HOUSES } from '../src/data/houses';
+import { houseDefs } from '../src/sim/houses';
 import { POLITICS } from '../src/data/politics';
 import { build, canBuild, canUpgrade, setOrder } from '../src/sim/actions';
 import { councilSession, propose, tally } from '../src/sim/council';
 import { choiceBlocked, handleDeath, resolveEvent } from '../src/sim/events';
 import { houseEffects } from '../src/sim/family';
 import { distance, toCoord } from '../src/sim/hex';
-import { newGame } from '../src/sim/mapgen';
 import { recipeAt } from '../src/sim/recipe';
 import { createRng } from '../src/sim/rng';
 import { playerSeats, rivalHead, rivalSeason, rivalSeats } from '../src/sim/rivals';
 import type { GameState } from '../src/sim/state';
 import { endTurn } from '../src/sim/turn';
-import { apply, at, blankState } from './helpers';
+import { apply, at, blankState, classicGame } from './helpers';
 
 describe('rival houses', () => {
   test('each house holds a hall and lands away from the landing site', () => {
     for (let seed = 1; seed <= 20; seed++) {
-      const s = newGame(seed);
+      const s = classicGame(seed);
       const land = toCoord(player(s).capital, s.width);
-      for (const h of HOUSES) {
+      for (const h of houseDefs(s)) {
         const held = holdingsOf(s, h.id);
         expect(held[0].kind).toBe('hall');
         expect(held[0].index).toBe(rival(s, h.id)!.capital);
@@ -35,13 +34,13 @@ describe('rival houses', () => {
   });
 
   test("you can't build on a rival's hex", () => {
-    const s = newGame(4);
+    const s = classicGame(4);
     const hall = holdingsOf(s, 'okafor')[0].index;
     expect(canBuild(s, hall, 'generator')).toMatch(/Okafor/);
   });
 
   test('a rival head dies and the heir takes over, with a shorter memory', () => {
-    const s = newGame(4);
+    const s = classicGame(4);
     const r = rival(s, 'sato')!;
     const old = r.headId;
     const heir = r.heirId;
@@ -54,7 +53,7 @@ describe('rival houses', () => {
   });
 
   test('influence grows each season, up to the cap', () => {
-    const s = newGame(4);
+    const s = classicGame(4);
     const before = player(s).influence;
     rivalSeason(s, createRng(1));
     expect(player(s).influence).toBeGreaterThan(before);
@@ -64,7 +63,7 @@ describe('rival houses', () => {
   });
 
   test('seats grow with wealth', () => {
-    const s = newGame(4);
+    const s = classicGame(4);
     const few = playerSeats(s);
     player(s).credits = 6000;
     expect(playerSeats(s)).toBeGreaterThan(few);
@@ -73,7 +72,7 @@ describe('rival houses', () => {
 
 describe('the council', () => {
   test('meets every spring from year 2 with a motion', () => {
-    const s = newGame(4);
+    const s = classicGame(4);
     s.turn = 3;
     councilSession(s, createRng(1), []);
     expect(s.events.length).toBe(0);
@@ -102,7 +101,7 @@ describe('the council', () => {
   });
 
   test('a passed motion changes the law', () => {
-    let s = newGame(4);
+    let s = classicGame(4);
     s.proposal = { lawId: 'robotics', option: 'banned' };
     s.turn = 4;
     player(s).credits = 30000; // enough seats to carry it
@@ -116,7 +115,7 @@ describe('the council', () => {
   });
 
   test('proposing costs influence and only one motion at a time', () => {
-    const s = newGame(4);
+    const s = classicGame(4);
     player(s).influence = 20;
     const r = propose(s, 'tax', 'tithe');
     expect(r.ok).toBe(true);
@@ -151,7 +150,7 @@ describe('laws', () => {
   });
 
   test('an AI ban silences uploaded minds and forbids new uploads', () => {
-    const s: GameState = newGame(4);
+    const s: GameState = classicGame(4);
     const ilan = s.characters.find((c) => c.name === 'Ilan')!;
     ilan.died = 0;
     ilan.fate = 'uploaded';
@@ -168,8 +167,8 @@ describe('laws', () => {
 });
 
 test('a year of seasons with rivals stays deterministic', () => {
-  let a = newGame(9);
-  let b = newGame(9);
+  let a = classicGame(9);
+  let b = classicGame(9);
   for (let k = 0; k < 10; k++) {
     a = endTurn(a);
     b = endTurn(b);

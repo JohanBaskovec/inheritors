@@ -1,3 +1,4 @@
+import { classicGame } from './helpers';
 import { holdings as holdingsOf } from '../src/sim/factions';
 import { rival } from '../src/sim/rivals';
 import { player } from '../src/sim/factions';
@@ -5,7 +6,6 @@ import { describe, expect, test } from 'vitest';
 import { WAR } from '../src/data/war';
 import { applyEffects } from '../src/sim/effects';
 import { head } from '../src/sim/family';
-import { newGame } from '../src/sim/mapgen';
 import { makeSuitor } from '../src/sim/people';
 import { createRng } from '../src/sim/rng';
 import { influenceIncome } from '../src/sim/rivals';
@@ -29,7 +29,7 @@ function ok(r: { ok: true; state: GameState } | { ok: false; error: string }): G
 }
 
 function game(): GameState {
-  const s = newGame(4);
+  const s = classicGame(4);
   player(s).credits = 5000;
   player(s).population = 40;
   return s;
@@ -169,7 +169,7 @@ describe('peace', () => {
   });
 
   test('no war comes to a colony nobody hates', () => {
-    const s = newGame(7);
+    const s = classicGame(7);
     for (let k = 0; k < 40; k++) warSeason(s, createRng(k));
     expect(s.wars.length).toBe(0);
   });

@@ -5,8 +5,7 @@ import { findNetworks } from '../src/sim/network';
 import { createRng } from '../src/sim/rng';
 import type { GameState } from '../src/sim/state';
 import { endTurn } from '../src/sim/turn';
-import { newGame } from '../src/sim/mapgen';
-import { apply, at, blankState, build, buildRoad, upgradeRoad } from './helpers';
+import { apply, at, blankState, build, buildRoad, upgradeRoad, classicGame } from './helpers';
 
 /** Three mines with their own generator, linked by a road of `length` hexes to a smelter site. */
 function longHaul(length: number): GameState {
@@ -81,7 +80,7 @@ describe('contracts', () => {
   }
 
   it('offers appear after the first seasons and expire', () => {
-    const s = newGame(1);
+    const s = classicGame(1);
     s.turn = 5;
     const rand = createRng(7);
     let added = 0;

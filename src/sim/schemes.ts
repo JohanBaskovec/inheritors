@@ -1,6 +1,7 @@
+import { houseDef, houseDefs } from './houses';
 import { rival } from './rivals';
 import { player } from './factions';
-import { HOUSE_BY_ID, HOUSES } from '../data/houses';
+
 import { SCHEME_BY_ID, SCHEME_RULES as R, type SchemeDef } from '../data/schemes';
 import type { ActionResult } from './actions';
 import type { Effect } from './effects';
@@ -18,7 +19,7 @@ export function schemeOdds(state: GameState, schemeId: string, houseId: string) 
   const skill = houseEffects(state).skills[s.skill];
   if (s.success >= 100) return { success: 100, discovery: 0, discoveryOnFailure: 0 };
   const target = rivalHead(state, houseId);
-  let success = s.success + skill * R.successPerSkill - HOUSE_BY_ID[houseId].cunning * R.cunningTarget;
+  let success = s.success + skill * R.successPerSkill - houseDef(state, houseId).cunning * R.cunningTarget;
   if (target?.traits.includes('paranoid')) success -= R.paranoidTarget;
   const discovery = s.discovery - skill * R.discoveryPerSkill;
   return { success: clamp(success), discovery: clamp(discovery), discoveryOnFailure: clamp(discovery + R.discoveryOnFailure) };
@@ -47,11 +48,11 @@ function outcome(s: SchemeDef, houseId: string): Effect[] {
   }
 }
 
-function exposure(s: SchemeDef, houseId: string): Effect[] {
+function exposure(state: GameState, s: SchemeDef, houseId: string): Effect[] {
   const out: Effect[] = [{ kind: 'opinion', houseId, amount: -s.exposedOpinion }];
-  if (s.exposedOthers) for (const h of HOUSES) if (h.id !== houseId) out.push({ kind: 'opinion', houseId: h.id, amount: -s.exposedOthers });
+  if (s.exposedOthers) for (const h of houseDefs(state)) if (h.id !== houseId) out.push({ kind: 'opinion', houseId: h.id, amount: -s.exposedOthers });
   if (s.exposedClaim) out.push({ kind: 'claim', houseId, on: 'you' });
-  out.push({ kind: 'chronicle', text: `A plot by your house against ${HOUSE_BY_ID[houseId].name} came to light.` });
+  out.push({ kind: 'chronicle', text: `A plot by your house against ${houseDef(state, houseId).name} came to light.` });
   return out;
 }
 
@@ -66,7 +67,7 @@ export function planScheme(state: GameState, schemeId: string, houseId: string):
   const next = structuredClone(state);
   const rand = stateRand(next);
   const s = SCHEME_BY_ID[schemeId];
-  const house = HOUSE_BY_ID[houseId];
+  const house = houseDef(state, houseId);
   const odds = schemeOdds(next, schemeId, houseId);
   next.schemeTurn[houseId] = next.turn;
   const cost: Effect[] = [];
@@ -79,7 +80,7 @@ export function planScheme(state: GameState, schemeId: string, houseId: string):
     kind: 'chance',
     percent,
     roll: caught,
-    success: exposure(s, houseId),
+    success: exposure(state, s, houseId),
     failure: [],
     successText: 'found out',
     failureText: 'unseen',

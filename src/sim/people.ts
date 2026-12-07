@@ -29,7 +29,7 @@ function freeName(state: GameState, sex: 'f' | 'm', rand: () => number): string 
   return list[int(list.length, rand)];
 }
 
-function addTrait(traits: string[], id: string) {
+export function addTrait(traits: string[], id: string) {
   const opposite = TRAITS[id]?.opposite;
   if (!traits.includes(id) && !(opposite && traits.includes(opposite))) traits.push(id);
 }

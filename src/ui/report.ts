@@ -1,11 +1,10 @@
-import { player } from '../sim/factions';
+import { houseDef } from '../sim/houses';
 import { CLANS, NATIVES } from '../data/clans';
 import { hiredWorkers, livingClans, wages } from '../sim/clans';
 import { weaveMood } from '../data/weave';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { CONFIG } from '../data/config';
-import { FACTIONS } from '../data/factions';
-import { HOUSE_BY_ID } from '../data/houses';
+
 import { RESOURCES, RESOURCE_IDS } from '../data/resources';
 import { dateLabel, seasonName, type GameState, type SeasonReport } from '../sim/state';
 import { h } from './dom';
@@ -69,7 +68,7 @@ export function reportCard(state: GameState, r: SeasonReport, onShow: (index: nu
     'Contracts',
     [
       ...r.contracts.map((c) => {
-        const house = HOUSE_BY_ID[c.houseId].name;
+        const house = houseDef(state, c.houseId).name;
         const good = lower(c.resource);
         const what = c.kind === 'supply' ? `Delivered ${c.moved} of ${c.due} ${good} to ${house}` : `Received ${c.moved} of ${c.due} ${good} from ${house}`;
         const money = c.credits ? `: ${signed(c.credits)} credits` : '';
@@ -125,15 +124,6 @@ export function reportCard(state: GameState, r: SeasonReport, onShow: (index: nu
       h('span', { class: delta >= 0 ? 'amber' : 'muted' }, `(${signed(delta)})`),
     ),
   );
-  if (r.goalReachedThisSeason) {
-    items.push(
-      h(
-        'div',
-        { class: 'status ok' },
-        `Goal reached: ${CONFIG.goalCredits.toLocaleString()} credits in ${state.goalReachedTurn} seasons. The colony will remember ${FACTIONS[player(state).kind].name}.`,
-      ),
-    );
-  }
 
   return h(
     'div',

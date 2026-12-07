@@ -1,9 +1,10 @@
+import { houseDefs } from './houses';
 import { player } from './factions';
 import { ROBOTS } from '../data/undying';
 import { mayLead, robotBlocked, robotCost } from './undying';
 import { DYNASTY } from '../data/dynasty';
 import { EVENTS, EVENT_DEFS, RANDOM_EVENT_CHANCE, type EventContext } from '../data/events';
-import { HOUSES } from '../data/houses';
+
 import type { ActionResult } from './actions';
 import { changeOpinion } from './contracts';
 import { applyEffects, blocked } from './effects';
@@ -36,12 +37,12 @@ export function rollRandomEvent(state: GameState, rand: () => number): boolean {
 }
 
 /** How the other houses take to a new head. */
-function reactions(heir: Character): { houseId: string; delta: number }[] {
+function reactions(state: GameState, heir: Character): { houseId: string; delta: number }[] {
   const s = effectiveSkills(heir);
   let base = Math.round((s.diplomacy - 5) / 2);
   const mods: Record<string, number> = { kind: 4, charismatic: 3, generous: 2, ruthless: -4, paranoid: -3, greedy: -2 };
   for (const t of heir.traits) base += mods[t] ?? 0;
-  return HOUSES.map((h, k) => ({ houseId: h.id, delta: base + ((heir.id + k) % 3) - 1 }));
+  return houseDefs(state).map((h, k) => ({ houseId: h.id, delta: base + ((heir.id + k) % 3) - 1 }));
 }
 
 function fateEvent(state: GameState, c: Character, succession?: PendingEvent['succession']): PendingEvent {
@@ -117,7 +118,7 @@ export function handleDeath(state: GameState, c: Character, news?: string[]) {
       return;
     }
     player(state).headId = heir.id;
-    const r = reactions(heir);
+    const r = reactions(state, heir);
     for (const { houseId, delta } of r) changeOpinion(state, houseId, delta);
     chronicle(state, `${fullName(state, heir)} became head of the house at ${ageOf(heir, state.turn)}.`);
     news?.push(`${fullName(state, heir)} is the new head of the house.`);
@@ -171,7 +172,7 @@ export function seekMatch(state: GameState, charId: number): ActionResult {
   const next = structuredClone(state);
   player(next).credits -= MATCHMAKER_FEE;
   const rand = stateRand(next);
-  const ranked = [...HOUSES].sort((a, b) => (next.houses[b.id]?.opinion ?? 0) - (next.houses[a.id]?.opinion ?? 0) || rand() - 0.5);
+  const ranked = [...houseDefs(state)].sort((a, b) => (next.houses[b.id]?.opinion ?? 0) - (next.houses[a.id]?.opinion ?? 0) || rand() - 0.5);
   queueEvent(next, 'proposal', { subjectId: charId, houseId: ranked[0].id }, rand);
   return { ok: true, state: next };
 }

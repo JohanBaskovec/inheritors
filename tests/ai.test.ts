@@ -1,15 +1,15 @@
+import { classicGame } from './helpers';
 import { describe, expect, test } from 'vitest';
 import { FACTIONS } from '../src/data/factions';
 import { aiTurn, decide } from '../src/sim/ai';
 import { holdings, player, rivalHouses } from '../src/sim/factions';
 import { forecast } from '../src/sim/forecast';
-import { newGame } from '../src/sim/mapgen';
 import { endTurn } from '../src/sim/turn';
 import { playBot } from './bot';
 
 describe('rival houses play the real economy', () => {
   test('each house lands like you: a hall, the same first buildings, colonists, credits and food', () => {
-    const s = newGame(6);
+    const s = classicGame(6);
     const rules = FACTIONS.house;
     for (const r of rivalHouses(s)) {
       const held = holdings(s, r.id);
@@ -25,7 +25,7 @@ describe('rival houses play the real economy', () => {
 
   test('over ten years every house grows its colony and earns', () => {
     for (const seed of [1, 2, 3, 4, 5, 6]) {
-      const s = playBot(seed, 40, newGame(seed));
+      const s = playBot(seed, 40, classicGame(seed));
       for (const r of rivalHouses(s)) {
         const why = `${r.id} on seed ${seed}`;
         expect(r.population, why).toBeGreaterThan(FACTIONS.house.startingPopulation);
@@ -37,7 +37,7 @@ describe('rival houses play the real economy', () => {
   });
 
   test('a house builds only on its own or open land and with its own credits', () => {
-    const s = newGame(3);
+    const s = classicGame(3);
     const after = aiTurn(s, 'okafor');
     for (let i = 0; i < s.tiles.length; i++) {
       const [a, b] = [s.tiles[i], after.tiles[i]];
@@ -51,13 +51,13 @@ describe('rival houses play the real economy', () => {
   });
 
   test('its first moves fix power and trade before growing', () => {
-    const s = newGame(3);
+    const s = classicGame(3);
     expect(decide(s, 'okafor')).toBe('depot');
     expect(decide(s, 'lindqvist')).toBe('depot');
   });
 
   test("the houses' moves don't change your forecast", () => {
-    let s = newGame(2);
+    let s = classicGame(2);
     for (let k = 0; k < 12; k++) {
       const f = forecast(s);
       const next = endTurn(s);
@@ -67,8 +67,8 @@ describe('rival houses play the real economy', () => {
   });
 
   test('the houses play the same way every time', () => {
-    const a = playBot(5, 20, newGame(5));
-    const b = playBot(5, 20, newGame(5));
+    const a = playBot(5, 20, classicGame(5));
+    const b = playBot(5, 20, classicGame(5));
     expect(a.factions).toEqual(b.factions);
     expect(a.tiles).toEqual(b.tiles);
   });

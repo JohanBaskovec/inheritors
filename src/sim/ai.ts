@@ -1,9 +1,10 @@
+import { houseDef } from './houses';
 import { RESOURCES, type ResourceId } from '../data/resources';
 import { sees, visible } from './fog';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { COLONISTS } from '../data/colonists';
 import { FACTIONS } from '../data/factions';
-import { HOUSE_BY_ID, type Product } from '../data/houses';
+import { type Product } from '../data/houses';
 import { AI } from '../data/ai';
 import { POLITICS } from '../data/politics';
 import { ROADS } from '../data/transport';
@@ -71,8 +72,8 @@ function nextFor(product: Product, p: ReturnType<typeof colonyPlan>): BuildingId
   }
 }
 
-export function focusOf(fid: string): Product[] {
-  return HOUSE_BY_ID[fid]?.focus ?? ['alloy'];
+export function focusOf(state: GameState, fid: string): Product[] {
+  return houseDef(state, fid)?.focus ?? ['alloy'];
 }
 
 /** Credits a house keeps back for its troops' pay. */
@@ -129,7 +130,7 @@ function inReach(s: GameState, fid: string, id: BuildingId): boolean {
 
 /** Its agenda's lines of production that it can build here; food if none. */
 export function linesOf(s: GameState, fid: string, p = colonyPlan(s, fid)): Product[] {
-  const lines = focusOf(fid).filter((x) => (x === 'food' ? true : (p.made[x] ?? 0) > 0 || inReach(s, fid, nextFor(x, p))));
+  const lines = focusOf(s, fid).filter((x) => (x === 'food' ? true : (p.made[x] ?? 0) > 0 || inReach(s, fid, nextFor(x, p))));
   return lines.length ? lines : ['food'];
 }
 
@@ -234,7 +235,7 @@ function wantsUpgrade(s: GameState, fid: string): number | null {
   const i = upgradeCandidates(s, fid)[0];
   if (i === undefined) return null;
   const cost = upgradeCost(s, i)!;
-  const parts = focusOf(fid).includes('parts') ? 0 : cost.parts * tradePrice(s.market, 'parts');
+  const parts = focusOf(s, fid).includes('parts') ? 0 : cost.parts * tradePrice(s.market, 'parts');
   return s.factions[fid].credits >= reserveOf(s, fid) + cost.credits + parts + AI.upgradeMargin ? i : null;
 }
 
@@ -249,11 +250,13 @@ function upgradeStep(s: GameState, fid: string): GameState {
 }
 
 /** The orders a house keeps on the market: sell what it makes for sale, keep what it needs. */
-function wantedOrders(s: GameState, fid: string): Partial<Record<'alloy' | 'parts' | 'food', MarketOrder>> {
+function wantedOrders(s: GameState, fid: string): Partial<Record<'alloy' | 'parts' | 'food' | 'ore' | 'water', MarketOrder>> {
   const f = s.factions[fid];
   const p = colonyPlan(s, fid);
   const focus = linesOf(s, fid, p);
-  const out: Partial<Record<'alloy' | 'parts' | 'food', MarketOrder>> = {};
+  const out: Partial<Record<'alloy' | 'parts' | 'food' | 'ore' | 'water', MarketOrder>> = {};
+  // Raw goods it makes beyond what its own buildings use are for sale, past a couple of seasons' worth.
+  for (const r of ['ore', 'water'] as const) out[r] = (p.made[r] ?? 0) > (p.used[r] ?? 0) ? sellOrder(r, (p.used[r] ?? 0) * AI.foodSeasonsKept) : HOLD;
   out.alloy = sellOrder('alloy', focus.includes('parts') && (p.used.alloy ?? 0) > 0 ? AI.alloyKept : 0);
   const parts = AI.partsForUpgrade;
   if (focus.includes('parts')) out.parts = sellOrder('parts', parts);

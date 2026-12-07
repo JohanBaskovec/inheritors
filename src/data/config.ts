@@ -7,8 +7,6 @@ export const CONFIG = {
   storageCap: 50,
   /** Share of the build cost returned on demolish. */
   demolishRefund: 0.5,
-  goalCredits: 5000,
-  goalSeasons: 40,
   /** Terrain guaranteed near the landing site: at least `min` hexes within `radius`. */
   landingNear: [
     { terrain: 'rock', min: 3, radius: 3 },

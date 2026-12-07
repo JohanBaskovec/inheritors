@@ -1,6 +1,7 @@
+import { houseDef } from '../sim/houses';
 import { player } from '../sim/factions';
 import { CONTRACTS } from '../data/contracts';
-import { HOUSE_BY_ID } from '../data/houses';
+
 import { RESOURCES } from '../data/resources';
 import { acceptOffer, cancelContract, cancelFee, declineOffer } from '../sim/contracts';
 import { tradePrice } from '../sim/market';
@@ -34,7 +35,7 @@ function yourNumbers(ctx: Ctx, c: Contract): string {
 
 function offerCard(ctx: Ctx, o: ContractOffer): HTMLElement {
   const state = ctx.state();
-  const house = HOUSE_BY_ID[o.houseId];
+  const house = houseDef(state, o.houseId);
   const left = o.expiresTurn - state.turn;
   const penalty = Math.ceil(o.price * CONTRACTS.shortfallPenalty);
   return h(
@@ -61,7 +62,7 @@ function offerCard(ctx: Ctx, o: ContractOffer): HTMLElement {
 
 function activeCard(ctx: Ctx, c: Contract, confirming: boolean, setConfirm: (id: number | null) => void): HTMLElement {
   const state = ctx.state();
-  const house = HOUSE_BY_ID[c.houseId];
+  const house = houseDef(state, c.houseId);
   const last = player(state).lastReport?.contracts.find((r) => r.id === c.id);
   const fee = cancelFee(c);
   return h(

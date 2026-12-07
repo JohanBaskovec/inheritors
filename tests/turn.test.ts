@@ -114,12 +114,4 @@ describe('a season', () => {
     expect(player(s).lastReport!.wasted).toEqual({ ore: 2 });
     expect(s.tiles[at(4, 5)].stock.power).toBeUndefined();
   });
-
-  it('records when the credits goal is reached', () => {
-    const s = chain();
-    player(s).credits = 4950;
-    const next = endTurn(s);
-    expect(next.goalReachedTurn).toBe(1);
-    expect(player(next).lastReport!.goalReachedThisSeason).toBe(true);
-  });
 });

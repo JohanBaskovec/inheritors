@@ -1,5 +1,6 @@
+import { houseDef, houseDefs } from './houses';
 import { player } from './factions';
-import { HOUSES, HOUSE_BY_ID, lawPreference } from '../data/houses';
+import { lawPreference } from '../data/houses';
 import { LAWS, LAW_BY_ID } from '../data/laws';
 import { POLITICS } from '../data/politics';
 import type { ActionResult } from './actions';
@@ -16,7 +17,7 @@ export function motionTitle(lawId: string, option: string): string {
 /** How each rival house will vote, before you have your say. */
 export function makeMotion(state: GameState, lawId: string, option: string, proposer: string, rand: () => number): CouncilMotion {
   const current = state.laws[lawId];
-  const votes = HOUSES.filter((h) => rival(state, h.id)).map((h) => {
+  const votes = houseDefs(state).filter((h) => rival(state, h.id)).map((h) => {
     let score = (lawPreference(h, lawId, option) - lawPreference(h, lawId, current)) * 10 + Math.round(rand() * 8 - 4);
     if (proposer === 'player') score += Math.round((state.houses[h.id]?.opinion ?? 0) / 5);
     if (proposer === h.id) score = 100;
@@ -54,7 +55,7 @@ function choice(state: GameState, m: CouncilMotion, label: string, yours: 'for' 
   if (passes) effects.push({ kind: 'note', text: `Passes ${forSeats} seats to ${againstSeats}` });
   if (yours !== 'abstain') {
     const current = state.laws[m.lawId];
-    for (const h of HOUSES) {
+    for (const h of houseDefs(state)) {
       if (!rival(state, h.id)) continue;
       if (h.id === m.proposer) {
         effects.push({ kind: 'opinion', houseId: h.id, amount: yours === 'for' ? POLITICS.opinionProposer : -POLITICS.opinionProposer });
@@ -74,7 +75,7 @@ function motionCard(state: GameState, m: CouncilMotion): PendingEvent {
   const law = LAW_BY_ID[m.lawId];
   const option = law.options.find((o) => o.id === m.option)!;
   const now = optionName(m.lawId, state.laws[m.lawId]);
-  const who = m.proposer === 'player' ? 'You propose' : `${HOUSE_BY_ID[m.proposer].name} proposes`;
+  const who = m.proposer === 'player' ? 'You propose' : `${houseDef(state, m.proposer).name} proposes`;
   const wavering = m.votes.some((v) => v.wavering && v.houseId !== m.proposer);
   const choices: EventChoice[] =
     m.proposer === 'player'
@@ -103,7 +104,7 @@ function motionCard(state: GameState, m: CouncilMotion): PendingEvent {
 
 /** The change a house would most like to make, if any. */
 function wish(state: GameState, houseId: string): { lawId: string; option: string } | null {
-  const h = HOUSE_BY_ID[houseId];
+  const h = houseDef(state, houseId);
   let best: { lawId: string; option: string; gain: number } | null = null;
   for (const law of LAWS) {
     // The undying trouble the council only once someone has a robot body.
@@ -125,7 +126,7 @@ export function councilSession(state: GameState, rand: () => number, news: strin
     motion = makeMotion(state, state.proposal.lawId, state.proposal.option, 'player', rand);
     state.proposal = null;
   } else {
-    const houses = HOUSES.filter((h) => rival(state, h.id));
+    const houses = houseDefs(state).filter((h) => rival(state, h.id));
     const start = (state.turn / POLITICS.sessionEvery) % houses.length;
     for (let k = 0; k < houses.length && !motion; k++) {
       const h = houses[(start + k) % houses.length];

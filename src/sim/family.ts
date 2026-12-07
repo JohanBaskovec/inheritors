@@ -1,8 +1,9 @@
+import { houseIdOf } from './houses';
+import { houseDef } from './houses';
 import { player } from './factions';
 import { LAW_EFFECTS } from '../data/laws';
 import { DYNASTY } from '../data/dynasty';
-import { FACTIONS } from '../data/factions';
-import { HOUSE_BY_ID } from '../data/houses';
+
 import { SKILLS, TRAITS, type SkillId } from '../data/traits';
 import type { Character, GameState } from './state';
 
@@ -30,15 +31,15 @@ export function childrenOf(state: GameState, id: number): Character[] {
   return state.characters.filter((c) => c.parents.includes(id)).sort((a, b) => a.born - b.born || a.id - b.id);
 }
 
-/** The player's house id, e.g. 'varga'. */
+/** The player's house id: its family name in lower case, e.g. 'varga'. */
 export function playerHouseId(state: GameState): string {
-  return FACTIONS[player(state).kind].name.replace(/^House /, '').toLowerCase();
+  return houseIdOf(player(state).name.replace(/^House /, ''));
 }
 
 export function houseName(state: GameState, houseId: string): string {
-  if (houseId === playerHouseId(state)) return FACTIONS[player(state).kind].name.replace(/^House /, '');
+  if (houseId === playerHouseId(state)) return player(state).name.replace(/^House /, '');
   if (houseId === 'colony') return '';
-  return HOUSE_BY_ID[houseId]?.name.replace(/^House /, '') ?? '';
+  return houseDef(state, houseId)?.name.replace(/^House /, '') ?? '';
 }
 
 export function fullName(state: GameState, c: Character): string {

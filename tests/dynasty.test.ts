@@ -1,3 +1,4 @@
+import { classicGame } from './helpers';
 import { player } from '../src/sim/factions';
 import { describe, expect, test } from 'vitest';
 import { DYNASTY } from '../src/data/dynasty';
@@ -6,7 +7,6 @@ import { buildCost } from '../src/sim/actions';
 import { familySeason } from '../src/sim/dynasty';
 import { choiceBlocked, handleDeath, queueEvent, resolveEvent } from '../src/sim/events';
 import { ageOf, charById, findHeir, head, houseEffects } from '../src/sim/family';
-import { newGame } from '../src/sim/mapgen';
 import { createRng } from '../src/sim/rng';
 import type { GameState } from '../src/sim/state';
 import { endTurn } from '../src/sim/turn';
@@ -15,7 +15,7 @@ const byName = (s: GameState, name: string) => s.characters.find((c) => c.name =
 
 describe('the family', () => {
   test('a new game starts with the founding family', () => {
-    const s = newGame(5);
+    const s = classicGame(5);
     expect(s.characters.filter((c) => c.family).map((c) => c.name)).toEqual(['Mara', 'Ilan', 'Tomas', 'Sela', 'Ivo']);
     expect(head(s)!.name).toBe('Mara');
     expect(ageOf(byName(s, 'Mara'), 0)).toBe(44);
@@ -26,7 +26,7 @@ describe('the family', () => {
   });
 
   test('the eldest child inherits, and a dead eldest passes the claim to their children', () => {
-    const s = newGame(5);
+    const s = classicGame(5);
     const mara = byName(s, 'Mara');
     expect(findHeir(s, mara.id)!.name).toBe('Tomas');
     const tomas = byName(s, 'Tomas');
@@ -37,7 +37,7 @@ describe('the family', () => {
   });
 
   test("a head's death passes the house to the heir and asks about the dead", () => {
-    const s = newGame(5);
+    const s = classicGame(5);
     const mara = head(s)!;
     const before = structuredClone(s.houses);
     mara.died = s.turn;
@@ -54,7 +54,7 @@ describe('the family', () => {
   });
 
   test('uploading a mind costs credits and the ancestor advises the house', () => {
-    let s = newGame(5);
+    let s = classicGame(5);
     player(s).credits = 1000;
     const ilan = byName(s, 'Ilan');
     ilan.died = 0;
@@ -72,7 +72,7 @@ describe('the family', () => {
   });
 
   test("an upload can't be paid for without the credits", () => {
-    const s = newGame(5);
+    const s = classicGame(5);
     player(s).credits = 10;
     const ilan = byName(s, 'Ilan');
     ilan.died = 0;
@@ -83,7 +83,7 @@ describe('the family', () => {
   });
 
   test('the line ends when the head dies with no heir', () => {
-    const s = newGame(5);
+    const s = classicGame(5);
     for (const c of s.characters) if (c.id !== player(s).headId) c.died = 0;
     const mara = head(s)!;
     mara.died = 0;
@@ -93,14 +93,14 @@ describe('the family', () => {
   });
 
   test("the head's skills lower building costs", () => {
-    const s = newGame(5);
+    const s = classicGame(5);
     const plain = buildCost({ ...s, factions: { ...s.factions, [s.playerId]: { ...player(s), headId: null } } }, 'smelter');
     head(s)!.skills.industry = 10;
     expect(buildCost(s, 'smelter')).toBeLessThan(plain);
   });
 
   test('children are born, grow up and are sent for schooling', () => {
-    const s = newGame(5);
+    const s = classicGame(5);
     const rand = createRng(11);
     for (let k = 0; k < 40 && !s.gameOver; k++) {
       s.turn += 1;
@@ -108,7 +108,7 @@ describe('the family', () => {
     }
     expect(s.events.some((e) => e.defId === 'education' && e.subjectId === byName(s, 'Tomas').id)).toBe(true);
     // A couple has children over ten years with these odds.
-    const always = newGame(5);
+    const always = classicGame(5);
     for (const c of always.characters) if (c.name === 'Ilan') c.born = always.characters[0].born; // same age
     byName(always, 'Mara').born = 0 - 30 * 4; // 30, fertile
     let born = 0;
@@ -120,8 +120,8 @@ describe('the family', () => {
   });
 
   test('a season with a family stays deterministic', () => {
-    let a = newGame(9);
-    let b = newGame(9);
+    let a = classicGame(9);
+    let b = classicGame(9);
     for (let k = 0; k < 12; k++) {
       a = endTurn(a);
       b = endTurn(b);
@@ -135,7 +135,7 @@ describe('event cards', () => {
   test('every card can be drawn and every open choice taken', () => {
     let drawn = 0;
     for (let seed = 1; seed <= 30; seed++) {
-      const s = newGame(seed);
+      const s = classicGame(seed);
       const rand = createRng(seed);
       // Give the cards something to work with: a grown child, friends and rivals.
       s.turn = 8;

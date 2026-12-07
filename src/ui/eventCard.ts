@@ -1,5 +1,6 @@
+import { houseDef } from '../sim/houses';
 import { player } from '../sim/factions';
-import { HOUSE_BY_ID } from '../data/houses';
+
 import { TRAITS } from '../data/traits';
 import { describe } from '../sim/effects';
 import { choiceBlocked } from '../sim/events';
@@ -44,12 +45,12 @@ export function eventCard(state: GameState, e: PendingEvent, onChoose: (choice: 
               'ul',
               { class: 'plain' },
               ...e.succession!.reactions.map((r) =>
-                h('li', { class: r.delta < 0 ? 'down' : r.delta > 0 ? 'up' : '' }, `${HOUSE_BY_ID[r.houseId]?.name ?? r.houseId}: opinion ${signed(r.delta)}`),
+                h('li', { class: r.delta < 0 ? 'down' : r.delta > 0 ? 'up' : '' }, `${houseDef(state, r.houseId)?.name ?? r.houseId}: opinion ${signed(r.delta)}`),
               ),
             ),
           )
         : null,
-      e.council ? voteTable(e) : null,
+      e.council ? voteTable(state, e) : null,
       h(
         'div',
         { class: 'choices' },
@@ -97,7 +98,7 @@ export function gameOverCard(state: GameState, onNew: () => void): HTMLElement {
   );
 }
 
-function voteTable(e: PendingEvent) {
+function voteTable(state: GameState, e: PendingEvent) {
   const m = e.council!;
   const word = { for: 'For', against: 'Against', abstain: 'Abstains' };
   return h(
@@ -108,7 +109,7 @@ function voteTable(e: PendingEvent) {
       'ul',
       { class: 'plain' },
       ...m.votes.map((v) => {
-        const house = HOUSE_BY_ID[v.houseId];
+        const house = houseDef(state, v.houseId);
         return h(
           'li',
           null,

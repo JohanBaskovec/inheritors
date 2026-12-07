@@ -562,3 +562,8 @@ table.goods td.pos { color: var(--ok); }
 @media (max-width: 350px) {
   .topbar .row:first-child .res span { display: none; }
 }
+
+/* Campaign setup */
+.setup-head { display: flex; gap: 12px; align-items: center; margin: 6px 0; }
+.setup-head p { margin: 2px 0 0; }
+.setup ul.plain li { margin: 4px 0; }

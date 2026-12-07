@@ -1,3 +1,4 @@
+import { houseDef } from './houses';
 import { player } from './factions';
 import { releaseIfEmpty } from './land';
 import { ENDINGS } from '../data/mystery';
@@ -5,7 +6,7 @@ import { applyEnding } from './mystery';
 import { enforceUndying, mayLead, partsInStore, robotBlocked, takeParts } from './undying';
 import { changeClanOpinion } from './clans';
 import { BUILDINGS } from '../data/buildings';
-import { HOUSE_BY_ID } from '../data/houses';
+
 import { LAW_BY_ID } from '../data/laws';
 import { RESOURCES, type ResourceId } from '../data/resources';
 import { SKILLS, TRAITS, type SkillId } from '../data/traits';
@@ -78,7 +79,7 @@ export function describe(state: GameState, e: Effect): string | null {
     case 'goods':
       return `${signed(e.amount)} ${RESOURCES[e.resource].name.toLowerCase()}`;
     case 'opinion':
-      return `${HOUSE_BY_ID[e.houseId]?.name ?? e.houseId} opinion ${signed(e.amount)}`;
+      return `${houseDef(state, e.houseId)?.name ?? e.houseId} opinion ${signed(e.amount)}`;
     case 'skill':
       return `${who(e.who)}: ${SKILLS.find((s) => s.id === e.skill)!.name} ${signed(e.amount)}`;
     case 'trait':
@@ -107,7 +108,7 @@ export function describe(state: GameState, e: Effect): string | null {
     case 'influence':
       return `${signed(e.amount)} influence`;
     case 'rival': {
-      const name = HOUSE_BY_ID[e.houseId]?.name ?? e.houseId;
+      const name = houseDef(state, e.houseId)?.name ?? e.houseId;
       if (e.killHead) return `the head of ${name} dies`;
       if (e.scandal) return `${name} loses a council seat for ${e.scandal} seasons`;
       const bits = [];
@@ -132,9 +133,9 @@ export function describe(state: GameState, e: Effect): string | null {
     case 'clan':
       return `${state.clans.find((c) => c.id === e.clanId)?.name ?? 'The clan'} opinion ${signed(e.amount)}`;
     case 'peace':
-      return e.credits > 0 ? `Peace with ${HOUSE_BY_ID[e.houseId]?.name}, +${e.credits} credits` : `Peace with ${HOUSE_BY_ID[e.houseId]?.name}`;
+      return e.credits > 0 ? `Peace with ${houseDef(state, e.houseId)?.name}, +${e.credits} credits` : `Peace with ${houseDef(state, e.houseId)?.name}`;
     case 'claim':
-      return e.on === 'them' ? `A claim on ${HOUSE_BY_ID[e.houseId]?.name}` : `${HOUSE_BY_ID[e.houseId]?.name} gains a claim on you`;
+      return e.on === 'them' ? `A claim on ${houseDef(state, e.houseId)?.name}` : `${houseDef(state, e.houseId)?.name} gains a claim on you`;
     case 'law':
       return `${LAW_BY_ID[e.lawId].name} becomes ${LAW_BY_ID[e.lawId].options.find((o) => o.id === e.option)!.name.toLowerCase()}`;
   }
