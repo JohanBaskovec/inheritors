@@ -205,6 +205,8 @@ static Clay_Vector2 scroll_of(Clay_ElementId id) {
 
 static const char *richness_word(int rich) { return rich == RICH_RICH ? "rich ground" : rich == RICH_POOR ? "poor ground" : "normal ground"; }
 
+static const char *person_name(App *a, const Person *c);
+
 static void building_card(App *a, int i) {
     Ui *ui = &a->ui;
     Game *g = a->game;
@@ -238,6 +240,13 @@ static void building_card(App *a, int i) {
     if (def->housing) text(ui, ui_str(ui, "Homes for %d colonists", def->housing), FONT_BODY, COLOR_TEXT);
     if (rc.trade_capacity) text(ui, ui_str(ui, "Trades up to %d goods per season by your market orders", rc.trade_capacity), FONT_BODY, COLOR_TEXT);
     if (rc.pollution) text(ui, ui_str(ui, "Pollution %d per season", rc.pollution), FONT_SMALL, COLOR_MUTED);
+    int director = director_at(g, i);
+    if (director >= 0)
+        text(ui, ui_str(ui, "Run by %s, its director: more output, one hand fewer", person_name(a, &g->people[director])), FONT_SMALL, COLOR_TEAL);
+    if (t->building == B_OUTPOST) {
+        int gov = agent_in(g, t->owner, POST_GOVERNOR, i);
+        if (gov >= 0) text(ui, ui_str(ui, "Governed by %s: claims from here cost half per hex", person_name(a, &g->people[gov])), FONT_SMALL, COLOR_TEAL);
+    }
     /* Its network. */
     if (t->owner == g->player && p->net_of[i] >= 0) {
         const Net *net = &p->nets[p->net_of[i]];
@@ -816,6 +825,161 @@ static void skill_bars(App *a, const int *skills) {
     }
 }
 
+/* --- The court ------------------------------------------------------------------------------ */
+
+static const char *plural(App *a, int n, const char *word);
+static void option_button(App *a, int action, int arg, const char *name, const char *cost, const char *detail, const char *why);
+
+static const char *post_lower(App *a, Post p) {
+    char name[96];
+    post_name(a->game, p, name, sizeof name);
+    if (name[0] >= 'A' && name[0] <= 'Z') name[0] = (char)(name[0] + 32);
+    return ui_str(&a->ui, "%s", name).chars;
+}
+
+static const char *best_skill_text(App *a, const Person *c) {
+    int s[SKILL_COUNT], best = 0;
+    effective_skills(c, s);
+    for (int k = 1; k < SKILL_COUNT; k++)
+        if (s[k] > s[best]) best = k;
+    return ui_str(&a->ui, "%s %d", SKILLS[best].name, s[best]).chars;
+}
+
+static bool in_list(const int *list, int n, int who) {
+    for (int k = 0; k < n; k++)
+        if (list[k] == who) return true;
+    return false;
+}
+
+/* Whether you could give this person a post now: free family, or a notable looking for a place. */
+static bool free_for_you(const Game *g, int who) {
+    const Person *c = &g->people[who];
+    if (c->seeking >= 0 && c->employer < 0 && alive(c)) return true;
+    int fam[PEOPLE_MAX], n = free_family(g, g->player, fam);
+    return in_list(fam, n, who);
+}
+
+/* "Minister of the treasury · 12 cr a season · loyal" */
+static const char *courtier_note(App *a, int who) {
+    const Game *g = a->game;
+    const Person *c = &g->people[who];
+    char post[96];
+    post_name(g, post_of(c), post, sizeof post);
+    if (in_family(g, who, c->employer)) return ui_str(&a->ui, "%s" DOT "family, unpaid", post).chars;
+    return ui_str(&a->ui, "%s" DOT "%d cr a season" DOT "%s", post, wage_of(g, who), loyalty_word(g, who)).chars;
+}
+
+static void court_section(App *a) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    heading(ui, "Court");
+    text(ui, CLAY_STRING("Ministers run an area in place of the head; directors run a building and governors an outpost; envoys and spies go to the other houses. "
+                         "Family serve for nothing, notables ask a wage."),
+         FONT_SMALL, COLOR_MUTED);
+    int list[COURT_MAX], n = courtiers(g, g->player, list);
+    for (int k = 0; k < n; k++) {
+        int who = list[k];
+        person_row(a, who, courtier_note(a, who));
+        CLAY({.layout = {.childGap = ui_px(ui, 8), .padding = {ui_px(ui, 64), 0, 0, ui_px(ui, 4)}}}) {
+            button(a, CLAY_STRING("Change post"), A_POST_PICK, who, true, BTN_QUIET);
+            button(a, in_family(g, who, g->player) ? CLAY_STRING("Step down") : CLAY_STRING("Dismiss"), A_DISMISS, who, true, BTN_QUIET);
+        }
+    }
+    if (!n) text(ui, CLAY_STRING("No one holds a post yet."), FONT_BODY, COLOR_MUTED);
+    int bill = wage_bill(g, g->player);
+    if (bill) text(ui, ui_str(ui, "Wages: %d credits a season. Unpaid or underpaid, notables grow restless and leave.", bill), FONT_SMALL, COLOR_AMBER);
+    int fam[PEOPLE_MAX], nf = free_family(g, g->player, fam);
+    if (nf) {
+        heading(ui, "Family free to serve");
+        for (int k = 0; k < nf; k++) {
+            const Person *c = &g->people[fam[k]];
+            option_button(a, A_POST_PICK, fam[k], ui_str(ui, "%s", person_name(a, c)).chars, "unpaid",
+                          ui_str(ui, "%d" DOT "best at %s. Choose a post.", age_of(c, g->turn), best_skill_text(a, c)).chars, NULL);
+        }
+    }
+    int seek[PEOPLE_MAX], ns = seekers(g, seek);
+    heading(ui, "Notables looking for a place");
+    for (int k = 0; k < ns; k++) {
+        const Person *c = &g->people[seek[k]];
+        int left = SEEKER_SEASONS - (g->turn - c->seeking);
+        person_row(a, seek[k],
+                   ui_str(ui, "%d" DOT "best at %s" DOT "asks %d cr a season" DOT "%s", age_of(c, g->turn), best_skill_text(a, c), fair_wage(c),
+                          left <= 1 ? "leaves soon" : ui_str(ui, "%d seasons left", left).chars)
+                       .chars);
+        CLAY({.layout = {.childGap = ui_px(ui, 8), .padding = {ui_px(ui, 64), 0, 0, ui_px(ui, 4)}}}) {
+            button(a, CLAY_STRING("Choose a post"), A_POST_PICK, seek[k], true, BTN_QUIET);
+        }
+    }
+    if (!ns) text(ui, CLAY_STRING("No one is looking for a place this season."), FONT_BODY, COLOR_MUTED);
+}
+
+/* A post a person could take, with what it does for you. */
+static const char *post_detail(App *a, int who, Post p) {
+    const Game *g = a->game;
+    switch (p.kind) {
+    case POST_ENVOY: return ui_str(&a->ui, "%s They think %s of you.", POST_TEXT[p.kind], signed_num(&a->ui, opinion_of(g, p.arg, g->player))).chars;
+    case POST_SPY: {
+        /* The chance as it would be with this spy in place. */
+        Game *x = a->scratch;
+        memcpy(x, g, sizeof *x);
+        appoint_in(x, x->player, who, p);
+        return ui_str(&a->ui, "%s %d%% a season to be caught.", POST_TEXT[p.kind], (int)(caught_chance(x, who) * 100 + 0.5)).chars;
+    }
+    case POST_MINISTER: {
+        HouseEffects now;
+        house_effects(g, g->player, &now);
+        int s[SKILL_COUNT];
+        effective_skills(&g->people[who], s);
+        int run = s[p.arg] + (int)(now.skills[p.arg] * HEAD_SHARE);
+        if (run > MAX_SKILL) run = MAX_SKILL;
+        if (run > now.skills[p.arg])
+            return ui_str(&a->ui, "Your house's %s goes from %d to %d. %s", SKILLS[p.arg].lower, now.skills[p.arg], run, SKILLS[p.arg].effect).chars;
+        return ui_str(&a->ui, "No better than your house's %s now (%d).", SKILLS[p.arg].lower, now.skills[p.arg]).chars;
+    }
+    default: return POST_TEXT[p.kind];
+    }
+}
+
+static void post_picker(App *a, float max_h) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    int who = a->post_for;
+    const Person *c = &g->people[who];
+    SHEET_BEGIN(a, "Posts", max_h) {
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 12), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+            portrait_of(a, c, 56);
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 2)}}) {
+                text(ui, ui_str(ui, "A post for %s", c->name), FONT_TITLE, COLOR_TEXT);
+                bool family = c->household == g->player;
+                if (c->employer == g->player && c->post) text(ui, ui_str(ui, "Now %s", post_lower(a, post_of(c))), FONT_SMALL, COLOR_MUTED);
+                else if (family) text(ui, CLAY_STRING("Family serve for nothing."), FONT_SMALL, COLOR_MUTED);
+                else text(ui, ui_str(ui, "Asks %d credits a season.", fair_wage(c)), FONT_SMALL, COLOR_AMBER);
+            }
+            button(a, CLAY_STRING("Close"), A_POST_CLOSE, 0, true, BTN_NORMAL);
+        }
+        static Post posts[MAP_MAX_TILES / 4];
+        int n = open_posts(g, g->player, posts, (int)(sizeof posts / sizeof posts[0]));
+        /* Best suited first. */
+        int skill[MAP_MAX_TILES / 4];
+        for (int k = 0; k < n; k++) skill[k] = skill_at(c, posts[k]);
+        for (int x = 1; x < n; x++)
+            for (int y = x; y > 0 && skill[y] > skill[y - 1]; y--) {
+                Post tp = posts[y];
+                posts[y] = posts[y - 1], posts[y - 1] = tp;
+                int ts = skill[y];
+                skill[y] = skill[y - 1], skill[y - 1] = ts;
+            }
+        int shown = 0;
+        for (int k = 0; k < n && shown < 40; k++, shown++) {
+            char name[96];
+            post_name(g, posts[k], name, sizeof name);
+            option_button(a, A_APPOINT, posts[k].kind * 65536 + posts[k].arg, name, ui_str(ui, "%s %d", SKILLS[post_skill(posts[k])].name, skill[k]).chars,
+                          post_detail(a, who, posts[k]), can_appoint(g, g->player, who, posts[k]));
+        }
+        if (!n) text(ui, CLAY_STRING("Every post is filled."), FONT_BODY, COLOR_MUTED);
+    }
+}
+
 static int percent_of(double f) { return (int)(f < 0 ? -f * 100 + 0.5 : f * 100 + 0.5); }
 
 static void family(App *a, float max_h) {
@@ -845,6 +1009,9 @@ static void family(App *a, float max_h) {
             bool advisors = false;
             for (int k = 0; k < g->people_count; k++) advisors |= g->people[k].household == g->player && g->people[k].fate == FATE_UPLOADED;
             if (advisors) text(ui, CLAY_STRING("Skills include half of each uploaded ancestor's."), FONT_SMALL, COLOR_TEAL);
+            bool ministers = false;
+            for (int s = 0; s < SKILL_COUNT; s++) ministers |= minister_of(g, g->player, s) >= 0;
+            if (ministers) text(ui, CLAY_STRING("Where a minister serves, the area runs on the minister's skill and a third of the head's."), FONT_SMALL, COLOR_TEAL);
             heading(ui, "Effect on the colony");
             int lines = 0;
             if (fx.build_factor < 1) lines++, text(ui, ui_str(ui, "Buildings and roads %d%% cheaper", percent_of(1 - fx.build_factor)), FONT_BODY, COLOR_TEXT);
@@ -874,6 +1041,8 @@ static void family(App *a, float max_h) {
         if (!n) text(ui, CLAY_STRING("No one else is left."), FONT_BODY, COLOR_MUTED);
         text(ui, ui_str(ui, "Children come of age at %d and choose a teacher. Adults can marry into the colony's notable families.", ADULT_AGE), FONT_SMALL,
              COLOR_MUTED);
+        divider(ui);
+        court_section(a);
         /* The dead, most recent first. */
         n = 0;
         for (int k = 0; k < g->people_count; k++)
@@ -918,6 +1087,20 @@ static void character(App *a, float max_h) {
                     text(ui, ui_str(ui, "Of %s", g->factions[c->household].name), FONT_SMALL, g->factions[c->household].color);
             }
             button(a, CLAY_STRING("Close"), A_PERSON_CLOSE, 0, true, BTN_NORMAL);
+        }
+        /* The court. */
+        if (alive(c) && c->employer >= 0 && c->post) {
+            if (c->employer == g->player) text(ui, ui_str(ui, "At your court: %s", courtier_note(a, id)), FONT_BODY, COLOR_TEAL);
+            else text(ui, ui_str(ui, "Serves %s: %s", g->factions[c->employer].name, post_lower(a, post_of(c))), FONT_BODY, g->factions[c->employer].color);
+        } else if (alive(c) && c->seeking >= 0) {
+            text(ui, ui_str(ui, "Looking for a place at court: asks %d credits a season.", fair_wage(c)), FONT_BODY, COLOR_AMBER);
+        }
+        if (alive(c) && (free_for_you(g, id) || (c->employer == g->player && c->post))) {
+            bool mine = c->employer == g->player && c->post;
+            CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
+                button(a, mine ? CLAY_STRING("Change post") : CLAY_STRING("Give a post"), A_POST_PICK, id, true, BTN_NORMAL);
+                if (mine) button(a, in_family(g, id, g->player) ? CLAY_STRING("Step down") : CLAY_STRING("Dismiss"), A_DISMISS, id, true, BTN_NORMAL);
+            }
         }
         heading(ui, "Traits");
         int traits = 0;
@@ -1433,7 +1616,7 @@ static void diplomacy_section(App *a, int f) {
         return;
     }
     for (int k = 0; k < OFFER_COUNT; k++) {
-        char cost[32], detail[200], hint[48];
+        char cost[32], detail[400], hint[200];
         offer_detail(&OFFERS[k].offer, cost, sizeof cost, detail, sizeof detail);
         const char *why = can_offer(g, f, &OFFERS[k].offer);
         if (!why && OFFERS[k].offer.kind != OFFER_GIFT) {
@@ -1453,7 +1636,7 @@ static void diplomacy_section(App *a, int f) {
             if (!shown) text(ui, CLAY_STRING("Matches: the spouse joins your house. Kin warm to each other and are slow to fight."), FONT_SMALL, COLOR_MUTED);
             Offer o = {.kind = OFFER_MARRIAGE, .who = (int16_t)x, .spouse = (int16_t)y};
             const char *why = can_offer(g, f, &o);
-            char name[48], hint[48] = "", detail[96];
+            char name[48], hint[200] = "", detail[300];
             full_name(g, theirs, name, sizeof name);
             if (!why) answer_hint(g, f, &o, hint, sizeof hint);
             snprintf(detail, sizeof detail, "%s, %d, with %s, %d.%s%s", mine->name, age_of(mine, g->turn), name, age_of(theirs, g->turn), hint[0] ? " " : "", hint);
@@ -1461,6 +1644,41 @@ static void diplomacy_section(App *a, int f) {
             option_button(a, A_OFFER_MATCH, f * 1000000 + x * 1000 + y, ui_str(ui, "Propose: %s & %s", mine->name, theirs->name).chars, "", detail, why);
             shown++;
         }
+    }
+}
+
+/* What your envoy and spy at a house's court tell you. */
+static void word_from_your_people(App *a, int f) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    int envoy = agent_in(g, g->player, POST_ENVOY, f), spy = agent_in(g, g->player, POST_SPY, f);
+    if (envoy < 0 && spy < 0) return;
+    heading(ui, "Word from your people");
+    if (envoy >= 0) {
+        char plans[600] = "", views[400] = "";
+        for (int x = 0; x < g->faction_count; x++) {
+            if (x == f || !g->factions[x].used || g->factions[x].gone) continue;
+            char why[200];
+            if (reasons_for_war(g, f, x, why, sizeof why))
+                snprintf(plans + strlen(plans), sizeof plans - strlen(plans), "%sthey have cause against %s (%s)", plans[0] ? "; " : "",
+                         x == g->player ? "you" : g->factions[x].name, why);
+            snprintf(views + strlen(views), sizeof views - strlen(views), "%s%s %s", views[0] ? ", " : "", x == g->player ? "you" : g->factions[x].name,
+                     signed_num(ui, opinion_of(g, f, x)));
+        }
+        text(ui, ui_str(ui, "%s, your envoy: %s.", g->people[envoy].name, plans[0] ? plans : "they have no cause for war against anyone"), FONT_BODY, COLOR_TEXT);
+        text(ui, ui_str(ui, "What they think of the others: %s.", views), FONT_SMALL, COLOR_MUTED);
+    }
+    if (spy >= 0) {
+        char agents[300] = "";
+        int court[COURT_MAX], nc = courtiers(g, f, court);
+        for (int k = 0; k < nc; k++) {
+            const Person *c = &g->people[court[k]];
+            if (c->post != POST_SPY) continue;
+            snprintf(agents + strlen(agents), sizeof agents - strlen(agents), "%s%s", agents[0] ? ", " : "", c->post_arg == g->player ? "your house" : g->factions[c->post_arg].name);
+        }
+        text(ui, ui_str(ui, "%s, your spy: %d credits in their treasury; %s%s. You see around their seat.", g->people[spy].name, g->factions[f].credits,
+                        agents[0] ? "they keep spies in " : "they keep no spies", agents),
+             FONT_BODY, COLOR_TEXT);
     }
 }
 
@@ -1542,6 +1760,16 @@ static void house_card(App *a, float max_h) {
             const char *role = lead && order[k] == lead->spouse ? "Spouse of the head" : c->house == f ? "Of the blood" : "Married in";
             person_row(a, order[k], ui_str(ui, "%s" DOT "%d" DOT "%s", role, age_of(c, g->turn), agenda_lower(a, c->belief)).chars);
         }
+        int court[COURT_MAX], nc = courtiers(g, f, court);
+        if (nc) {
+            heading(ui, "Their court");
+            for (int k = 0; k < nc; k++) {
+                char post[96];
+                post_name(g, post_of(&g->people[court[k]]), post, sizeof post);
+                person_row(a, court[k], ui_str(ui, "%s", post).chars);
+            }
+        }
+        word_from_your_people(a, f);
     }
 }
 
@@ -1583,6 +1811,7 @@ void app_layout(App *a) {
             else if (a->game->over) game_over(a, room);
             else if (a->show_report) report(a, room);
             else if (a->show_events && a->game->event_count) event_card(a, room);
+            else if (a->post_for >= 0 && a->post_for < a->game->people_count) post_picker(a, room);
             else if (a->person >= 0 && a->person < a->game->people_count) character(a, room);
             else if (a->house >= 0 && a->house < a->game->faction_count) house_card(a, room);
             else if (a->tab == TAB_FAMILY) family(a, room);
@@ -1663,7 +1892,7 @@ void app_press(App *a, int action, int arg) {
     case A_TAB:
         a->tab = arg;
         a->show_report = a->show_menu = a->show_events = false;
-        a->person = a->house = -1;
+        a->person = a->house = a->post_for = -1;
         break;
     case A_END_TURN:
         a->show_menu = false;
@@ -1680,7 +1909,7 @@ void app_press(App *a, int action, int arg) {
         memcpy(a->turn_start, g, sizeof *g);
         a->show_report = true;
         a->show_events = g->event_count > 0;
-        a->person = -1;
+        a->person = a->post_for = -1;
         app_refresh(a);
         app_save(a);
         break;
@@ -1717,6 +1946,11 @@ void app_press(App *a, int action, int arg) {
         a->show_events = false;
         break;
     case A_HOUSE_CLOSE: a->house = -1; break;
+    case A_POST_PICK:
+        a->post_for = arg;
+        a->show_events = false;
+        break;
+    case A_POST_CLOSE: a->post_for = -1; break;
     case A_RECRUIT:
     case A_DRONES:
     case A_DISBAND:
@@ -1729,7 +1963,9 @@ void app_press(App *a, int action, int arg) {
     case A_REJOIN:
     case A_OFFER:
     case A_OFFER_MATCH:
-    case A_END_DEAL: {
+    case A_END_DEAL:
+    case A_APPOINT:
+    case A_DISMISS: {
         push_undo(a);
         const char *e = NULL;
         switch (action) {
@@ -1750,7 +1986,10 @@ void app_press(App *a, int action, int arg) {
             break;
         }
         case A_END_DEAL: e = do_cancel_deal(g, arg); break;
+        case A_APPOINT: e = a->post_for >= 0 ? do_appoint(g, a->post_for, (Post){(uint8_t)(arg / 65536), (int16_t)(arg % 65536)}) : "No one to appoint"; break;
+        case A_DISMISS: e = do_dismiss(g, arg); break;
         }
+        if (!e && action == A_APPOINT) a->post_for = -1;
         if (e) {
             a->undo_count--;
             snprintf(a->toast, sizeof a->toast, "%s", e);

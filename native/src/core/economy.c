@@ -726,6 +726,7 @@ void end_turn(Game *g) {
     for (int f = 0; f < g->faction_count; f++)
         if (f != g->player) rival_family_season(g, f);
     politics_season(g, rep);
+    court_season(g, rep);
     diplomacy_season(g, rep);
     if (!g->over) war_season(g, rep);
     if (!g->over) roll_random_event(g);

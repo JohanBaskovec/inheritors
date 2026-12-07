@@ -296,4 +296,51 @@
 #define HOUSE_MATCH_CHANCE 0.4     /* of rival matches made with a friendly house's family */
 #define HOSTILE_AT (-30)           /* opinion that makes a house a foe */
 
+/* The court: family and colony notables set to work for a house. */
+#define COURT_MAX 24               /* posts held at one court */
+#define SEEKERS 6                  /* notables looking for a place at any time */
+#define SEEKER_SEASONS 8           /* before one gives up */
+#define SEEKER_AGE_MIN 22
+#define SEEKER_AGE_MAX 55
+#define SEEKER_FOCUS 6             /* points added to a notable's one strong skill */
+#define WAGE_BASE 4                /* a notable's wage a season, plus this per point of their best skill: */
+#define WAGE_PER_SKILL 1.5
+#define HEAD_SHARE (1.0 / 3)       /* with a minister, an area runs on the minister's skill plus this share of the head's */
+#define DIRECTOR_PER_INDUSTRY 0.02 /* share of a building's output added per point of its director's industry; and one crew saved */
+#define GOVERNOR_INFLUENCE_PER 5   /* a governor: influence a season per this much diplomacy, at least one */
+#define ENVOY_OPINION 1            /* an envoy: opinion a season, plus one per ENVOY_PER diplomacy, up to ENVOY_CAP */
+#define ENVOY_PER 7
+#define ENVOY_CAP 60
+#define ENVOY_ANSWER 15            /* an envoy speaks for you when you put an offer */
+#define SPY_SCHEME_PER_INTRIGUE 1  /* a spy: scheme odds per point of intrigue */
+#define SPY_CAUGHT 0.08            /* chance a season of being caught, less per point of intrigue, more against a cunning house */
+#define SPY_CAUGHT_PER_INTRIGUE 0.004
+#define SPY_CAUGHT_CUNNING 0.08
+#define SPY_CAUGHT_MIN 0.02
+#define COUNTER_CAUGHT 0.004       /* the target's minister of intelligence, per point of intrigue */
+#define COUNTER_SCHEME 1
+#define SPY_CAUGHT_OPINION (-25)
+#define WAR_PER_POINT 0.01         /* army strength per point of a minister of war's skill */
+#define LOYALTY_BASE 58
+#define LOYALTY_START 60
+#define LOYALTY_DRIFT 0.25
+#define LOYALTY_PER_DIPLOMACY 2    /* the head's manner, per point of diplomacy over 5 */
+#define LOYALTY_UNPAID (-15)
+#define QUIT_BELOW 25
+#define QUIT_CHANCE 0.15
+#define RAISE_BELOW 55             /* the ambitious and greedy ask for more, now and then, when loyalty is lowish */
+#define RAISE_CHANCE 0.06
+#define RAISE_SHARE 0.5
+#define RAISE_LOYALTY 20
+#define REFUSE_LOYALTY (-15)
+#define AI_HIRE_MARGIN 900         /* credits a computer house keeps beyond what it spends on a court */
+#define AI_WAGE_SEASONS 12         /* seasons of wages it keeps in hand before hiring */
+#define AI_FIRE_SEASONS 3          /* and below which it lets notables go */
+#define AI_MINISTERS_MIN 1
+#define AI_MINISTERS_MAX 4
+#define AI_MINISTER_GAIN 3
+#define LURE_BELOW 40              /* courtiers this disloyal can be lured away */
+#define LURE_WAGE 1.3
+#define LURE_CHANCE 0.1
+
 #endif

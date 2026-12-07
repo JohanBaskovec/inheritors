@@ -238,6 +238,7 @@ void game_new(Game *g, uint32_t seed) {
         g->market.history[r][0] = (float)RESOURCES[r].base_price;
     }
     g->market.history_len = 1;
+    refresh_seekers(g);
     fog_look(g);
 }
 
@@ -272,7 +273,11 @@ int centre_distance(const Game *g, int index, int f) {
 }
 
 int claim_price(const Game *g, int index, int f) {
-    return LAND_CLAIM_BASE + LAND_CLAIM_PER_HEX * centre_distance(g, index, f);
+    int hexes = centre_distance(g, index, f);
+    /* From an outpost with a governor, each hex costs half. */
+    int ruled[COURT_MAX], n = governed(g, f, ruled, COURT_MAX);
+    for (int k = 0; k < n; k++) hexes = imin(hexes, (hex_distance_i(index, ruled[k], g->world.width) + 1) / 2);
+    return LAND_CLAIM_BASE + LAND_CLAIM_PER_HEX * hexes;
 }
 
 int claim_cost(const Game *g, int index, int f) {
@@ -300,6 +305,13 @@ void fog_visible(const Game *g, int f, uint8_t *out) {
     int c[64];
     int nc = centres(g, f, c);
     for (int k = 0; k < nc; k++) SEED(c[k], LAND_CENTRE_SIGHT);
+    /* Spies see around the seats they hide in. */
+    int court[COURT_MAX], m = courtiers(g, f, court);
+    for (int k = 0; k < m; k++) {
+        const Person *spy = &g->people[court[k]];
+        int seat = spy->post == POST_SPY ? g->factions[spy->post_arg].capital : -1;
+        if (seat >= 0) SEED(seat, LAND_CENTRE_SIGHT);
+    }
     for (int r = top; r > 0; r--) {
         for (int q = 0; q < qlen[r]; q++) {
             int i = queue[r][q];
@@ -359,6 +371,16 @@ void recipe_for(const Game *g, int index, int building, int tier, int owner, Rec
         }
     }
     out->crew = (int)ceil(def->crew * t->crew);
+    /* A director gets more out of a building with fewer hands. */
+    int director = owner >= 0 && tile->owner == owner && tile->building == building ? director_at(g, index) : -1;
+    if (director >= 0) {
+        int s[SKILL_COUNT];
+        effective_skills(&g->people[director], s);
+        double share = s[SK_INDUSTRY] * DIRECTOR_PER_INDUSTRY;
+        for (int r = 0; r < RES_COUNT; r++)
+            if (out->outputs[r]) out->outputs[r] += imax(1, (int)js_round(out->outputs[r] * share));
+        if (out->crew > 1) out->crew -= 1;
+    }
     out->trade_capacity = (int)js_round(def->trade_capacity * t->output);
     out->pollution = t->pollution;
 }

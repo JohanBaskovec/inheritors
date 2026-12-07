@@ -172,6 +172,7 @@ static void reason(char *why, int n, const char *text) {
 int offer_answer(const Game *g, int from, int to, const Offer *o, char *why, int n) {
     if (why) why[0] = 0;
     int score = opinion_of(g, to, from);
+    if (agent_in(g, from, POST_ENVOY, to) >= 0) score += ENVOY_ANSWER, reason(why, n, "your envoy speaks for you");
     switch (o->kind) {
     case OFFER_GIFT: reason(why, n, "a gift is always welcome"); return 100;
     case OFFER_TRADE:
@@ -219,13 +220,19 @@ int offer_answer(const Game *g, int from, int to, const Offer *o, char *why, int
 }
 
 void answer_hint(const Game *g, int to, const Offer *o, char *out, int n) {
-    int score = offer_answer(g, g->player, to, o, NULL, 0);
-    if (score >= 25) snprintf(out, n, "Likely to agree");
+    char why[160];
+    int score = offer_answer(g, g->player, to, o, why, sizeof why);
+    /* An envoy or a spy at their court knows. */
+    if (agent_in(g, g->player, POST_ENVOY, to) >= 0 || agent_in(g, g->player, POST_SPY, to) >= 0) {
+        if (why[0]) snprintf(out, n, "They will %s (%s)", score >= 0 ? "agree" : "refuse", why);
+        else snprintf(out, n, "They will %s", score >= 0 ? "agree" : "refuse");
+    } else if (score >= 25) snprintf(out, n, "Likely to agree");
     else if (score <= -25) snprintf(out, n, "Unlikely to agree");
-    else snprintf(out, n, "Hard to say");
+    else snprintf(out, n, "Hard to say: an envoy or a spy would know");
 }
 
 void wed(Game *g, int a, int b) {
+    if (g->people[b].post) release_post(g, b);
     for (int f = 0; f < g->faction_count; f++)
         if (g->factions[f].army.commander == b) g->factions[f].army.commander = -1;
     g->people[a].spouse = (int16_t)b;
@@ -425,6 +432,11 @@ void join_war_side(Game *g, int war_id, int f, bool attackers) {
     uint8_t foes = attackers ? w->defenders : w->attackers;
     for (int x = 0; x < g->faction_count; x++)
         if (foes >> x & 1) shift_opinion(g, x, f, WAR_OPINION / 2);
+    /* No agreement survives with the side it now fights. */
+    for (int k = 0; k < DEAL_MAX; k++) {
+        const Deal *d = &g->deals[k];
+        if (d->on && party(d, f) && (foes >> other(d, f) & 1)) end_deal(g, d->id);
+    }
     add_chronicle(g, "%s joined the war against %s.", name_of(g, f, true), g->factions[attackers ? w->defender : w->attacker].name);
 }
 

@@ -22,7 +22,7 @@ Turn-based sci-fi dynasty game (TypeScript, Vite, PWA). Read `DESIGN.md` and `TU
 The game is being rewritten in C11 with SDL3 (see "The native port" in `DESIGN.md`). The simulation in `native/src/core/` must stay free of SDL. Native commands, from the repository root:
 
 - Core tests: `cmake -S native -B native/build/core -DINH_BUILD_APP=OFF && cmake --build native/build/core && ctest --test-dir native/build/core`
-- Desktop app: `cmake -S native -B native/build/desktop && cmake --build native/build/desktop && native/build/desktop/inheritors` (`--seed N`, `--demo`, `--select I|capital`, `--tab N`, `--report`, `--years N`, `--kill I`, `--event D:S`, `--person I`, `--house F`, `--war F`, `--deal F`, `--size WxH`, `--screenshot out.png`; see DESIGN.md)
+- Desktop app: `cmake -S native -B native/build/desktop && cmake --build native/build/desktop && native/build/desktop/inheritors` (`--seed N`, `--demo`, `--select I|capital`, `--tab N`, `--report`, `--years N`, `--kill I`, `--event D:S`, `--person I`, `--house F`, `--war F`, `--deal F`, `--court`, `--post I`, `--size WxH`, `--screenshot out.png`; see DESIGN.md)
 - Web: `source <emsdk>/emsdk_env.sh && emcmake cmake -S native -B native/build/web && cmake --build native/build/web`, then serve `native/build/web/`
 - Android APK: `cd native/android && ./gradlew assembleDebug` (needs `ANDROID_HOME` with NDK 28.2.13676358 and CMake 3.31.6)
 

@@ -231,6 +231,28 @@ static int pick_ancestor(Game *g) {
     return pick_from(g, minds, n);
 }
 
+/* A notable at your court asks for more. */
+static void make_raise(Game *g, PendingEvent *e) {
+    int who = e->subject;
+    const Person *c = &g->people[who];
+    int wage = wage_of(g, who), asked = imax(wage + 2, (int)js_round(wage * (1 + RAISE_SHARE)));
+    char name[48], post[64];
+    full_name(g, c, name, sizeof name);
+    post_name(g, post_of(c), post, sizeof post);
+    post[0] = (char)(post[0] + 32);
+    snprintf(e->title, sizeof e->title, "%s wants more", c->name);
+    snprintf(e->text, sizeof e->text, "%s, your %s, asks for %d credits a season instead of %d. Refuse, and they will remember it.", name, post, asked, wage);
+    char label[48];
+    snprintf(label, sizeof label, "Pay %d a season", asked);
+    Choice *pay = add_choice(e, label);
+    add_effect(pay, (Effect){.kind = EF_COURTIER, .who = (int16_t)who, .what = COURTIER_WAGE, .amount = asked});
+    add_effect(pay, (Effect){.kind = EF_COURTIER, .who = (int16_t)who, .what = COURTIER_LOYALTY, .amount = RAISE_LOYALTY});
+    Choice *refuse = add_choice(e, "Refuse");
+    add_effect(refuse, (Effect){.kind = EF_COURTIER, .who = (int16_t)who, .what = COURTIER_LOYALTY, .amount = REFUSE_LOYALTY});
+    Choice *go = add_choice(e, "Let them go");
+    add_effect(go, (Effect){.kind = EF_COURTIER, .who = (int16_t)who, .what = COURTIER_DISMISS});
+}
+
 static const struct {
     int weight;
     int (*pick)(Game *);
@@ -245,6 +267,7 @@ static const struct {
     [EV_PRODIGY] = {2, pick_prodigy, make_prodigy},
     [EV_INVENTOR] = {1, pick_inventor, make_inventor},
     [EV_ANCESTOR] = {2, pick_ancestor, make_ancestor},
+    [EV_RAISE] = {0, NULL, make_raise},
 };
 
 PendingEvent *queue_event(Game *g, int def, int subject) {
@@ -340,6 +363,11 @@ void describe_effect(const Game *g, const PendingEvent *e, const Effect *x, char
         break;
     }
     case EF_JOIN_SIDE: snprintf(out, n, "You join the war"); break;
+    case EF_COURTIER:
+        if (x->what == COURTIER_WAGE) snprintf(out, n, "%s's wage becomes %d credits a season", who_name(g, x->who), x->amount);
+        else if (x->what == COURTIER_LOYALTY) snprintf(out, n, "%s's loyalty %s", who_name(g, x->who), s);
+        else snprintf(out, n, "%s leaves your court", who_name(g, x->who));
+        break;
     case EF_LAW: {
         char option[32];
         snprintf(option, sizeof option, "%s", LAWS[x->what].options[x->amount].name);
@@ -486,6 +514,12 @@ static void apply(Game *g, PendingEvent *e, const Choice *ch) {
         }
         case EF_END_DEAL: end_deal(g, x->amount); break;
         case EF_JOIN_SIDE: join_war_side(g, x->amount, g->player, x->what != 0); break;
+        case EF_COURTIER:
+            if (!c || !alive(c) || c->employer != g->player || !c->post) break;
+            if (x->what == COURTIER_DISMISS) release_post(g, x->who);
+            else if (x->what == COURTIER_WAGE) c->wage = (int16_t)x->amount;
+            else if (!in_family(g, x->who, g->player)) c->loyalty = (int8_t)imax(0, imin(100, c->loyalty + x->amount));
+            break;
         case EF_INFLUENCE: me->influence = imax(0, me->influence + x->amount); break;
         case EF_OPINION: shift_opinion(g, x->who, g->player, x->amount); break;
         case EF_LAW: {

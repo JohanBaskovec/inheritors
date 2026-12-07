@@ -88,6 +88,7 @@ static void start(App *a) {
     a->show_events = a->game->event_count > 0;
     a->person = -1;
     a->house = -1;
+    a->post_for = -1;
     a->toast[0] = 0;
     memcpy(a->turn_start, a->game, sizeof(Game));
     mapview_center_on(&a->map, &a->game->world, a->game->factions[a->game->player].capital);
@@ -260,8 +261,8 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     update_size(a);
 
     uint32_t seed = 0;
-    int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, war = -1, deal = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1;
-    bool want_demo = false, want_report = false, want_menu = false;
+    int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, war = -1, deal = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1, post = -1;
+    bool want_demo = false, want_report = false, want_menu = false, want_court = false;
     for (int k = 1; k < argc; k++) {
         const char *next = k + 1 < argc ? argv[k + 1] : "";
         if (SDL_strcmp(argv[k], "--seed") == 0) seed = (uint32_t)SDL_strtoul(next, NULL, 10);
@@ -279,6 +280,8 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         else if (SDL_strcmp(argv[k], "--kill") == 0) kill = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--war") == 0) war = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--deal") == 0) deal = SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--court") == 0) want_court = true;
+        else if (SDL_strcmp(argv[k], "--post") == 0) post = SDL_strcmp(next, "seeker") == 0 ? -2 : SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--years") == 0) years = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--event") == 0) sscanf(next, "%d:%d", &event_def, &event_subject);
     }
@@ -318,6 +321,24 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         offer_card(a->game, deal, &(Offer){.kind = OFFER_ALLIANCE});
         start(a);
     }
+    if (want_court) {
+        /* A notable as minister of their best area, a family member as envoy to the first rival, another notable as a spy in the second. */
+        Game *g = a->game;
+        player(g)->credits += 500;
+        int list[PEOPLE_MAX], n = seekers(g, list);
+        if (n) {
+            int s[SKILL_COUNT], best = 0;
+            effective_skills(&g->people[list[0]], s);
+            for (int k = 1; k < SKILL_COUNT; k++)
+                if (s[k] > s[best]) best = k;
+            do_appoint(g, list[0], (Post){POST_MINISTER, (int16_t)best});
+        }
+        int fam[PEOPLE_MAX], nf = free_family(g, g->player, fam);
+        if (nf && g->faction_count > 1) do_appoint(g, fam[0], (Post){POST_ENVOY, 1});
+        n = seekers(g, list);
+        if (n && g->faction_count > 2) do_appoint(g, list[0], (Post){POST_SPY, 2});
+        start(a);
+    }
     if (kill >= 0 && kill < a->game->people_count && alive(&a->game->people[kill])) {
         a->game->people[kill].died = (int16_t)a->game->turn;
         handle_death(a->game, kill, NULL);
@@ -342,7 +363,12 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     a->show_menu = want_menu;
     a->person = person >= 0 && person < a->game->people_count ? person : -1;
     a->house = house > 0 && house < a->game->faction_count ? house : -1;
-    if (a->person >= 0 || a->house >= 0 || a->show_report || tab != TAB_WORLD || select >= 0) a->show_events = false;
+    if (post == -2) {
+        int list[PEOPLE_MAX];
+        post = seekers(a->game, list) ? list[0] : -1;
+    }
+    a->post_for = post >= 0 && post < a->game->people_count ? post : -1;
+    if (a->person >= 0 || a->house >= 0 || a->post_for >= 0 || a->show_report || tab != TAB_WORLD || select >= 0) a->show_events = false;
     a->last_ticks = SDL_GetTicks();
     return SDL_APP_CONTINUE;
 }
@@ -365,6 +391,7 @@ static bool back(App *a) {
     else if (a->show_menu) a->show_menu = false;
     else if (a->show_report) a->show_report = false;
     else if (a->show_events && a->game->event_count) a->show_events = false;
+    else if (a->post_for >= 0) a->post_for = -1;
     else if (a->person >= 0) a->person = -1;
     else if (a->house >= 0) a->house = -1;
     else if (a->tab != TAB_WORLD) a->tab = TAB_WORLD;

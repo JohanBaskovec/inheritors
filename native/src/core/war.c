@@ -98,10 +98,11 @@ const Person *commander_of(const Game *g, int f) {
 
 static double command(const Game *g, int f) {
     const Person *c = commander_of(g, f);
-    if (!c) return 1;
+    double minister = war_minister_bonus(g, f);
+    if (!c) return 1 + minister;
     int s[SKILL_COUNT];
     effective_skills(c, s);
-    return 1 + s[SK_WAR] * COMMAND_PER_WAR;
+    return 1 + s[SK_WAR] * COMMAND_PER_WAR + minister;
 }
 
 double field_strength(const Game *g, int f) {
@@ -196,6 +197,8 @@ bool can_command(const Game *g, int who) {
 
 const char *do_set_commander(Game *g, int who) {
     if (who >= 0 && !can_command(g, who)) return "They cannot lead the army";
+    /* Leading the army is a post of its own. */
+    if (who >= 0 && g->people[who].post) release_post(g, who);
     player(g)->army.commander = who;
     return NULL;
 }

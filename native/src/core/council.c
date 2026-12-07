@@ -77,7 +77,7 @@ int influence_income(const Game *g, int f) {
         house_effects(g, f, &e);
         diplomacy = e.skills[SK_DIPLOMACY];
     }
-    return INFLUENCE_BASE + diplomacy / INFLUENCE_PER_DIPLOMACY + halls_taken(g, f) * INFLUENCE_PER_HALL;
+    return INFLUENCE_BASE + diplomacy / INFLUENCE_PER_DIPLOMACY + halls_taken(g, f) * INFLUENCE_PER_HALL + governor_influence(g, f);
 }
 
 int law_preference(const Game *g, int f, int law, int option) {

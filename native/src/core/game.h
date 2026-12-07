@@ -12,7 +12,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 6
+#define SAVE_VERSION 7
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -132,6 +132,9 @@ typedef struct {
     /* Last season: colonists with no work, and whether buildings stood idle for want of crews. */
     int idle;
     bool short_handed;
+    /* The people holding posts at its court. */
+    int16_t court[COURT_MAX];
+    int court_count;
 } Faction;
 
 /* --- People ------------------------------------------------------------------- */
@@ -163,6 +166,15 @@ typedef struct {
     int8_t belief;
     int8_t education; /* EDUCATION index, or -1 */
     uint8_t genes[GENE_COUNT];
+    /* The court: the faction they serve (-1) and their post; a notable's wage and loyalty. */
+    int8_t employer;
+    uint8_t post;     /* PostKind */
+    int16_t post_arg; /* minister: a skill; director and governor: a tile; envoy and spy: a faction */
+    int16_t wage;
+    int8_t loyalty;
+    /* One of the colony's notables, and the turn they began looking for a place (-1: not looking). */
+    bool notable;
+    int16_t seeking;
 } Person;
 
 static inline bool has_trait(const Person *c, int t) { return (c->traits >> t) & 1; }
@@ -192,7 +204,10 @@ enum {
     EF_DEAL,       /* who (a faction) and you agree: what (an OfferKind), amount (1: they give) */
     EF_END_DEAL,   /* amount: the deal's id */
     EF_JOIN_SIDE,  /* amount: a war's id; what: 1 to join the attackers, 0 the defenders */
+    EF_COURTIER,   /* who (a person at your court), what: COURTIER_WAGE (becomes amount), COURTIER_LOYALTY (by amount) or COURTIER_DISMISS */
 };
+
+enum { COURTIER_WAGE, COURTIER_LOYALTY, COURTIER_DISMISS };
 
 /* Effects can depend on the choice's roll. */
 enum { BRANCH_ALWAYS, BRANCH_SUCCESS, BRANCH_FAILURE };
@@ -220,7 +235,7 @@ typedef struct {
     char note[96];
 } Choice;
 
-enum { EV_FATE, EV_EDUCATION, EV_ILLNESS, EV_PROPOSAL, EV_STRIKE, EV_FESTIVAL, EV_PRODIGY, EV_INVENTOR, EV_ANCESTOR, EV_COUNCIL, EV_WAR, EV_DEAL, EV_CALL, EV_COUNT };
+enum { EV_FATE, EV_EDUCATION, EV_ILLNESS, EV_PROPOSAL, EV_STRIKE, EV_FESTIVAL, EV_PRODIGY, EV_INVENTOR, EV_ANCESTOR, EV_COUNCIL, EV_WAR, EV_DEAL, EV_CALL, EV_RAISE, EV_COUNT };
 
 /* A motion before the council and how every member will vote: a change of law,
  * letting a house back into the federation, or going to war as one. */
@@ -573,6 +588,9 @@ void handle_death(Game *g, int who, SeasonReport *rep);
 int add_person(Game *g, const Person *c);
 /* A possible spouse for a family member, from the colony's notable families. */
 void suitor_for(Game *g, int who, Person *out);
+/* A colony notable of the given age, with one strong skill. */
+void make_notable(Game *g, int age, Person *out);
+double yearly_death_chance(const Person *c, int age);
 
 /* What a house stands for: its head's belief (an AgendaId). */
 int agenda_of(const Game *g, int f);
@@ -741,6 +759,66 @@ int house_match(Game *g, int f, int who);
 void wed(Game *g, int a, int b);
 /* Joins a war on one side; used by cards and by pacts. */
 void join_war_side(Game *g, int war_id, int f, bool attackers);
+
+/* --- The court (court.c) ------------------------------------------------------------------ */
+
+/* A post: a minister runs an area in place of the head, a director a building, a governor an outpost;
+ * an envoy sits at another house's court and a spy hides in it. */
+enum { POST_NONE, POST_MINISTER, POST_DIRECTOR, POST_GOVERNOR, POST_ENVOY, POST_SPY, POST_KINDS };
+typedef struct {
+    uint8_t kind;
+    int16_t arg;
+} Post;
+extern const char *const POST_NAMES[POST_KINDS];
+extern const char *const POST_TEXT[POST_KINDS];
+extern const char *const MINISTRIES[SKILL_COUNT];
+
+static inline Post post_of(const Person *c) { return (Post){c->post, c->post_arg}; }
+bool has_court(const Game *g, int f);
+/* The living people holding posts at f's court; returns how many. */
+int courtiers(const Game *g, int f, int *out);
+/* Colony notables looking for a place. */
+int seekers(const Game *g, int *out);
+/* Family members free to serve: grown, not the head, not leading the army, holding no post. */
+int free_family(const Game *g, int f, int *out);
+bool in_family(const Game *g, int who, int f);
+int post_skill(Post p);
+int skill_at(const Person *c, Post p);
+/* What a notable asks a season. */
+int fair_wage(const Person *c);
+/* What a courtier is paid a season: nothing for family. */
+int wage_of(const Game *g, int who);
+int wage_bill(const Game *g, int f);
+/* "Minister of the treasury", "Spy in House Okafor". */
+void post_name(const Game *g, Post p, char *out, int n);
+int holder_of(const Game *g, int f, Post p);
+const char *post_block(const Game *g, int f, Post p);
+/* The posts f could fill now, open or held, and those open. */
+int all_posts(const Game *g, int f, Post *out, int max);
+int open_posts(const Game *g, int f, Post *out, int max);
+const char *can_appoint(const Game *g, int f, int who, Post p);
+void appoint_in(Game *g, int f, int who, Post p);
+/* Lets someone go: family step down, notables go back to looking for a place. */
+void release_post(Game *g, int who);
+const char *do_appoint(Game *g, int who, Post p);
+const char *do_dismiss(Game *g, int who);
+/* What the court does. */
+int minister_of(const Game *g, int f, int skill);
+void with_ministers(const Game *g, int f, int skills[SKILL_COUNT]);
+int director_at(const Game *g, int index);
+int governed(const Game *g, int f, int *out, int max);
+int governor_influence(const Game *g, int f);
+int agent_in(const Game *g, int f, int kind, int target);
+int counter_intrigue(const Game *g, int f);
+int spy_scheme_bonus(const Game *g, int f, int target);
+double caught_chance(const Game *g, int spy);
+double war_minister_bonus(const Game *g, int f);
+int loyalty_target(const Game *g, int who, int f, bool unpaid);
+/* "devoted", "loyal", "restless", "disloyal", "about to leave"; "family" for family. */
+const char *loyalty_word(const Game *g, int who);
+/* Wages, envoys, spies, loyalty and the computer's courts; then the notables looking for a place. */
+void court_season(Game *g, SeasonReport *rep);
+void refresh_seekers(Game *g);
 
 /* --- Event cards (events.c) -------------------------------------------------------- */
 

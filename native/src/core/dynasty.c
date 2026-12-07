@@ -65,6 +65,7 @@ void house_effects(const Game *g, int f, HouseEffects *e) {
             for (int s = 0; s < SKILL_COUNT; s++) e->skills[s] += (int)floor(as[s] * LAW_ADVISOR_SHARE[g->laws[LAW_AI]]);
         }
     }
+    with_ministers(g, f, e->skills);
     double trade = fmin(PRICE_EDGE_MAX, e->skills[SK_TRADE] * PRICE_EDGE_PER_TRADE);
     e->build_factor = 1 - fmin(BUILD_DISCOUNT_MAX, e->skills[SK_INDUSTRY] * BUILD_DISCOUNT_PER_INDUSTRY);
     e->sell_factor = 1 + trade;
@@ -135,6 +136,8 @@ static void blank_person(Person *c) {
     c->household = -1;
     c->education = -1;
     c->belief = 0;
+    c->employer = -1;
+    c->seeking = -1;
 }
 
 static int random_belief(Game *g) { return rand_int(g, AGENDA_COUNT); }
@@ -173,6 +176,24 @@ static void make_suitor(Game *g, const Person *c, Person *out) {
 }
 
 void suitor_for(Game *g, int who, Person *out) { make_suitor(g, &g->people[who], out); }
+
+void make_notable(Game *g, int age, Person *out) {
+    blank_person(out);
+    out->sex = game_rand(g) < 0.5 ? SEX_F : SEX_M;
+    int picks = 1 + rand_int(g, 2);
+    for (int k = 0; k < picks; k++) add_trait(&out->traits, rand_int(g, TRAIT_RANDOM));
+    double grown = fmin(1, age / 30.0);
+    for (int s = 0; s < SKILL_COUNT; s++) out->skills[s] = (int8_t)js_round((2 + rand_int(g, 7)) * grown);
+    int focus = rand_int(g, SKILL_COUNT);
+    out->skills[focus] = (int8_t)imin(MAX_SKILL, out->skills[focus] + SEEKER_FOCUS);
+    free_name(g, out->sex, -1, out->name);
+    out->house = HOUSE_COLONY;
+    out->born = (int16_t)(g->turn - age * 4 - rand_int(g, 4));
+    out->belief = (int8_t)random_belief(g);
+    out->educated = true;
+    out->notable = true;
+    random_genes(g, out->genes);
+}
 
 /* A newborn: inherited looks and some inherited traits. `a` is the parent of the blood. */
 static void make_child(Game *g, const Person *a, const Person *b, int house, Person *out) {
@@ -390,6 +411,7 @@ void handle_death(Game *g, int who, SeasonReport *rep) {
             return;
         }
         house->head = heir;
+        if (g->people[heir].post) release_post(g, heir);
         char heir_name[48];
         full_name(g, &g->people[heir], heir_name, sizeof heir_name);
         add_chronicle(g, "%s became head of the house at %d.", heir_name, age_of(&g->people[heir], g->turn));
@@ -403,7 +425,7 @@ void handle_death(Game *g, int who, SeasonReport *rep) {
 
 /* --- The season -------------------------------------------------------------------------------------- */
 
-static double yearly_death_chance(const Person *c, int age) {
+double yearly_death_chance(const Person *c, int age) {
     int n = (int)(sizeof MORTALITY / sizeof MORTALITY[0]);
     double chance = MORTALITY[n - 1].chance;
     for (int k = 0; k < n; k++)
@@ -549,6 +571,7 @@ static void succeed(Game *g, int f, int dead) {
         if (heir < 0) return;
     }
     house->head = heir;
+    if (g->people[heir].post) release_post(g, heir);
     /* A house's memory fades with the head who held it. */
     opinion_on_succession(g, f);
     const Person *d = &g->people[dead], *h = &g->people[heir];

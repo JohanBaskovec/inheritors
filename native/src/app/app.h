@@ -58,6 +58,10 @@ enum {
     A_OFFER,         /* arg: house * 16 + one of the offers on its card */
     A_OFFER_MATCH,   /* arg: house * 1000000 + your member * 1000 + theirs */
     A_END_DEAL,      /* arg: the deal's id */
+    A_POST_PICK,     /* arg: a person to give a post to */
+    A_POST_CLOSE,
+    A_APPOINT,       /* arg: post kind * 65536 + its place; for the person in post_for */
+    A_DISMISS,       /* arg: a person at your court */
 };
 
 /* Market order buttons pack the good, side, field and step into one number. */
@@ -92,6 +96,8 @@ typedef struct {
     int person;
     /* A house's card open, or -1. */
     int house;
+    /* Choosing a post for this person, or -1. */
+    int post_for;
     int market_open;
     char toast[320];
 

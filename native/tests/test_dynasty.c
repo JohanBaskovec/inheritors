@@ -17,6 +17,8 @@ static int add_member(int sex, int age, int parent_a, int parent_b) {
     p.household = 0;
     p.born = (int16_t)(g.turn - age * 4);
     p.died = NOT_DEAD;
+    p.employer = -1;
+    p.seeking = -1;
     p.parents[0] = (int16_t)parent_a;
     p.parents[1] = (int16_t)parent_b;
     p.spouse = NOBODY;
@@ -67,6 +69,7 @@ static void test_founding(void) {
         }
         for (int k = 0; k < g.people_count; k++) {
             const Person *c = &g.people[k];
+            if (c->notable) continue;
             CHECK(alive(c) && c->house == c->household && (k < fam) == (c->household == 0), "seed %u: in the house", seed);
             CHECK(c->belief >= 0 && c->belief < AGENDA_COUNT, "seed %u: a belief", seed);
             for (int t = 0; t < TRAIT_COUNT; t++)
