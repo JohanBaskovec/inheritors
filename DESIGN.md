@@ -1,33 +1,35 @@
 # Inheritors: game design doc (draft)
 
-Dec 6, 2026
+Dec 7, 2026
 
 ## Vision
 
-Inheritors is a deep, turn-based sci-fi dynasty game for mobile and desktop: you lead a family corporation colonizing a living alien world across centuries. You build industry, trade with rival houses, scheme for power and face a planet that remembers what you did to it. The dead live on as AIs, and the richest return in robot bodies.
+Inheritors is a deep, turn-based sci-fi dynasty game for mobile and desktop: you lead a family corporation colonizing a living alien world across centuries, and later the worlds around it. You claim land, build industry, trade on a market every faction moves, scheme for power, go to war and face a planet that remembers what you did to it. Every other faction plays the same game you do. The dead live on as AIs, and the richest return in robot bodies.
 
 **Setting:** your house belongs to an expedition that warped into an uncharted region of space to conquer new territory, then lost contact with its home galaxy. No reinforcements and no orders: the colony and its founding houses are on their own.
 
-**Inspirations:** Crusader Kings 2 (dynasty, politics, combat), Stellaris (alien life, mystery), Factorio and Captain of Industry (production and automation), Offworld Trading Company (markets), RimWorld and Oxygen Not Included (emergent stories, a world that pushes back), Anno and Settlers (supply chains).
+**Inspirations:** Crusader Kings 2 (dynasty, politics), Civilization 6 (units on the map, one per hex; land and expansion), Stellaris (alien life, mystery), Factorio and Captain of Industry (production and automation), Offworld Trading Company (markets), RimWorld and Oxygen Not Included (emergent stories, a world that pushes back), Anno and Settlers (supply chains).
 
 **What makes it different:**
 
 - The planet is a character: the Weave, a planet-wide fungus, is one connected living network that reacts, remembers and slowly reveals that it thinks.
 - Death doesn't end a character: ancestors become AI advisors, and the wealthy keep acting in robot bodies, which creates succession crises no other dynasty game has.
+- Everyone plays the same game: rival houses, native tribes and every other faction follow exactly the rules you do. No city-states or barbarians with special rules.
 - Depth on a phone: long campaigns (tens of hours) built for pause-anytime play, not ads and timers.
 
 ## Design pillars
 
-**Goal:** build a house that outlives every heir. Six connected systems serve it:
+**Goal:** build a house that outlives every heir. Seven connected systems serve it:
 
 | Pillar | What it covers |
 | --- | --- |
 | Family | Heirs, traits, marriages; AI and robot ancestors |
-| Politics | Council, laws, rival houses; schemes, claims, influence |
-| Combat | CK2-style abstract armies; commanders, sieges, war goals |
+| Land | Claiming hexes, terrain and deposits, surveying, fog of war, outposts; later other planets |
+| Politics | The federation council, laws and diplomacy between any factions; schemes, causes for war, influence |
+| Combat | Civilization-style units on the map, one per hex; razing in war, conquest only through peace terms |
 | Production | Hex-map supply chains; from crews to automation |
-| Trade | Shared dynamic market; contracts and embargoes |
-| Living world | The Weave, a fungus that thinks; five alien factions |
+| Trade | One market moved by every faction's orders; contracts |
+| Living world | The Weave, a fungus that thinks; native tribes and other alien factions |
 
 The player fantasy: you are not one ruler but a bloodline. You build an industrial empire on an alien world, outmaneuver rival houses and decide, generation after generation, whether your family conquers the planet or learns to live with it.
 
@@ -41,8 +43,8 @@ One turn is one season (4 per year), and a full campaign runs roughly 150 to 250
 
 1. Reads the season report: production, prices, family news, the Weave's mood.
 2. Handles events: births, deaths, schemes, spore outbreaks, offers from rival houses.
-3. Makes decisions: build, set production, sign contracts, arrange marriages, move armies.
-4. Ends the turn; the simulation runs the season and reports back.
+3. Makes decisions: claim land, build, set market orders, sign contracts, arrange marriages, move units.
+4. Ends the turn; the AI factions take their turns with the same actions, then the simulation runs the season for everyone and reports back.
 
 **The longer arcs:**
 
@@ -50,7 +52,20 @@ One turn is one season (4 per year), and a full campaign runs roughly 150 to 250
 - **Technology:** manual crews, then machines, then full automation and biotech.
 - **Mystery:** over the campaign, the Weave reveals more of what it is.
 
-**How it ends:** no hard win screen. The game continues as long as the dynasty survives. Optional milestones (control the planet's council, reach peace with the Weave, become the richest house) give long-term goals. Game over comes only if the family line dies out or the house is destroyed.
+**How it ends:** it doesn't, as in Crusader Kings: the campaign is open-ended and continues as long as the dynasty survives. Game over comes only if the family line dies out or the house is destroyed. There is no win condition for now (the early credits goal is removed in Phase 6); milestones may come later.
+
+## One game for everyone
+
+Every faction plays by the same rules: your house, the rival houses, the native tribes and, later, the expeditions on other worlds. Factions differ in their content (the buildings, units and goods they can make, the traits of their people, their political system), never in their rules. Any faction could be played; the player's faction is simply the one whose orders come from the screen.
+
+- **What every faction has:** a treasury, colonists who need food and homes and have a mood, claimed land, buildings, stored goods, units, a ruling family, opinions of every other faction, and a political system.
+- **One list of actions:** claiming, building, market orders, recruiting, moving and fighting, razing, diplomacy, schemes and marriages are the same actions for everyone. The AI chooses from exactly that list.
+- **Same information:** fog of war applies to the AI too. It knows only what its land and units can see.
+- **One season for all:** production, meals, the market, births and deaths run the same code for every faction.
+- **Turn order:** you act during your turn; when you end it, each AI faction takes its turn with the same actions, then the season runs for everyone at once.
+- **Diplomacy between any factions:** gifts, trade agreements, hiring out workers, alliances, protection, marriages and war work between any two factions. Today's special clan actions become these general ones.
+- **Political systems are content:** the founding houses form a federation: a democratic council where every member is allied and any house can win seats. Other factions need not have that system; dictatorships, unified republics and others can come later, with the same diplomacy between them.
+- **Balance guard:** because the AI plays the real game, AI-only games are the balance test: over a century, factions should grow, trade and fight without collapsing.
 
 ## Family and dynasty
 
@@ -75,12 +90,12 @@ The family is the player's real character: individuals come and go, the house en
 
 ## Politics
 
-The colony is ruled by a council of the founding houses: your family plus 4 AI-run rival houses, each with its own dynasty, traits and agenda.
+The founding houses form a federation: your family plus 4 AI-run rival houses, each with its own dynasty, traits and agenda, all members allied and ruled by a democratic council. Other factions (the native tribes, later the expeditions on other worlds) are outside it and may have other political systems. Every house, its members and its agenda are random each campaign.
 
 - **Council seats** come from wealth, territory and influence. The council votes on laws: taxes, Weave policy, robotics and the rights of AIs, trade rules, war declarations.
 - **Rival houses** have goals (exterminate the Weave, monopolize ore, protect the natives) and remember how you treated them.
 - **Schemes:** bribe, blackmail, sabotage factories, spread rumors, arrange accidents. Discovered schemes damage relations and reputation.
-- **Claims:** marriages and inheritance create claims on other houses' land and seats, a legitimate reason for war.
+- **Causes for war:** marriages, inheritance and exposed schemes give a just cause against another faction. (Called "claims" until Phase 6; the word now means claiming land.)
 - **Influence** is the political currency, earned through favors, prestige and owning key industries.
 
 ## Production, automation and logistics
@@ -102,6 +117,8 @@ The economy runs on production chains laid out on a hex map, and the satisfactio
 | Mechanized | Fewer crews + machines | Needs power and parts, higher output |
 | Automated | Drones and AI | Very high output, heavy power and maintenance, more pollution |
 | Symbiotic | Partnership with the Weave | Clean and powerful, only with the planet's trust |
+
+**Land:** you build only on land you have claimed (see The map and land, below).
 
 **Logistics:** goods move along roads, rail, pipelines and drone routes between hexes. Throughput is limited, so bottlenecks matter. Buildings sit on hexes with terrain bonuses, and neighbor bonuses reward good layouts without needing precise touch controls.
 
@@ -130,15 +147,38 @@ The economy runs on production chains laid out on a hex map, and the satisfactio
 - Colonists carry the spore exposure stat, so where people work decides who becomes Touched.
 - Notable colonists (engineers, captains, scientists) can become characters: hired as advisors or married into the family.
 
+## The map and land
+
+Where you settle matters: the land differs, the best of it is far away, and someone else wants it too.
+
+- **Size:** about 48 × 32 hexes per planet (to tune for phones), with a zoomed-out view.
+- **Terrain types:** plains, highlands, dust flats, marsh, tundra, volcanic ground, craters, rock, ice and Weave forest. Each lists the buildings it allows and how well they do there.
+- **Richness:** deposits and soil are poor, normal or rich, so the same mine makes 3, 4 or 6 ore depending on its hex.
+- **Rare resources** sit on a few hexes: crystal, helium-3, rare earths, and wrecks of lost expedition ships (salvage and lore). They feed high-tier goods and rockets and are worth fighting over. Names are placeholders.
+- **Surveying:** deposits are hidden until surveyed, so exploring pays.
+- **Fog of war:** you see what your land and units see; explored hexes keep what you last saw.
+
+**Claiming land:**
+
+- You can build only on your own land. Each faction starts with a small claimed area around its landing site.
+- Claiming a hex costs credits: a base price plus a price per hex of distance to your nearest centre. Your capital is a centre; so is each **outpost**, a building that lets you reach a distant deposit without paying for the whole way there.
+- A claimed hex must touch land you already own.
+- Another faction's land can't be claimed: it changes hands only through peace terms (see Combat).
+- Claiming Weave forest angers the Weave.
+
 ## Trade and market
 
-All houses share one colony market where prices follow supply and demand, so you can win economically without firing a shot.
+Every faction trades on one shared market, Offworld Trading Company style: what anyone buys or sells moves the price for everyone, so you can win economically without firing a shot.
 
-- **Dynamic prices:** each good has a price that moves with what every house produces and consumes. Flooding the market crashes the price; cornering a resource spikes it.
-- **Contracts:** fixed-price supply deals with other houses or factions, lasting several years. Breaking one costs money and reputation.
+- **Orders, not clicks:** for each good you can set a buy order and a sell order at the same time. A buy order has a maximum price, a most-per-season, and a stock level to buy up to. A sell order has a minimum price, a most-per-season, and a stock level to always keep. Orders keep running until you change them.
+- **Buy before, sell after:** purchases arrive before buildings run, so they can feed this season's factories; sales happen after production, so this season's output can be sold.
+- **Every unit moves the price:** orders are filled one unit at a time, taking turns between factions, so nobody gets better prices just for going first. Each unit bought raises the price a little and each unit sold lowers it; an order stops at its price limit, its unit limit, its stock level or the depots' capacity. Selling 30 alloy at once gets you worse and worse prices.
+- **Prices recover:** between seasons, prices drift back toward a balance point set by what the whole planet makes and uses, every faction's production and consumption, not random noise.
+- **Preview:** each order shows the average price you can expect and how much your own volume moves the price.
+- **No instant trades:** trading at once during your turn would let you see every price and move before the AI could answer, and would turn every turn into chores on a phone. Orders filled for everyone at once are fair to factions that play the same rules.
+- **Contracts:** fixed-price supply deals between any two factions, lasting several years, filled from real stock. Breaking one costs money and reputation.
 - **Embargoes and monopolies:** the council can ban trade with a house; owning most of a good's production lets you set terms.
-- **Off-world trade:** the orbital port ships goods to the homeworld at its own prices, but launches are expensive and slow.
-- **Rival AI traders** react to the market like the player does: they build where prices are high and dump goods when they're desperate.
+- **Off-world trade:** later, ships carry goods between planets (see Space).
 
 The market connects every other system: a war spikes alloy prices, a spore storm ruins the harvest, a robot-body craze drives demand for machine parts.
 
@@ -173,7 +213,7 @@ The planet's life is one organism, the Weave: a continent-spanning fungus that l
 | Faction | Role | Mechanic | When |
 | --- | --- | --- | --- |
 | The Weave | The planet itself | Reacts to land use; speaks only through the Touched | Phase 4 |
-| Native clans | Intelligent creatures living alongside the Weave, all of them Touched | Clans and leaders to trade with, hire, ally, displace or protect; Stellaris-style, you can be benevolent or brutal | Phase 4 |
+| Native tribes (the Vael) | Intelligent creatures living alongside the Weave, all of them Touched | A regular faction playing the same rules, with forest-friendly content: villages, land, warriors, a ruling lineage, diplomacy; playable later. Stellaris-style, you can be benevolent or brutal | Phase 4; a full faction in Phase 7 |
 | Sleeping machines | Precursor ruins deep underground | Wake as you dig; fascinated by uploaded minds | After phase 5 |
 | The blight | Crystalline life from a meteor crater | Enemy of the Weave; forces you to choose sides | After phase 5 |
 | Orbital visitors | Alien merchant species | Arrive mid-campaign, bring new goods and a market shock | After phase 5 |
@@ -195,18 +235,29 @@ The Weave is a second playable faction: the same world and the same systems, wit
 | Time | One season per turn | One year per turn; it thinks slowly and plans across centuries; human houses still act every season, so it moves in fewer, larger steps |
 | Goal | A house that endures | Survive the newcomers: absorb them, drive them off or reach a true partnership |
 
-**Two sides of one world:** every event has two points of view. A fire your human family sets in one campaign is a wound you suffer when playing the Weave. The native clans could later become a third playable side.
+**Two sides of one world:** every event has two points of view. A fire your human family sets in one campaign is a wound you suffer when playing the Weave. The native tribes could later become a third playable side.
+
+**The Weave and the shared rules:** the Weave keeps its own content and its different feel (biomass, organs, lobes, thinking in years). How it fits the shared rules (land, units, the market, diplomacy) is settled in Phase 7; its campaign is switched off from Phase 6 until then.
 
 ## Combat
 
-Combat is abstract and resolved automatically, CK2-style: war is a political tool, not a tactics game.
+Combat works like Civilization 6: units stand on the hex map, one military unit per hex, and you move them during your turn. (This replaces the earlier abstract, CK2-style armies.)
 
-- **Armies** are stacks on the planet map, made of house troops, hired mercenaries, security drones and (later) bio-engineered or robot units.
-- **Commanders** are family members or robot-bodied ancestors; their traits and martial skill shape battle outcomes. A commander can die or be captured.
-- **Battles** resolve over one turn from army strength, terrain, commander and tech, with a short battle report.
-- **Sieges** target colonies and factories: capturing industry is often the real prize, and destroying it hurts the market for everyone.
-- **War goals** come from claims, council decisions or self-defense; peace deals transfer land, seats, money or prisoners.
-- **The Weave fights too:** fighting on its land angers it, and creatures can attack any army that lingers.
+- **Units:** infantry, security drones, artillery, and later creatures and robots. Recruits come from your colonists and leave the workforce; units cost credits to raise and credits and food to keep.
+- **On the map:** movement points, terrain defence, zones of control, fortifying and healing.
+- **Battles:** an attack shows its expected result first and carries a little chance, so attacking can't be undone (like other moves that reveal chance).
+- **Commanders:** a family member or robot-bodied ancestor can lead a unit: their war skill and traits help it, and they can fall.
+- **During a war you can raze, not take:** units fight units and can raze buildings in enemy land, but land doesn't change hands by force.
+- **Conquest only through peace:** land, buildings, money and other terms change hands only in a peace deal both sides accept. Battles won, buildings razed and the state of each side make a war score that shapes what each side will accept.
+- **The Weave fights too:** fighting on its land angers it, and creatures can attack units that linger.
+
+## Space
+
+The expedition already has ultra-advanced technology, so rockets come early: a launch pad and rocket fuel made from rare resources, within roughly 10 to 20 years.
+
+- **The region:** forty ships warped in. The other worlds nearby hold the other expeditions, as new factions playing the same rules, and perhaps life of their own.
+- **Same rules everywhere:** each planet is its own hex map with land, markets and factions; every planet advances on the same turn, and travel between them takes seasons.
+- **Built in from the start:** from Phase 6 the game holds a list of planets, even while there is only one, so space doesn't need a rewrite.
 
 ## Mobile design principles
 
@@ -268,7 +319,8 @@ Build it as a web game installable as an offline app (PWA): one codebase runs on
 - **Simulation separate from display:** the game rules are pure TypeScript with no screen code. This makes the sim testable and lets it run in a background worker.
 - **Deterministic with a seed:** the same seed and choices give the same result, which makes bugs reproducible.
 - **Data-driven content:** buildings, goods, traits, events and factions live in data files, so new content doesn't need new code. Factions are rule sets in data too, never hardcoded as human families, so the Weave can become playable without a rewrite.
-- **Versioned saves:** every save stores its version so old saves keep working after updates.
+- **Versioned saves:** every save stores its version. Until release, old saves don't need to keep working: a new version simply discards older saves (see `CLAUDE.md`).
+- **One rule set for every faction:** every action names the faction taking it, and no rule exists only for the player; the player differs only in that their orders come from the screen.
 
 ## Build plan
 
@@ -282,6 +334,10 @@ Start with the smallest playable version and add one system per phase, playing t
 | 3. Rivals | AI rival houses, council and laws, schemes; abstract armies, sieges and wars |
 | 4. Living world | The Weave, spore exposure, native clans; robot bodies, the undying laws, the mystery arc |
 | 5. Play the Weave | The Weave as a second playable faction |
+| 6. One game for everyone | Every faction as a full faction on the same rules; claims, outposts, terrain and richness, rare resources, surveying, fog of war, a bigger map; random houses and families; the new market; AI that builds and expands; open-ended play |
+| 7. Diplomacy | One diplomacy system between any factions; the federation council; the Vael as a regular faction; the Weave fitted to the shared rules |
+| 8. War on the map | Civilization-style units, one per hex; razing; peace terms as the only conquest |
+| 9. Space | Rockets, planets, the other expeditions |
 | Later | Sleeping machines, the blight, orbital visitors, music |
 
 **Gate after Phase 0:** is tweaking one chain already fun on a phone? If adjusting one production chain on a hex map isn't satisfying, fix that before adding anything else. Each later phase should take a few weeks of evenings, though balancing will take longer than coding.
@@ -434,6 +490,20 @@ Start with the smallest playable version and add one system per phase, playing t
 
 **Phase 5, still to do:** the Weave's Touched as named characters (hands, voices, spies); whispering to Touched council members; grown creatures as visible units; root highways; native clans as a third side; events from the Weave's point of view, mirroring the house campaign's.
 
+**What Phases 6 to 9 replace:** the credits goal (Phase 0) and its balance bot; the abstract rival houses with fixed holdings (Phase 3); the market's random "rest of the colony" (Phase 1); the single field army, sieges and holdings taken in war (Phase 3); the clans' special actions (Phase 4). The fixed starting family (Mara Varga and her children) and the fixed founding houses become random.
+
+**Phase 6 plan: one game for everyone.** Numbers to be set while building; all start as guesses to tune.
+
+- **Factions:** the game state holds a list of factions, each with a treasury, colonists and mood, land, buildings, goods, units, family and opinions; your house is one of them. Every action takes the faction acting. The four rival houses land at the same time as you, each at its own site, and start like you.
+- **Random houses and families:** house names, colours, agendas, and every family member's name, age, traits, skills and marriages come from the map seed. The setup screen shows your house and its family, with a reroll.
+- **The map:** about 48 × 32 hexes with the new terrain types, richness, a first few rare resources, surveying and fog of war; a list of planets with one in it.
+- **Claims and outposts** as in The map and land.
+- **The market** as in Trade and market: buy and sell orders with price limits, unit limits and stock levels; buying before production and selling after; price moved unit by unit, round-robin between factions; recovery toward a balance point from real production and consumption.
+- **The AI:** each AI faction plans with the same actions and the same forecast the player sees, weighted by its agenda (the Industrialists favour mines and smelters, the Stewards spare the forest, and so on).
+- **Open-ended:** the credits goal and its progress bar go; the campaign runs as long as the dynasty lives.
+- **Meanwhile:** schemes, the council and wars keep working between the new factions in their current form until Phases 7 and 8. The Vael keep their current rules until Phase 7. The Weave campaign is switched off until Phase 7.
+- **Balance checks:** AI-only games over 100 seasons on 12 maps: no faction collapses below its starting colonists without a war, prices stay within sane bounds, land gets claimed. A bot playing your house with the AI's planner should keep pace with the rival houses.
+
 **Open question, orbital port:** the Trade section has an orbital port shipping goods "to the homeworld", but the backstory says the expedition lost contact with its home galaxy. Options: drop the port, make it trade with the orbiting expedition ships instead, or keep it for the orbital visitors who arrive mid-campaign. Not built until decided.
 
 **Working with Claude Code:**
@@ -449,7 +519,12 @@ Start with the smallest playable version and add one system per phase, playing t
 
 - [x] Names: the fungus is called the Weave.
 - [ ] Title: keep "Inheritors"?
-- [ ] Map size for the full game: how many regions and hexes keep turns fast on a phone?
+- [ ] Map size for the full game: how many regions and hexes keep turns fast on a phone? Starting point: about 48 × 32 per planet.
+- [ ] Federation and war: can two federation houses go to war with each other, or must a house leave the federation first?
+- [ ] Roads: may they cross unclaimed land, or another faction's land with its permission?
+- [ ] Space trade: one market per planet with ships between them, or one market for the whole region?
+- [ ] The Weave and the shared rules: how its land, creatures, trade and diplomacy map onto everyone else's (Phase 7).
+- [ ] Milestones: whether to add long-term goals to the open-ended game, and which.
 - [ ] What does the Weave ultimately want, and how many endings does the mystery have? Current idea: it simply wants to spread, so it needs forests and clean water. Built for now: three endings (covenant, last fire, green dream), with what it asks depending on its memory of your house.
 - [ ] Natives: what do they look like, how do they live, and what is their relationship with the Weave? Working answer in the game: the Vael, tall and slow, with lichen-patterned skin and spore-lit eyes, living in villages grown from living stalks, all of them Touched and reverent of the Weave. Replace freely.
 
@@ -461,3 +536,12 @@ Decided:
 - Natives: Stellaris-style, you can be benevolent or brutal.
 - Robot-bodied ancestors can marry and have heirs; laws can regulate robotics, reduce the rights of AIs or ban them.
 - Sound effects in version 1, music later.
+- Every faction plays by the same rules and could be played; no special factions with their own rules.
+- Combat: Civilization 6 style, one military unit per hex. Land changes hands only through peace terms both sides accept; during a war you can raze.
+- Land must be claimed before building; the price grows with distance from your capital or an outpost; claims must touch your land; forest can be claimed and angers the Weave.
+- The founding houses form a democratic federation: all allied, and any house can win council seats. Other factions may have other political systems.
+- Market: orders only (buy with a maximum price, sell with a minimum price, each with a most-per-season and a stock level to keep or reach), filled for every faction at once, unit by unit; buying before production.
+- Houses and families are random each campaign.
+- Open-ended play like Crusader Kings; no win condition for now.
+- Rockets come early; other planets play by the same rules.
+- Old saves needn't keep working until release.
