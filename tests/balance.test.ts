@@ -7,7 +7,7 @@ import { endTurn } from '../src/sim/turn';
 
 // Guard rails, not exact targets: the computer plays every house, yours
 // included, for 100 seasons (25 years) on 12 maps, each with its own drawn
-// houses and families.
+// houses and families, with wars, leavers, courts, the Vael and the Weave.
 const SEEDS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 const SEASONS = 100;
 
@@ -93,6 +93,24 @@ describe('balance: the computer plays every house', () => {
       const held = s.tiles.filter((t) => t.owner && s.factions[t.owner]?.kind === 'house').length;
       expect(held / s.tiles.length, `seed ${r.seed}`).toBeGreaterThan(0.15);
     }
+  });
+
+  it('wars break out on some maps but not all, and no house is gone without a war', () => {
+    const withWar = runs.filter((r) => r.warred.size > 0).length;
+    expect(withWar, `${withWar} of ${runs.length} maps saw war`).toBeGreaterThanOrEqual(2);
+    expect(withWar, `${withWar} of ${runs.length} maps saw war`).toBeLessThanOrEqual(runs.length - 2);
+    for (const r of runs) for (const id of r.houses) if (r.end.factions[id].gone) expect(r.warred.has(id), `seed ${r.seed} ${id} gone`).toBe(true);
+  });
+
+  it('the gap between the biggest and smallest house stays narrower than before wars and courts', () => {
+    const gap = (r: Run) => {
+      const pops = r.houses.filter((id) => !r.end.factions[id].gone).map((id) => r.end.factions[id].population);
+      return Math.max(...pops) / Math.max(1, Math.min(...pops));
+    };
+    const gaps = runs.map(gap).sort((a, b) => a - b);
+    expect(gaps[Math.floor(gaps.length / 2)], `median gap, all ${gaps.map((g) => g.toFixed(1)).join(' ')}`).toBeLessThan(4.5);
+    // Where no war was fought, no house falls too far behind.
+    for (const r of runs) if (!r.warred.size) expect(gap(r), `seed ${r.seed}`).toBeLessThan(6.5);
   });
 
   it('your house, played by the same planner, keeps pace with the rivals', () => {

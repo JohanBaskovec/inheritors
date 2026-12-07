@@ -134,6 +134,8 @@ export const WEAVE_AI = {
   secondStorm: 20,
   /** Overgrowth: creatures from dens against a holding at the forest's edge. Never a seat. */
   overgrowAt: -50,
+  /** What its creatures leave alone: a house's seat and what keeps its people alive. */
+  spares: ['hall', 'habitat', 'hydroponics', 'purifier', 'generator'],
   overgrowCost: 30,
   overgrowBase: 3,
   denStrength: 6,

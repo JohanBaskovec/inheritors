@@ -57,7 +57,7 @@ describe('the Weave as a player in the house campaign', () => {
     const s = classicGame(4);
     const { forest, plains, more } = edgeSpot(s);
     s.tiles[plains].owner = s.playerId;
-    s.tiles[plains].building = 'generator';
+    s.tiles[plains].building = 'smelter';
     s.tiles[forest].building = 'den';
     s.tiles[more].building = 'den';
     player(s).army.troops = 0;
@@ -65,10 +65,23 @@ describe('the Weave as a player in the house campaign', () => {
     s.weave.biomass = 500;
     s.turn = 4;
     const news = weaveAISeason(s, createRng(2));
-    expect(news.join(' ')).toMatch(/overgrew your generator/);
+    expect(news.join(' ')).toMatch(/overgrew your smelter/);
     expect(s.tiles[plains].building).toBeNull();
     expect(s.tiles[plains].terrain).toBe('forest');
     expect(s.tiles[player(s).capital].building).not.toBeNull();
+  });
+
+  it('spares what keeps a house alive', () => {
+    const s = classicGame(4);
+    const { forest, plains } = edgeSpot(s);
+    s.tiles[plains].owner = s.playerId;
+    s.tiles[plains].building = 'hydroponics';
+    s.tiles[forest].building = 'den';
+    s.weave.attitude = -90;
+    s.weave.biomass = 500;
+    s.turn = 4;
+    weaveAISeason(s, createRng(2));
+    expect(s.tiles[plains].building).toBe('hydroponics');
   });
 
   it('a house it loves, whose colonists are Touched, swears a pact and is fed by it', () => {

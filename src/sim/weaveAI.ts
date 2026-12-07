@@ -1,4 +1,5 @@
 import { BUILDINGS, type BuildingId } from '../data/buildings';
+import { TIER_LIST } from '../data/tiers';
 import { CLANS } from '../data/clans';
 import { ORGANS, WEAVE, WEAVE_AI as A, weaveMood } from '../data/weave';
 import { place, wants } from './ai';
@@ -89,10 +90,20 @@ function edgeBuildings(state: GameState, fid: string): number[] {
   );
 }
 
-/** Works at the forest's edge that trouble it, which its creatures can reach: never a seat, nor homes, nor what lives gently beside it. */
+/**
+ * Works at the forest's edge that trouble it, which its creatures can reach:
+ * outlying ones, never a seat, nor what keeps a house's people alive, nor
+ * what lives gently beside it. The most automated first: they poison it most.
+ */
 export function overgrowTargets(state: GameState, fid: string): number[] {
   const seat = state.factions[fid]?.capital ?? -1;
-  return edgeBuildings(state, fid).filter((i) => i !== seat && !['hall', 'habitat'].includes(state.tiles[i].building!));
+  const tier = (i: number) => TIER_LIST.findIndex((t) => t.id === state.tiles[i].tier);
+  // Only outlying works, touching at most one other building or road of the house: taking one never cuts a network in two.
+  const outlying = (i: number) =>
+    neighbors(i, state.width, state.height).filter((n) => state.tiles[n].owner === fid && (state.tiles[n].building || state.tiles[n].road)).length <= 1;
+  const works = edgeBuildings(state, fid).filter((i) => i !== seat && !A.spares.includes(state.tiles[i].building!) && outlying(i));
+  const worst = Math.max(-1, ...works.map(tier));
+  return works.filter((i) => tier(i) === worst);
 }
 
 /** What a storm or an overgrowth costs a house: a share of its credits, up to a cap. */

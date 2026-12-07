@@ -644,7 +644,7 @@ function weaveTurnSection(state: GameState): HTMLElement[] {
     h(
       'p',
       { class: 'muted' },
-      `Each spring the Weave takes its turn, as a house does. It grows forest and organs with biomass, and spends spores on storms and whispers. It sees what touches its forest. A house it hates (${signed(WEAVE_AI.stormAt)} or worse) gets spore storms. Below ${signed(WEAVE_AI.overgrowAt)}, its creatures overgrow that house's works at the forest's edge, though never its seat or its homes. Houses it likes (${signed(WEAVE_AI.whisperAt)} or better) hear its whispers and receive its gifts. It calls you to communion when it has something to say.`,
+      `Each spring the Weave takes its turn, as a house does. It grows forest and organs with biomass, and spends spores on storms and whispers. It sees what touches its forest. A house it hates (${signed(WEAVE_AI.stormAt)} or worse) gets spore storms. Below ${signed(WEAVE_AI.overgrowAt)}, its creatures overgrow that house's works at the forest's edge, though never its seat or what keeps its people alive (homes, food, water and power), and the most automated first. Houses it likes (${signed(WEAVE_AI.whisperAt)} or better) hear its whispers and receive its gifts. It calls you to communion when it has something to say.`,
     ),
     h(
       'p',

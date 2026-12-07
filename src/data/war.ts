@@ -58,9 +58,9 @@ export const WAR = {
   /** How the computer's houses make war on anyone, you included. */
   ai: {
     /** Chance a season of declaring, at aggression 1 with one reason; more reasons, more likely. */
-    declareChance: 0.1,
+    declareChance: 0.15,
     /** Its army against the target's home guard, before it dares. */
-    strength: 1.3,
+    strength: 1.2,
     minTroops: 6,
     /** The target's land must lie within this many hexes of its own. */
     reach: 4,
