@@ -155,7 +155,7 @@ static void top_bar(App *a, int top) {
 
 static void bottom_nav(App *a, int bottom) {
     Ui *ui = &a->ui;
-    static const char *NAMES[TAB_COUNT] = {"World", "Industry", "Market", "Family"};
+    static const char *NAMES[TAB_COUNT] = {"World", "Industry", "Market", "Family", "Houses"};
     Clay_ElementId id = CLAY_ID("Nav");
     ui_add_panel(ui, id);
     CLAY({.id = id,
@@ -354,7 +354,11 @@ static void hex_sheet(App *a, float max_h) {
                 text(ui, ui_str(ui, "%s: %s", RARES[t->rare].name, RARES[t->rare].description), FONT_BODY, 0x9ff3ff);
             }
             if (t->owner == me) text(ui, CLAY_STRING("Your land"), FONT_SMALL, COLOR_AMBER);
-            else if (t->owner != NO_OWNER) text(ui, ui_str(ui, "Held by %s", g->factions[t->owner].name), FONT_SMALL, COLOR_MUTED);
+            else if (t->owner != NO_OWNER)
+                CLAY({.layout = {.childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+                    text(ui, CLAY_STRING("Held by"), FONT_SMALL, COLOR_MUTED);
+                    button(a, ui_str(ui, "%s", g->factions[t->owner].name), A_HOUSE, t->owner, true, BTN_NORMAL);
+                }
             if (t->building) building_card(a, i);
             if (t->road) {
                 divider(ui);
@@ -703,12 +707,16 @@ static const char *subtitle(App *a, int id) {
     if (!alive(c)) return ui_str(&a->ui, "%s at %d", c->fate == FATE_UPLOADED ? "Uploaded mind" : "Died", age).chars;
     char out[192];
     snprintf(out, sizeof out, "%d", age);
-    if (id == player_c(g)->head) snprintf(out + strlen(out), sizeof out - strlen(out), DOT "head of the house");
+    if (c->household >= 0 && id == g->factions[c->household].head) snprintf(out + strlen(out), sizeof out - strlen(out), DOT "head of the house");
     if (c->spouse >= 0) {
         const Person *s = &g->people[c->spouse];
         snprintf(out + strlen(out), sizeof out - strlen(out), DOT "%s %s", alive(s) ? "married to" : "widowed by", s->name);
     }
     if (c->education >= 0) snprintf(out + strlen(out), sizeof out - strlen(out), DOT "%s", EDUCATION[c->education].name);
+    char belief[24];
+    snprintf(belief, sizeof belief, "%s", AGENDAS[c->belief].name);
+    belief[0] = (char)(belief[0] + 32);
+    snprintf(out + strlen(out), sizeof out - strlen(out), DOT "%s", belief);
     return ui_str(&a->ui, "%s", out).chars;
 }
 
@@ -860,6 +868,8 @@ static void character(App *a, float max_h) {
                 text(ui, ui_str(ui, "%s", person_name(a, c)), FONT_TITLE, COLOR_TEXT);
                 text(ui, ui_str(ui, "%s", subtitle(a, id)), FONT_SMALL, COLOR_MUTED);
                 if (c->house == HOUSE_COLONY) text(ui, CLAY_STRING("Born to the colony"), FONT_SMALL, COLOR_MUTED);
+                if (c->household >= 0 && c->household != g->player)
+                    text(ui, ui_str(ui, "Of %s", g->factions[c->household].name), FONT_SMALL, g->factions[c->household].color);
             }
             button(a, CLAY_STRING("Close"), A_PERSON_CLOSE, 0, true, BTN_NORMAL);
         }
@@ -1006,6 +1016,124 @@ static void game_over(App *a, float max_h) {
     }
 }
 
+/* --- The other houses ------------------------------------------------------------------------- */
+
+static const char *wealth_word(int credits) {
+    return credits >= 4000 ? "flush" : credits >= 2500 ? "rich" : credits >= 1200 ? "steady" : credits >= 400 ? "tight" : "poor";
+}
+
+static int buildings_of(const Game *g, int f) {
+    int n = 0;
+    for (int i = 0; i < world_size(&g->world); i++) n += g->world.tiles[i].owner == f && g->world.tiles[i].building;
+    return n;
+}
+
+static const char *agenda_lower(App *a, int belief) {
+    Clay_String s = ui_str(&a->ui, "%s", AGENDAS[belief].name);
+    ((char *)s.chars)[0] = (char)(s.chars[0] + 32);
+    return s.chars;
+}
+
+/* A stat: a big value over a small label. */
+static void stat(App *a, const char *value, const char *label) {
+    Ui *ui = &a->ui;
+    CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .padding = CLAY_PADDING_ALL(ui_px(ui, 8))},
+          .backgroundColor = cc(COLOR_BUTTON, 1),
+          .cornerRadius = CLAY_CORNER_RADIUS(8 * ui->scale)}) {
+        chip(ui, ui_str(ui, "%s", value), FONT_BOLD, COLOR_TEXT);
+        chip(ui, ui_str(ui, "%s", label), FONT_SMALL, COLOR_MUTED);
+    }
+}
+
+static void houses(App *a, float max_h) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    SHEET_BEGIN(a, "Houses", max_h) {
+        text(ui, CLAY_STRING("The founding houses"), FONT_TITLE, COLOR_TEXT);
+        text(ui, CLAY_STRING("Four rival houses landed with yours. Each builds, trades and grows by the same rules, and acts as its head does: what it stands for and how readily it arms or schemes come from who leads it."), FONT_SMALL, COLOR_MUTED);
+        for (int f = 0; f < g->faction_count; f++) {
+            if (f == g->player || !g->factions[f].used || g->factions[f].gone) continue;
+            const Faction *h = &g->factions[f];
+            const Person *lead = head_of(g, f);
+            Clay_ElementId bid = ui_add_button(ui, A_HOUSE, f, true);
+            CLAY({.id = bid,
+                  .layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .padding = CLAY_PADDING_ALL(ui_px(ui, 8)), .childGap = ui_px(ui, 10), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
+                  .backgroundColor = cc(COLOR_BUTTON_HOVER, Clay_PointerOver(bid) ? 0.6f : 0),
+                  .cornerRadius = CLAY_CORNER_RADIUS(10 * ui->scale),
+                  .border = {.color = cc(h->color, 0.8f), .width = {3, 0, 0, 0, 0}}}) {
+                if (lead) portrait_of(a, lead, 52);
+                CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 2)}}) {
+                    text(ui, ui_str(ui, "%s", h->name), FONT_BOLD, h->color);
+                    if (lead) {
+                        char temper[48];
+                        temper_word(temper_aggression(lead), temper_cunning(lead), temper, sizeof temper);
+                        text(ui, ui_str(ui, "%s" DOT "%s" DOT "%s", lead->name, AGENDAS[lead->belief].name, temper), FONT_SMALL, COLOR_MUTED);
+                    }
+                    text(ui, ui_str(ui, "%d colonists" DOT "%d buildings" DOT "%s", h->population, buildings_of(g, f), wealth_word(h->credits)), FONT_SMALL, COLOR_MUTED);
+                }
+            }
+        }
+    }
+}
+
+static void house_card(App *a, float max_h) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    int f = a->house;
+    const Faction *h = &g->factions[f];
+    const Person *lead = head_of(g, f);
+    SHEET_BEGIN(a, "House", max_h) {
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) { text(ui, ui_str(ui, "%s", h->name), FONT_TITLE, h->color); }
+            button(a, CLAY_STRING("Close"), A_HOUSE_CLOSE, 0, true, BTN_NORMAL);
+        }
+        if (lead) {
+            const AgendaDef *ag = &AGENDAS[lead->belief];
+            char temper[48];
+            temper_word(temper_aggression(lead), temper_cunning(lead), temper, sizeof temper);
+            Clay_String want = ui_str(ui, "%s", ag->text);
+            ((char *)want.chars)[0] = (char)(want.chars[0] + 32);
+            text(ui, ui_str(ui, "%s, as its head is: %s Under %s the house is %s.", ag->name, want.chars, lead->name, temper), FONT_BODY, COLOR_TEXT);
+            int you = head_of(g, g->player) ? head_of(g, g->player)->belief : -1;
+            int aff = belief_affinity(lead->belief, you);
+            if (aff > 0) text(ui, CLAY_STRING("Its head shares your head's belief."), FONT_SMALL, COLOR_GOOD);
+            if (aff < 0) text(ui, CLAY_STRING("Its head's belief is opposed to your head's."), FONT_SMALL, COLOR_BAD);
+        }
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
+            stat(a, wealth_word(h->credits), "treasury");
+            stat(a, ui_str(ui, "%d", h->population).chars, "colonists");
+            stat(a, ui_str(ui, "%d", buildings_of(g, f)).chars, "buildings");
+            stat(a, ui_str(ui, "%d", h->mood).chars, "mood");
+        }
+        /* What it lives on. */
+        int focus_line[3], nf = 0;
+        if (lead)
+            for (int k = 0; k < AGENDAS[lead->belief].focus_count; k++) focus_line[nf++] = AGENDAS[lead->belief].focus[k];
+        static const char *PRODUCT[PROD_COUNT] = {"alloy", "machine parts", "food"};
+        if (nf) text(ui, ui_str(ui, "Builds its colony around %s%s%s.", PRODUCT[focus_line[0]], nf > 1 ? " and " : "", nf > 1 ? PRODUCT[focus_line[1]] : ""), FONT_SMALL, COLOR_MUTED);
+        if ((g->world.tiles[h->capital].explored >> g->player) & 1)
+            CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Show on map"), A_GOTO, h->capital, true, BTN_NORMAL); }
+        else text(ui, CLAY_STRING("Nobody from your house has seen its seat yet."), FONT_SMALL, COLOR_MUTED);
+        heading(ui, "Family");
+        int heir = lead ? find_heir(g, h->head) : -1;
+        if (lead) person_row(a, h->head, ui_str(ui, "Head of the house" DOT "%d" DOT "%s", age_of(lead, g->turn), agenda_lower(a, lead->belief)).chars);
+        if (heir >= 0) person_row(a, heir, ui_str(ui, "Heir" DOT "%d" DOT "%s", age_of(&g->people[heir], g->turn), agenda_lower(a, g->people[heir].belief)).chars);
+        int order[PEOPLE_MAX], n = 0;
+        for (int k = 0; k < g->people_count; k++)
+            if (k != h->head && k != heir && g->people[k].household == f && alive(&g->people[k])) order[n++] = k;
+        for (int x = 1; x < n; x++)
+            for (int y = x; y > 0 && g->people[order[y]].born < g->people[order[y - 1]].born; y--) {
+                int t = order[y];
+                order[y] = order[y - 1], order[y - 1] = t;
+            }
+        for (int k = 0; k < n; k++) {
+            const Person *c = &g->people[order[k]];
+            const char *role = lead && order[k] == lead->spouse ? "Spouse of the head" : c->house == f ? "Of the blood" : "Married in";
+            person_row(a, order[k], ui_str(ui, "%s" DOT "%d" DOT "%s", role, age_of(c, g->turn), agenda_lower(a, c->belief)).chars);
+        }
+    }
+}
+
 /* --- The whole screen --------------------------------------------------------------------- */
 
 void app_layout(App *a) {
@@ -1045,7 +1173,9 @@ void app_layout(App *a) {
             else if (a->show_report) report(a, room);
             else if (a->show_events && a->game->event_count) event_card(a, room);
             else if (a->person >= 0 && a->person < a->game->people_count) character(a, room);
+            else if (a->house >= 0 && a->house < a->game->faction_count) house_card(a, room);
             else if (a->tab == TAB_FAMILY) family(a, room);
+            else if (a->tab == TAB_HOUSES) houses(a, room);
             else if (a->tab == TAB_INDUSTRY) industry(a, room);
             else if (a->tab == TAB_MARKET) market(a, room);
             else if (a->selected >= 0) hex_sheet(a, room * 0.62f);
@@ -1122,7 +1252,7 @@ void app_press(App *a, int action, int arg) {
     case A_TAB:
         a->tab = arg;
         a->show_report = a->show_menu = a->show_events = false;
-        a->person = -1;
+        a->person = a->house = -1;
         break;
     case A_END_TURN:
         a->show_menu = false;
@@ -1170,6 +1300,12 @@ void app_press(App *a, int action, int arg) {
         a->show_events = false;
         break;
     case A_PERSON_CLOSE: a->person = -1; break;
+    case A_HOUSE:
+        a->house = arg;
+        a->person = -1;
+        a->show_events = false;
+        break;
+    case A_HOUSE_CLOSE: a->house = -1; break;
     case A_MATCH: {
         push_undo(a);
         const char *e = do_seek_match(g, arg);
@@ -1243,7 +1379,7 @@ void app_press(App *a, int action, int arg) {
         break;
     case A_GOTO:
         a->tab = TAB_WORLD;
-        a->person = -1;
+        a->person = a->house = -1;
         a->selected = arg;
         app_focus(a, arg);
         break;

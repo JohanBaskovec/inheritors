@@ -52,9 +52,12 @@ static void test_founding(void) {
         int age = age_of(head, g.turn);
         CHECK(age >= FOUND_HEAD_AGE_MIN && age <= FOUND_HEAD_AGE_MAX, "seed %u: head age %d", seed, age);
         CHECK(head->spouse == 1 && g.people[1].spouse == 0 && g.people[1].sex != head->sex, "seed %u: married", seed);
-        int children = g.people_count - 2;
+        /* The player's family comes first in the book, the rival houses' after. */
+        int fam = 0;
+        while (fam < g.people_count && g.people[fam].household == 0) fam++;
+        int children = fam - 2;
         CHECK(children >= FOUND_CHILDREN_MIN && children <= FOUND_CHILDREN_MAX, "seed %u: %d children", seed, children);
-        for (int k = 2; k < g.people_count; k++) {
+        for (int k = 2; k < fam; k++) {
             const Person *c = &g.people[k];
             CHECK(c->parents[0] == 0 && c->parents[1] == 1, "seed %u: child %d's parents", seed, k);
             CHECK(age_of(c, g.turn) <= age_of(&g.people[1], g.turn) - 20 || age_of(c, g.turn) <= age - 20, "seed %u: child age", seed);
@@ -64,7 +67,8 @@ static void test_founding(void) {
         }
         for (int k = 0; k < g.people_count; k++) {
             const Person *c = &g.people[k];
-            CHECK(alive(c) && c->house == 0 && c->household == 0, "seed %u: in the house", seed);
+            CHECK(alive(c) && c->house == c->household && (k < fam) == (c->household == 0), "seed %u: in the house", seed);
+            CHECK(c->belief >= 0 && c->belief < AGENDA_COUNT, "seed %u: a belief", seed);
             for (int t = 0; t < TRAIT_COUNT; t++)
                 if (has_trait(c, t) && TRAITS[t].opposite != TRAIT_NONE)
                     CHECK(!has_trait(c, TRAITS[t].opposite), "seed %u: no opposite traits", seed);

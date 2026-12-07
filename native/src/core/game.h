@@ -12,7 +12,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 2
+#define SAVE_VERSION 3
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -106,7 +106,7 @@ typedef struct {
 
 /* --- People ------------------------------------------------------------------- */
 
-#define PEOPLE_MAX 160
+#define PEOPLE_MAX 800
 #define NOBODY (-1)
 #define NOT_DEAD (-32768)
 /* Whose blood: a faction index, or the colony's notable families. */
@@ -129,6 +129,8 @@ typedef struct {
     int16_t parents[2];
     int16_t spouse;
     bool educated;
+    /* What they believe the colony should be (an AgendaId). */
+    int8_t belief;
     int8_t education; /* EDUCATION index, or -1 */
     uint8_t genes[GENE_COUNT];
 } Person;
@@ -421,7 +423,7 @@ void do_set_order(Game *g, int r, MarketOrder order, int f);
 /* --- The dynasty (dynasty.c) ------------------------------------------------------ */
 
 /* Seats a random founding family as faction f's household; its first member heads it. */
-void found_family(Game *g, int f);
+void found_family(Game *g, int f, int belief);
 int age_of(const Person *c, int turn);
 /* "Mara Varga": the given name and the house's family name. */
 void full_name(const Game *g, const Person *c, char *out, int n);
@@ -450,6 +452,23 @@ void handle_death(Game *g, int who, SeasonReport *rep);
 int add_person(Game *g, const Person *c);
 /* A possible spouse for a family member, from the colony's notable families. */
 void suitor_for(Game *g, int who, Person *out);
+
+/* What a house stands for: its head's belief (an AgendaId). */
+int agenda_of(const Game *g, int f);
+/* 0 to 1: how readily a character's house arms, and schemes, under them. */
+double temper_aggression(const Person *c);
+double temper_cunning(const Person *c);
+/* "warlike and scheming" */
+void temper_word(double aggression, double cunning, char *out, int n);
+/* How two beliefs sit together: 1 shared, -1 opposed, 0 otherwise. */
+int belief_affinity(int a, int b);
+/* Deaths and succession, births, schooling and marriages in a rival house. */
+void rival_family_season(Game *g, int f);
+
+/* --- The computer's houses (ai.c) ----------------------------------------------------------- */
+
+/* A house's moves for the season, made with the same actions as the player's. */
+void ai_moves(Game *g, int f);
 
 /* --- Event cards (events.c) -------------------------------------------------------- */
 

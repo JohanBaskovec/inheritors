@@ -74,6 +74,38 @@ extern const char *const NAMES[2][NAMES_PER_SEX];
 #define HOUSE_NAME_COUNT 40
 extern const char *const HOUSE_NAMES[HOUSE_NAME_COUNT];
 
+/* --- Beliefs: what a character thinks the colony should be ---------------------------------- */
+
+/* A line of production a house builds its colony around. */
+enum { PROD_ALLOY, PROD_PARTS, PROD_FOOD, PROD_COUNT };
+
+typedef enum { AG_INDUSTRIALISTS, AG_STEWARDS, AG_TECHNOCRATS, AG_MILITARISTS, AG_MERCHANTS, AG_TRADITIONALISTS, AGENDA_COUNT } AgendaId;
+
+typedef struct {
+    const char *name;
+    const char *text;
+    /* Only a lean: the head's traits and skills do most of the work. */
+    double aggression, cunning;
+    int focus[PROD_COUNT];
+    int focus_count;
+    /* Beliefs it can't stand, as a bit mask. */
+    unsigned opposed;
+} AgendaDef;
+
+extern const AgendaDef AGENDAS[AGENDA_COUNT];
+
+/* A house's temper, from its head: the belief's lean, traits, and the war and intrigue skills. */
+typedef struct {
+    double aggression[TRAIT_COUNT], cunning[TRAIT_COUNT];
+    double per_war, per_intrigue;
+    /* Children take a parent's belief: the parent of the blood's, else the other's, else their own. */
+    double from_blood, from_other;
+} TemperDef;
+extern const TemperDef TEMPER;
+
+#define HOUSE_COLOR_COUNT 8
+extern const unsigned HOUSE_COLORS[HOUSE_COLOR_COUNT];
+
 /* Looks: how many of each gene there are. */
 enum { GENE_SKIN, GENE_HAIR, GENE_STYLE, GENE_FACE, GENE_EYES, GENE_COUNT };
 extern const int GENE_RANGES[GENE_COUNT];

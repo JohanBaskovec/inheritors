@@ -87,6 +87,7 @@ static void start(App *a) {
     a->show_report = a->show_menu = false;
     a->show_events = a->game->event_count > 0;
     a->person = -1;
+    a->house = -1;
     a->toast[0] = 0;
     memcpy(a->turn_start, a->game, sizeof(Game));
     mapview_center_on(&a->map, &a->game->world, a->game->factions[a->game->player].capital);
@@ -180,7 +181,7 @@ EMSCRIPTEN_KEEPALIVE const char *inh_buttons(void) {
 }
 
 static float sheet_scroll(void) {
-    static const char *SHEETS[] = {"Sheet", "Industry", "Market", "Report", "MenuSheet", "Family", "Person", "Event", "Over"};
+    static const char *SHEETS[] = {"Sheet", "Industry", "Market", "Report", "MenuSheet", "Family", "Person", "Event", "Over", "Houses", "House"};
     for (int k = 0; k < (int)(sizeof SHEETS / sizeof SHEETS[0]); k++) {
         Clay_ScrollContainerData d = Clay_GetScrollContainerData(Clay_GetElementId((Clay_String){.length = (int32_t)strlen(SHEETS[k]), .chars = SHEETS[k]}));
         if (d.found) return d.scrollPosition->y;
@@ -198,10 +199,10 @@ EMSCRIPTEN_KEEPALIVE const char *inh_state(void) {
     snprintf(out, sizeof out,
              "{\"turn\":%d,\"credits\":%d,\"population\":%d,\"buildings\":%d,\"selected\":%d,\"tab\":%d,\"report\":%d,\"undo\":%d,"
              "\"seed\":%u,\"loaded\":%d,\"down\":%d,\"scroll\":%.0f,\"events\":%d,\"showing_events\":%d,\"person\":%d,\"over\":%d,"
-             "\"people\":%d,\"head\":%d,\"toast\":\"%.80s\"}",
+             "\"people\":%d,\"head\":%d,\"house\":%d,\"toast\":\"%.80s\"}",
              g->turn, player_c(g)->credits, player_c(g)->population, buildings, a->selected, a->tab, a->show_report, a->undo_count,
              g->world.seed, a->loaded, a->down, sheet_scroll(), g->event_count, a->show_events, a->person, g->over, g->people_count,
-             player_c(g)->head, a->toast);
+             player_c(g)->head, a->house, a->toast);
     return out;
 }
 #endif
@@ -255,7 +256,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     update_size(a);
 
     uint32_t seed = 0;
-    int select = -1, tab = TAB_WORLD, market = -1, person = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1;
+    int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1;
     bool want_demo = false, want_report = false, want_menu = false;
     for (int k = 1; k < argc; k++) {
         const char *next = k + 1 < argc ? argv[k + 1] : "";
@@ -270,6 +271,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         else if (SDL_strcmp(argv[k], "--nosave") == 0) no_save = true;
         else if (SDL_strcmp(argv[k], "--choose") == 0) choose = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--person") == 0) person = SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--house") == 0) house = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--kill") == 0) kill = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--years") == 0) years = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--event") == 0) sscanf(next, "%d:%d", &event_def, &event_subject);
@@ -315,7 +317,8 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     a->show_report = want_report && a->game->has_report;
     a->show_menu = want_menu;
     a->person = person >= 0 && person < a->game->people_count ? person : -1;
-    if (a->person >= 0 || a->show_report || tab != TAB_WORLD) a->show_events = false;
+    a->house = house > 0 && house < a->game->faction_count ? house : -1;
+    if (a->person >= 0 || a->house >= 0 || a->show_report || tab != TAB_WORLD || select >= 0) a->show_events = false;
     a->last_ticks = SDL_GetTicks();
     return SDL_APP_CONTINUE;
 }
@@ -339,6 +342,7 @@ static bool back(App *a) {
     else if (a->show_report) a->show_report = false;
     else if (a->show_events && a->game->event_count) a->show_events = false;
     else if (a->person >= 0) a->person = -1;
+    else if (a->house >= 0) a->house = -1;
     else if (a->tab != TAB_WORLD) a->tab = TAB_WORLD;
     else if (a->selected >= 0) a->selected = -1;
     else return false;

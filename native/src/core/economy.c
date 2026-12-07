@@ -688,6 +688,9 @@ static void house_seasons(Game *g, SeasonReport *reports) {
 
 void end_turn(Game *g) {
     if (g->over) return;
+    /* The computer's houses make their moves for the season, as you just did. */
+    for (int f = 0; f < g->faction_count; f++)
+        if (f != g->player && g->factions[f].used && g->factions[f].ai && !g->factions[f].gone) ai_moves(g, f);
     SeasonReport *reports = calloc(FACTION_MAX, sizeof(SeasonReport));
     int before[RES_COUNT];
     for (int r = 0; r < RES_COUNT; r++) before[r] = trade_price(&g->market, r);
@@ -707,6 +710,8 @@ void end_turn(Game *g) {
     g->turn += 1;
     for (int f = 0; f < g->faction_count; f++) g->factions[f].built_count = 0;
     family_season(g, rep);
+    for (int f = 0; f < g->faction_count; f++)
+        if (f != g->player) rival_family_season(g, f);
     if (!g->over) roll_random_event(g);
     rep->credits_after = player(g)->credits;
     g->report = *rep;

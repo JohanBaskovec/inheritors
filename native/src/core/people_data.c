@@ -53,3 +53,32 @@ const char *const HOUSE_NAMES[HOUSE_NAME_COUNT] = {
 };
 
 const int GENE_RANGES[GENE_COUNT] = {[GENE_SKIN] = 6, [GENE_HAIR] = 7, [GENE_STYLE] = 5, [GENE_FACE] = 4, [GENE_EYES] = 4};
+
+#define OPP(x) (1u << (x))
+
+const AgendaDef AGENDAS[AGENDA_COUNT] = {
+    [AG_INDUSTRIALISTS] = {"Industrialists", "Wants free markets and free machines.", 0.3, 0.4, {PROD_ALLOY, PROD_PARTS}, 2, OPP(AG_STEWARDS)},
+    [AG_STEWARDS] = {"Stewards", "Wants a careful colony: fewer machines, no wars of choice.", 0.12, 0.2, {PROD_FOOD, PROD_ALLOY}, 2,
+                     OPP(AG_INDUSTRIALISTS) | OPP(AG_MILITARISTS)},
+    [AG_TECHNOCRATS] = {"Technocrats", "Wants machines and minds set free.", 0.2, 0.5, {PROD_ALLOY, PROD_PARTS}, 2, OPP(AG_TRADITIONALISTS)},
+    [AG_MILITARISTS] = {"Militarists", "Wants a strong council treasury and the right to fight.", 0.6, 0.3, {PROD_ALLOY}, 1,
+                        OPP(AG_MERCHANTS) | OPP(AG_STEWARDS)},
+    [AG_MERCHANTS] = {"Merchants", "Wants low taxes, open trade and peace that keeps it flowing.", 0.17, 0.55, {PROD_FOOD, PROD_PARTS}, 2,
+                      OPP(AG_MILITARISTS)},
+    [AG_TRADITIONALISTS] = {"Traditionalists", "Wants the dead left dead and the living in charge.", 0.35, 0.3, {PROD_ALLOY, PROD_FOOD}, 2,
+                            OPP(AG_TECHNOCRATS)},
+};
+
+const TemperDef TEMPER = {
+    .aggression = {[TR_RUTHLESS] = 0.2, [TR_AMBITIOUS] = 0.15, [TR_PARANOID] = 0.1, [TR_KIND] = -0.15, [TR_CONTENT] = -0.1, [TR_CAUTIOUS] = -0.1,
+                   [TR_GENEROUS] = -0.05},
+    .cunning = {[TR_SHREWD] = 0.1, [TR_PARANOID] = 0.1, [TR_GREEDY] = 0.05, [TR_AMBITIOUS] = 0.05, [TR_KIND] = -0.1, [TR_GENEROUS] = -0.05,
+                [TR_CHARISMATIC] = 0.05},
+    .per_war = 0.015,
+    .per_intrigue = 0.025,
+    .from_blood = 0.7,
+    .from_other = 0.2,
+};
+
+/* Banner colours for rival houses: none close to your amber or the Weave's teal. */
+const unsigned HOUSE_COLORS[HOUSE_COLOR_COUNT] = {0x3e9d6a, 0x5b82c9, 0xc95b63, 0x9b6bd1, 0xd08a3c, 0xc9c35b, 0xd16bb0, 0x7a8a99};

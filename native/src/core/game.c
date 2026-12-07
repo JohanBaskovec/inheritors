@@ -91,7 +91,8 @@ int rare_good(const Game *g, int index) {
 
 /* --- A new campaign ------------------------------------------------------------ */
 
-static void new_house(Game *g, int f, const char *name, uint32_t color, bool ai, int seat) {
+/* A house lands: `ship` (the player's generator, a rival's hall) on its seat, the land around it claimed. */
+static void new_house(Game *g, int f, const char *name, uint32_t color, bool ai, int seat, int ship) {
     Faction *h = &g->factions[f];
     memset(h, 0, sizeof *h);
     h->used = true;
@@ -108,7 +109,7 @@ static void new_house(Game *g, int f, const char *name, uint32_t color, bool ai,
     if (f >= g->faction_count) g->faction_count = f + 1;
     World *w = &g->world;
     /* The landed ships: a generator and the food they brought. */
-    w->tiles[seat].building = B_GENERATOR;
+    w->tiles[seat].building = (uint8_t)ship;
     w->tiles[seat].owner = (int8_t)f;
     w->tiles[seat].stock[RES_FOOD] = HOUSE_START_FOOD;
     /* The open land around the landing is the house's, and the ships surveyed it. */
@@ -119,19 +120,107 @@ static void new_house(Game *g, int f, const char *name, uint32_t color, bool ai,
     }
 }
 
+static void shuffle(Game *g, int *list, int n) {
+    for (int k = n - 1; k > 0; k--) {
+        int j = (int)floor(game_rand(g) * (k + 1));
+        int t = list[k];
+        list[k] = list[j];
+        list[j] = t;
+    }
+}
+
+/* Open, unforested, unclaimed hexes within 4 of a seat: room to grow. */
+static int open_around(const Game *g, int i) {
+    const World *w = &g->world;
+    int n = 0;
+    for (int k = 0; k < world_size(w); k++) {
+        const Tile *t = &w->tiles[k];
+        if (t->terrain != TERRAIN_FOREST && t->owner == NO_OWNER && hex_distance_i(i, k, w->width) <= 4) n++;
+    }
+    return n;
+}
+
+/* A seat for a rival house: plains away from everyone, with room to grow. The spacing relaxes until one fits. */
+static int rival_seat(Game *g, const int *seats, int count) {
+    const World *w = &g->world;
+    static const int SPACING[5][2] = {{12, 10}, {9, 8}, {6, 5}, {4, 3}, {2, 1}};
+    static int options[MAP_MAX_TILES];
+    for (int s = 0; s < 5; s++) {
+        int from_you = SPACING[s][0], from_others = SPACING[s][1], n = 0;
+        for (int i = 0; i < world_size(w); i++) {
+            const Tile *t = &w->tiles[i];
+            int col = i % w->width, row = i / w->width;
+            if (t->terrain != TERRAIN_PLAINS || t->building || t->road || t->owner != NO_OWNER) continue;
+            if (col < 1 || row < 1 || col > w->width - 2 || row > w->height - 2) continue;
+            if (hex_distance_i(i, g->factions[g->player].capital, w->width) < from_you) continue;
+            bool close = false;
+            for (int k = 0; k < count && !close; k++) close = hex_distance_i(i, seats[k], w->width) < from_others;
+            if (close) continue;
+            if (open_around(g, i) < RIVAL_OPEN_AROUND_SEAT * (from_others >= 5 ? 1 : 0.5)) continue;
+            options[n++] = i;
+        }
+        if (n) return options[(int)floor(game_rand(g) * n) % n];
+    }
+    return -1;
+}
+
+/* The four rival houses: each lands like you, with a hall for its ship, a generator, and a founding family. */
+static void new_rivals(Game *g, const int *names, const int *beliefs, const int *colors) {
+    World *w = &g->world;
+    int seats[RIVAL_COUNT], count = 0;
+    static uint8_t keep[MAP_MAX_TILES];
+    for (int k = 0; k < RIVAL_COUNT; k++) {
+        int f = g->faction_count;
+        int seat = rival_seat(g, seats, count);
+        if (seat < 0) continue;
+        seats[count++] = seat;
+        /* The same ground you landed on, leaving held land and forest alone. */
+        for (int i = 0; i < world_size(w); i++) {
+            const Tile *t = &w->tiles[i];
+            keep[i] = t->owner != NO_OWNER || t->building || t->road || t->terrain == TERRAIN_FOREST;
+        }
+        world_prepare_landing(w, seat, keep);
+        char name[NAME_LEN];
+        snprintf(name, sizeof name, "House %s", HOUSE_NAMES[names[k + 1]]);
+        /* Claim the open land first, so the generator lands on the house's own ground. */
+        new_house(g, f, name, HOUSE_COLORS[colors[k]], true, seat, B_HALL);
+        int nb[6], m = hex_neighbors(seat, w->width, w->height, nb);
+        for (int j = 0; j < m; j++) {
+            Tile *t = &w->tiles[nb[j]];
+            if (t->building || t->road || t->owner != f || !building_fits(B_GENERATOR, t->terrain)) continue;
+            t->building = B_GENERATOR;
+            t->tier = TIER_MANUAL;
+            break;
+        }
+        found_family(g, f, beliefs[k]);
+    }
+}
+
 void game_new(Game *g, uint32_t seed) {
     memset(g, 0, sizeof *g);
     world_generate(&g->world, seed, MAP_WIDTH, MAP_HEIGHT);
     g->rng = seed ^ 0x9e3779b9u;
     g->player = 0;
+    /* The houses of the campaign: names, beliefs and banners, shuffled. */
+    int names[HOUSE_NAME_COUNT], beliefs[AGENDA_COUNT], colors[HOUSE_COLOR_COUNT];
+    for (int k = 0; k < HOUSE_NAME_COUNT; k++) names[k] = k;
+    for (int k = 0; k < AGENDA_COUNT; k++) beliefs[k] = k;
+    for (int k = 0; k < HOUSE_COLOR_COUNT; k++) colors[k] = k;
+    shuffle(g, names, HOUSE_NAME_COUNT);
+    shuffle(g, beliefs, AGENDA_COUNT);
+    shuffle(g, colors, HOUSE_COLOR_COUNT);
     char name[NAME_LEN];
-    snprintf(name, sizeof name, "House %s", HOUSE_NAMES[(int)floor(game_rand(g) * HOUSE_NAME_COUNT) % HOUSE_NAME_COUNT]);
-    new_house(g, 0, name, 0xffb347, false, g->world.landing);
-    found_family(g, 0);
+    snprintf(name, sizeof name, "House %s", HOUSE_NAMES[names[0]]);
+    new_house(g, 0, name, 0xffb347, false, g->world.landing, B_GENERATOR);
+    /* Your founding head holds a belief none of the rivals' founders do. */
+    found_family(g, 0, beliefs[RIVAL_COUNT % AGENDA_COUNT]);
     const Person *h = head_of(g, 0);
     char head[48];
     full_name(g, h, head, sizeof head);
     add_chronicle(g, "%s landed on %s with the family and %d colonists.", head, g->world.planet, HOUSE_START_POPULATION);
+    int rival_beliefs[RIVAL_COUNT], rival_colors[RIVAL_COUNT];
+    for (int k = 0; k < RIVAL_COUNT; k++) rival_beliefs[k] = beliefs[k % AGENDA_COUNT], rival_colors[k] = colors[k % HOUSE_COLOR_COUNT];
+    new_rivals(g, names, rival_beliefs, rival_colors);
     int seats[FACTION_MAX];
     for (int f = 0; f < g->faction_count; f++) seats[f] = g->factions[f].capital;
     place_deposits(&g->world, seats, g->faction_count);

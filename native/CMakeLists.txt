@@ -23,6 +23,7 @@ endif()
 
 add_library(inh_core STATIC
   src/core/actions.c
+  src/core/ai.c
   src/core/data.c
   src/core/dynasty.c
   src/core/economy.c
@@ -42,7 +43,7 @@ endif()
 
 if(INH_BUILD_TESTS)
   enable_testing()
-  add_executable(test_core tests/test_core.c tests/test_economy.c tests/test_dynasty.c)
+  add_executable(test_core tests/test_core.c tests/test_economy.c tests/test_dynasty.c tests/test_rivals.c)
   target_link_libraries(test_core PRIVATE inh_core)
   target_compile_options(test_core PRIVATE ${INH_WARNINGS})
   add_test(NAME core COMMAND test_core)

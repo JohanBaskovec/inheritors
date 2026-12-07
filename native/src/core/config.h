@@ -121,6 +121,41 @@
 #define EDUCATION_SKILL 4
 #define EDUCATION_TRAIT_PERCENT 25
 #define MATCHMAKER_FEE 20
+
+/* --- The rival houses ----------------------------------------------------------------- */
+
+#define RIVAL_COUNT 4
+/* Open, unforested hexes a seat needs within 4 (of 61), so it has room to grow. */
+#define RIVAL_OPEN_AROUND_SEAT 30
+/* Rival children are schooled at home: this much on one skill. */
+#define RIVAL_SCHOOLING 3
+/* A grown child of a rival house marries each season with this chance. */
+#define RIVAL_MATCH_CHANCE 0.08
+/* An heir found nowhere: a cousin of this age or a little older. */
+#define RIVAL_COUSIN_AGE 25
+
+/* --- How the computer plays a house (starting points to tune) --------------------------- */
+
+#define AI_RESERVE 60            /* credits always kept back */
+#define AI_BUILDS_PER_SEASON 4   /* most buildings placed in a season */
+#define AI_MAX_ROAD 6            /* longest road laid to reach a new building */
+#define AI_STRANDED_GOODS 8      /* goods for sale piled at a site without a depot before one is built there */
+#define AI_SPARE_START 3         /* spare power kept before growing */
+#define AI_FOOD_TO_SELL 8        /* a house that sells food grows this much past what its colonists eat */
+#define AI_FOOD_SEASONS_KEPT 2   /* seasons of meals kept before selling food */
+#define AI_SELL_FLOOR 0.5        /* sells no lower than this share of the base price */
+#define AI_BUY_CEILING 1.5       /* buys no higher than this share */
+#define AI_ALLOY_KEPT 6          /* alloy kept for its fabricators */
+#define AI_PARTS_WEIGHT 3        /* one machine part counts as this many alloy when choosing what to grow */
+#define AI_UPGRADE_FROM 12       /* mechanizes only once it has this many buildings */
+#define AI_UPGRADE_MARGIN 300    /* credits kept beyond an upgrade's price */
+#define AI_PARTS_FOR_UPGRADE 2   /* machine parts kept (or bought) for the next upgrade */
+#define AI_OUTPOST_AT 5          /* land this far from every centre: an outpost at the far edge */
+#define AI_OUTPOST_MARGIN 100
+#define AI_RICH_WORTH 2          /* known rich ground is worth this many hexes of road (poor ground costs as many) */
+#define AI_SURVEY_REACH 3
+#define AI_SURVEY_MARGIN 150
+#define AI_EXTRACTOR_MARGIN 100
 #define RANDOM_EVENT_CHANCE 0.3
 
 #endif

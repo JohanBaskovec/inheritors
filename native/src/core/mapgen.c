@@ -102,10 +102,11 @@ static int count_near(const uint8_t *terrain, int n, int width, int at, uint8_t 
  * rock and ice within reach, at distance 2 or more so there's room to build.
  * Plains are turned first, then other open ground.
  */
-static void prepare_landing(uint8_t *terrain, int at, int width, int height) {
+static void prepare_landing(uint8_t *terrain, int at, int width, int height, const uint8_t *keep) {
     int n = width * height, nb[6];
     int m = hex_neighbors(at, width, height, nb);
-    for (int j = 0; j < m; j++) terrain[nb[j]] = TERRAIN_PLAINS;
+    for (int j = 0; j < m; j++)
+        if (!keep || !keep[nb[j]]) terrain[nb[j]] = TERRAIN_PLAINS;
     const struct {
         uint8_t terrain;
         int min, radius;
@@ -117,7 +118,7 @@ static void prepare_landing(uint8_t *terrain, int at, int width, int height) {
                 for (int j = 0; j < n && count < needs[k].min; j++) {
                     uint8_t t = terrain[j];
                     int open = pass == 0 ? t == TERRAIN_PLAINS : (t != TERRAIN_FOREST && t != TERRAIN_ROCK && t != TERRAIN_ICE);
-                    if (open && t != needs[k].terrain && hex_distance_i(at, j, width) == d) {
+                    if (open && t != needs[k].terrain && hex_distance_i(at, j, width) == d && (!keep || !keep[j])) {
                         terrain[j] = needs[k].terrain;
                         count++;
                     }
@@ -149,7 +150,7 @@ static int place_landing(uint8_t *terrain, int width, int height) {
         best = hex_index(centre, width);
         terrain[best] = TERRAIN_PLAINS;
     }
-    prepare_landing(terrain, best, width, height);
+    prepare_landing(terrain, best, width, height, NULL);
     return best;
 }
 
@@ -196,4 +197,12 @@ void world_generate(World *w, uint32_t seed, int width, int height) {
     free(terrain);
     plant_forests(w);
     planet_name(seed, w->planet, sizeof w->planet);
+}
+
+void world_prepare_landing(World *w, int at, const uint8_t *keep) {
+    static uint8_t terrain[MAP_MAX_TILES];
+    int n = world_size(w);
+    for (int i = 0; i < n; i++) terrain[i] = w->tiles[i].terrain;
+    prepare_landing(terrain, at, w->width, w->height, keep);
+    for (int i = 0; i < n; i++) w->tiles[i].terrain = terrain[i];
 }

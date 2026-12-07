@@ -56,7 +56,7 @@ static void test_new_game(void) {
                 CHECK(t->rich != RICH_POOR, "seed %u: no poor ground at home (%d)", seed, i);
                 CHECK(knows(&g, i, 0), "seed %u: surveyed at home", seed);
             } else {
-                CHECK(t->owner == NO_OWNER, "seed %u: nobody holds %d", seed, i);
+                CHECK(t->owner != 0, "seed %u: the house holds nothing beyond its landing (%d)", seed, i);
             }
             if (t->rare) {
                 rares[t->rare]++;
@@ -304,6 +304,8 @@ static void test_deposits_match_typescript(void) {
             g.world.tiles[i].terrain = (uint8_t)(f->terrain[i] - '0');
             g.world.tiles[i].rich = RICH_NORMAL;
             g.world.tiles[i].rare = RARE_NONE;
+            /* The fixtures are from before the rival houses landed. */
+            if (i != f->landing) g.world.tiles[i].building = B_NONE;
         }
         place_deposits(&g.world, &f->landing, 1);
         int rich = 0, rare = 0;

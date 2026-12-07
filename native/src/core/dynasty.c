@@ -105,20 +105,20 @@ static void add_trait(uint32_t *traits, int t) {
     *traits |= 1u << t;
 }
 
-static bool name_taken(const Game *g, const char *name) {
+static bool name_taken(const Game *g, const char *name, int household) {
     for (int k = 0; k < g->people_count; k++) {
         const Person *c = &g->people[k];
-        if (c->household >= 0 && alive(c) && strcmp(c->name, name) == 0) return true;
+        if (c->household == household && alive(c) && strcmp(c->name, name) == 0) return true;
     }
     return false;
 }
 
-/* A given name nobody living in a household has. */
-static void free_name(Game *g, int sex, char *out) {
+/* A given name nobody living in the household has. */
+static void free_name(Game *g, int sex, int household, char *out) {
     const char *pool[NAMES_PER_SEX];
     int n = 0;
     for (int k = 0; k < NAMES_PER_SEX; k++)
-        if (!name_taken(g, NAMES[sex][k])) pool[n++] = NAMES[sex][k];
+        if (!name_taken(g, NAMES[sex][k], household)) pool[n++] = NAMES[sex][k];
     const char *pick = n ? pool[rand_int(g, n)] : NAMES[sex][rand_int(g, NAMES_PER_SEX)];
     snprintf(out, 16, "%s", pick);
 }
@@ -134,6 +134,17 @@ static void blank_person(Person *c) {
     c->spouse = NOBODY;
     c->household = -1;
     c->education = -1;
+    c->belief = 0;
+}
+
+static int random_belief(Game *g) { return rand_int(g, AGENDA_COUNT); }
+
+/* A child's belief: mostly the parent of the blood's, sometimes the other's, now and then their own. */
+static int inherit_belief(Game *g, int blood, int other) {
+    double r = game_rand(g);
+    if (r < TEMPER.from_blood) return blood;
+    if (r < TEMPER.from_blood + TEMPER.from_other) return other;
+    return random_belief(g);
 }
 
 /* Adds a person; returns their index, or -1 if the book is full. */
@@ -153,7 +164,8 @@ static void make_suitor(Game *g, const Person *c, Person *out) {
     for (int k = 0; k < picks; k++) add_trait(&out->traits, rand_int(g, TRAIT_RANDOM));
     for (int s = 0; s < SKILL_COUNT; s++) out->skills[s] = (int8_t)(1 + rand_int(g, 6));
     out->skills[rand_int(g, SKILL_COUNT)] += 5;
-    free_name(g, out->sex, out->name);
+    free_name(g, out->sex, c->household, out->name);
+    out->belief = (int8_t)random_belief(g);
     out->house = HOUSE_COLONY;
     out->born = (int16_t)(g->turn - age * 4 - rand_int(g, 4));
     out->educated = true;
@@ -171,7 +183,8 @@ static void make_child(Game *g, const Person *a, const Person *b, int house, Per
         for (int t = 0; t < TRAIT_COUNT; t++)
             if (has_trait(parents[p], t) && game_rand(g) < TRAITS[t].inherit) add_trait(&out->traits, t);
     for (int s = 0; s < SKILL_COUNT; s++) out->skills[s] = (int8_t)((a->skills[s] + b->skills[s]) / 6 + rand_int(g, 2));
-    free_name(g, out->sex, out->name);
+    free_name(g, out->sex, house, out->name);
+    out->belief = (int8_t)inherit_belief(g, a->belief, b->belief);
     out->house = (int8_t)house;
     out->born = (int16_t)g->turn;
     for (int k = 0; k < GENE_COUNT; k++) {
@@ -187,6 +200,7 @@ typedef struct {
     uint32_t traits;
     int skills[SKILL_COUNT];
     bool educated;
+    int belief;
     char name[16];
 } Founder;
 
@@ -219,17 +233,19 @@ static void founder_name(Game *g, Founder *all, int count, int sex, char *out) {
 
 static int between(Game *g, int lo, int hi) { return lo + rand_int(g, hi - lo + 1); }
 
-void found_family(Game *g, int f) {
+void found_family(Game *g, int f, int belief) {
     Founder m[2 + FOUND_CHILDREN_MAX];
     memset(m, 0, sizeof m);
     int head_sex = game_rand(g) < 0.5 ? SEX_F : SEX_M;
+    int head_belief = belief >= 0 ? belief : random_belief(g);
+    int spouse_belief = game_rand(g) < 0.6 ? head_belief : random_belief(g);
     int head_age = between(g, FOUND_HEAD_AGE_MIN, FOUND_HEAD_AGE_MAX);
     int spouse_age = imax(ADULT_AGE + 10, head_age - FOUND_SPOUSE_GAP + rand_int(g, FOUND_SPOUSE_GAP * 2 + 1));
-    m[0] = (Founder){.sex = head_sex, .age = head_age, .educated = true};
+    m[0] = (Founder){.sex = head_sex, .age = head_age, .educated = true, .belief = head_belief};
     founder_name(g, m, 0, head_sex, m[0].name);
     founder_traits(g, 2, &m[0].traits);
     founder_skills(g, head_age, FOUND_HEAD_FOCUS, m[0].skills);
-    m[1] = (Founder){.sex = 1 - head_sex, .age = spouse_age, .educated = true};
+    m[1] = (Founder){.sex = 1 - head_sex, .age = spouse_age, .educated = true, .belief = spouse_belief};
     founder_name(g, m, 1, m[1].sex, m[1].name);
     founder_traits(g, 2, &m[1].traits);
     founder_skills(g, spouse_age, 0, m[1].skills);
@@ -253,6 +269,7 @@ void found_family(Game *g, int f) {
         founder_traits(g, game_rand(g) < 0.5 ? 1 : 0, &c->traits);
         founder_skills(g, ages[k], 0, c->skills);
         c->educated = ages[k] >= ADULT_AGE;
+        c->belief = inherit_belief(g, head_belief, spouse_belief);
     }
     int first = g->people_count;
     for (int k = 0; k < 2 + children; k++) {
@@ -267,6 +284,7 @@ void found_family(Game *g, int f) {
         p.traits = m[k].traits;
         for (int s = 0; s < SKILL_COUNT; s++) p.skills[s] = (int8_t)m[k].skills[s];
         p.educated = m[k].educated;
+        p.belief = (int8_t)m[k].belief;
         random_genes(g, p.genes);
         if (k == 0) p.spouse = (int16_t)(first + 1);
         if (k == 1) p.spouse = (int16_t)first;
@@ -429,6 +447,7 @@ static void births(Game *g, int f, SeasonReport *rep) {
         int id = add_person(g, &child);
         if (id < 0) return;
         c = &g->people[k];
+        if (f != g->player) continue;
         char name[48], line[NEWS_LEN];
         full_name(g, &g->people[id], name, sizeof name);
         snprintf(line, sizeof line, "%s was born to %s and %s.", name, c->name, g->people[c->spouse].name);
@@ -463,4 +482,134 @@ void family_season(Game *g, SeasonReport *rep) {
         }
         if (age == ADULT_AGE && !c->educated) queue_event(g, EV_EDUCATION, k);
     }
+}
+
+/* --- What a house is like: its head's belief and temper ------------------------------------------ */
+
+int agenda_of(const Game *g, int f) {
+    const Person *h = head_of(g, f);
+    return h ? h->belief : 0;
+}
+
+static double clamp01(double x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
+
+double temper_aggression(const Person *c) {
+    if (!c) return 0.2;
+    int s[SKILL_COUNT];
+    effective_skills(c, s);
+    double a = AGENDAS[c->belief].aggression + s[SK_WAR] * TEMPER.per_war;
+    for (int t = 0; t < TRAIT_COUNT; t++)
+        if (has_trait(c, t)) a += TEMPER.aggression[t];
+    return clamp01(a - 0.1);
+}
+
+double temper_cunning(const Person *c) {
+    if (!c) return 0.2;
+    int s[SKILL_COUNT];
+    effective_skills(c, s);
+    double a = AGENDAS[c->belief].cunning + s[SK_INTRIGUE] * TEMPER.per_intrigue;
+    for (int t = 0; t < TRAIT_COUNT; t++)
+        if (has_trait(c, t)) a += TEMPER.cunning[t];
+    return clamp01(a - 0.1);
+}
+
+void temper_word(double aggression, double cunning, char *out, int n) {
+    const char *war = aggression >= 0.55 ? "warlike" : aggression >= 0.3 ? "watchful" : "peaceable";
+    const char *plot = cunning >= 0.55 ? "scheming" : cunning >= 0.3 ? "guarded" : "open";
+    snprintf(out, n, "%s and %s", war, plot);
+}
+
+int belief_affinity(int a, int b) {
+    if (a < 0 || b < 0) return 0;
+    if (a == b) return 1;
+    return (AGENDAS[a].opposed >> b & 1) || (AGENDAS[b].opposed >> a & 1) ? -1 : 0;
+}
+
+/* --- The rival houses' families ------------------------------------------------------------------- */
+
+/* A rival head has died (already marked): the heir by blood leads, or a cousin if the line is empty. */
+static void succeed(Game *g, int f, int dead) {
+    Faction *house = &g->factions[f];
+    int heir = find_heir(g, dead);
+    if (heir < 0) {
+        Person cousin;
+        blank_person(&cousin);
+        cousin.sex = game_rand(g) < 0.5 ? SEX_F : SEX_M;
+        int age = RIVAL_COUSIN_AGE + rand_int(g, 20);
+        free_name(g, cousin.sex, f, cousin.name);
+        cousin.house = (int8_t)f;
+        cousin.household = (int8_t)f;
+        cousin.born = (int16_t)(g->turn - age * 4 - rand_int(g, 4));
+        for (int k = 0; k < 2; k++) add_trait(&cousin.traits, rand_int(g, TRAIT_RANDOM));
+        for (int s = 0; s < SKILL_COUNT; s++) cousin.skills[s] = (int8_t)(2 + rand_int(g, 6));
+        cousin.educated = true;
+        cousin.belief = (int8_t)random_belief(g);
+        random_genes(g, cousin.genes);
+        heir = add_person(g, &cousin);
+        if (heir < 0) return;
+    }
+    house->head = heir;
+    const Person *d = &g->people[dead], *h = &g->people[heir];
+    char dname[48], hname[48], temper[48], turn[96];
+    full_name(g, d, dname, sizeof dname);
+    full_name(g, h, hname, sizeof hname);
+    temper_word(temper_aggression(h), temper_cunning(h), temper, sizeof temper);
+    char now[24], before[24];
+    snprintf(now, sizeof now, "%s", AGENDAS[h->belief].name);
+    snprintf(before, sizeof before, "%s", AGENDAS[d->belief].name);
+    now[0] = (char)(now[0] + 32), before[0] = (char)(before[0] + 32);
+    if (d->belief == h->belief) snprintf(turn, sizeof turn, "%s keeps to the %s", h->name, now);
+    else snprintf(turn, sizeof turn, "%s is of the %s, not the %s", h->name, now, before);
+    add_chronicle(g, "%s of %s died at %d. %s leads the house now: %s, %s.", dname, house->name, age_of(d, g->turn), hname, turn, temper);
+}
+
+/* Grown children of the blood marry into the colony's notable families. */
+static void matches(Game *g, int f) {
+    int count = g->people_count;
+    for (int k = 0; k < count; k++) {
+        Person *c = &g->people[k];
+        int age = age_of(c, g->turn);
+        if (!in_household(c, f) || c->house != f || age < ADULT_AGE + 2 || age > 45) continue;
+        if (c->spouse >= 0 && alive(&g->people[c->spouse])) continue;
+        if (game_rand(g) >= RIVAL_MATCH_CHANCE) continue;
+        Person spouse;
+        make_suitor(g, c, &spouse);
+        spouse.household = (int8_t)f;
+        spouse.spouse = (int16_t)k;
+        int id = add_person(g, &spouse);
+        if (id < 0) return;
+        g->people[k].spouse = (int16_t)id;
+    }
+}
+
+void rival_family_season(Game *g, int f) {
+    Faction *house = &g->factions[f];
+    if (!house->used || house->gone || house->head < 0) return;
+    int count = g->people_count;
+    for (int k = 0; k < count; k++) {
+        Person *c = &g->people[k];
+        if (!in_household(c, f)) continue;
+        if (game_rand(g) < yearly_death_chance(c, age_of(c, g->turn)) / 4) {
+            c->died = (int16_t)g->turn;
+            if (k == house->head) succeed(g, f, k);
+        }
+    }
+    births(g, f, NULL);
+    count = g->people_count;
+    for (int k = 0; k < count; k++) {
+        Person *c = &g->people[k];
+        if (!in_household(c, f) || g->turn <= c->born || (g->turn - c->born) % 4 != 0) continue;
+        int age = age_of(c, g->turn);
+        if (age > ADULT_AGE && age <= GROWTH_UNTIL && game_rand(g) < GROWTH_CHANCE) {
+            int s = rand_int(g, SKILL_COUNT);
+            c->skills[s] = (int8_t)imin(MAX_SKILL, c->skills[s] + 1);
+        }
+        /* Schooled at home, in what the house prizes. */
+        if (age == ADULT_AGE && !c->educated) {
+            c->educated = true;
+            int s = rand_int(g, SKILL_COUNT);
+            c->skills[s] = (int8_t)imin(MAX_SKILL, c->skills[s] + RIVAL_SCHOOLING);
+        }
+    }
+    matches(g, f);
 }

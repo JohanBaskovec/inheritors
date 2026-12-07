@@ -7,7 +7,7 @@
 #include "mapview.h"
 #include "ui.h"
 
-enum { TAB_WORLD, TAB_INDUSTRY, TAB_MARKET, TAB_FAMILY, TAB_COUNT };
+enum { TAB_WORLD, TAB_INDUSTRY, TAB_MARKET, TAB_FAMILY, TAB_HOUSES, TAB_COUNT };
 
 /* What a button does. */
 enum {
@@ -41,6 +41,8 @@ enum {
     A_MATCH,
     A_CHOOSE,
     A_EVENTS_CLOSE,
+    A_HOUSE,
+    A_HOUSE_CLOSE,
 };
 
 /* Market order buttons pack the good, side, field and step into one number. */
@@ -73,6 +75,8 @@ typedef struct {
     bool show_events;
     /* The character sheet open, or -1. */
     int person;
+    /* A house's card open, or -1. */
+    int house;
     int market_open;
     char toast[320];
 
