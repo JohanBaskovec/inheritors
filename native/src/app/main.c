@@ -199,10 +199,10 @@ EMSCRIPTEN_KEEPALIVE const char *inh_state(void) {
     snprintf(out, sizeof out,
              "{\"turn\":%d,\"credits\":%d,\"population\":%d,\"buildings\":%d,\"selected\":%d,\"tab\":%d,\"report\":%d,\"undo\":%d,"
              "\"seed\":%u,\"loaded\":%d,\"down\":%d,\"scroll\":%.0f,\"events\":%d,\"showing_events\":%d,\"person\":%d,\"over\":%d,"
-             "\"people\":%d,\"head\":%d,\"house\":%d,\"toast\":\"%.80s\"}",
+             "\"people\":%d,\"head\":%d,\"house\":%d,\"influence\":%d,\"proposal\":%d,\"laws\":\"%d%d%d%d%d\",\"toast\":\"%.80s\"}",
              g->turn, player_c(g)->credits, player_c(g)->population, buildings, a->selected, a->tab, a->show_report, a->undo_count,
              g->world.seed, a->loaded, a->down, sheet_scroll(), g->event_count, a->show_events, a->person, g->over, g->people_count,
-             player_c(g)->head, a->house, a->toast);
+             player_c(g)->head, a->house, player_c(g)->influence, g->proposal_law, g->laws[0], g->laws[1], g->laws[2], g->laws[3], g->laws[4], a->toast);
     return out;
 }
 #endif

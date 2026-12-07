@@ -12,7 +12,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 3
+#define SAVE_VERSION 4
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -79,6 +79,10 @@ typedef struct {
     /* The family's season: deaths, births, a new head. */
     char family[REPORT_NEWS][NEWS_LEN];
     int family_count;
+    /* The council and the other houses. */
+    char politics[REPORT_NEWS][NEWS_LEN];
+    int politics_count;
+    int influence;
 } SeasonReport;
 
 /* A player in the world. Every faction of a kind runs the same rules; the
@@ -102,6 +106,12 @@ typedef struct {
     int salvaged;
     /* The person who heads it, or -1. */
     int head;
+    /* The political currency: proposing laws, lobbying. */
+    int influence;
+    /* Sits on the federation's council. */
+    bool member;
+    /* Seasons left of a scandal, which costs a council seat. */
+    int scandal;
 } Faction;
 
 /* --- People ------------------------------------------------------------------- */
@@ -153,6 +163,9 @@ enum {
     EF_DIE,        /* who */
     EF_MARRY,      /* who: weds the card's suitor */
     EF_CHRONICLE,  /* the choice's note goes into the chronicle */
+    EF_INFLUENCE,  /* amount */
+    EF_OPINION,    /* who (a faction): its opinion of you, by amount */
+    EF_LAW,        /* what (a law) becomes option `amount` */
 };
 
 /* Effects can depend on the choice's roll. */
@@ -181,7 +194,21 @@ typedef struct {
     char note[96];
 } Choice;
 
-enum { EV_FATE, EV_EDUCATION, EV_ILLNESS, EV_PROPOSAL, EV_STRIKE, EV_FESTIVAL, EV_PRODIGY, EV_INVENTOR, EV_ANCESTOR, EV_COUNT };
+enum { EV_FATE, EV_EDUCATION, EV_ILLNESS, EV_PROPOSAL, EV_STRIKE, EV_FESTIVAL, EV_PRODIGY, EV_INVENTOR, EV_ANCESTOR, EV_COUNCIL, EV_COUNT };
+
+/* A motion before the council and how every member will vote. */
+enum { VOTE_AGAINST = -1, VOTE_ABSTAIN = 0, VOTE_FOR = 1 };
+typedef struct {
+    int8_t law, option;
+    /* The faction proposing it. */
+    int8_t proposer;
+    int8_t player_seats;
+    struct {
+        int8_t vote;
+        bool wavering;
+        int8_t seats; /* 0: not voting */
+    } votes[FACTION_MAX];
+} Motion;
 
 typedef struct {
     int id;
@@ -195,6 +222,8 @@ typedef struct {
     int choice_count;
     /* A proposal's suitor, who joins the family if accepted. */
     Person suitor;
+    /* The council's motion. */
+    Motion motion;
 } PendingEvent;
 
 #define EVENT_QUEUE 6
@@ -243,6 +272,13 @@ typedef struct {
     int chronicle_start, chronicle_count;
     bool over;
     char over_reason[160];
+
+    /* The option in force for each law. */
+    int8_t laws[LAW_COUNT];
+    /* What each faction thinks of each other one, before beliefs lean it: [from][to], -100 to 100. */
+    int8_t opinion[FACTION_MAX][FACTION_MAX];
+    /* Your motion for the next session, or law -1. */
+    int8_t proposal_law, proposal_option;
 } Game;
 
 /* --- Setting up ----------------------------------------------------------- */
@@ -469,6 +505,32 @@ void rival_family_season(Game *g, int f);
 
 /* A house's moves for the season, made with the same actions as the player's. */
 void ai_moves(Game *g, int f);
+
+/* --- The council and opinion (council.c) ------------------------------------------------ */
+
+/* What one faction thinks of another: what happened between them, leaned by how their heads' beliefs sit. */
+int opinion_of(const Game *g, int from, int to);
+void shift_opinion(Game *g, int from, int to, int delta);
+/* "friendly", "warm", "neutral", "cold", "hostile" */
+const char *opinion_word(int n);
+/* Council seats: 1, plus wealth, land and influence, less a scandal; 0 outside the federation. */
+int seats_of(const Game *g, int f);
+int total_seats(const Game *g);
+/* Influence a house earns a season. */
+int influence_income(const Game *g, int f);
+/* How much a faction's head likes a law's option. */
+int law_preference(const Game *g, int f, int law, int option);
+/* Turn of the next council session. */
+int next_session(int turn);
+/* Why you can't put this change to the council now, or NULL. */
+const char *can_propose(const Game *g, int law, int option);
+const char *do_propose(Game *g, int law, int option);
+/* Opinion drifts, influence and dividends, then the council's spring session. News goes into the report. */
+void politics_season(Game *g, SeasonReport *rep);
+/* Seats for and against with your vote and, when lobbying, the waverers on your side. */
+void tally_motion(const Motion *m, int yours, bool lobby, int *for_seats, int *against_seats);
+/* A house's memory of you on a new head: half kept, coloured by the new head's belief. */
+void opinion_on_succession(Game *g, int f);
 
 /* --- Event cards (events.c) -------------------------------------------------------- */
 

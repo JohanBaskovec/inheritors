@@ -43,6 +43,8 @@ enum {
     A_EVENTS_CLOSE,
     A_HOUSE,
     A_HOUSE_CLOSE,
+    /* arg: law * 4 + option */
+    A_PROPOSE,
 };
 
 /* Market order buttons pack the good, side, field and step into one number. */

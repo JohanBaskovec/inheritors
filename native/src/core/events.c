@@ -309,6 +309,15 @@ void describe_effect(const Game *g, const PendingEvent *e, const Effect *x, char
         break;
     case EF_DIE: snprintf(out, n, "%s dies", who_name(g, x->who)); break;
     case EF_MARRY: snprintf(out, n, "%s marries %s", who_name(g, x->who), e ? e->suitor.name : "someone"); break;
+    case EF_INFLUENCE: snprintf(out, n, "%s influence", s); break;
+    case EF_OPINION: snprintf(out, n, "%s opinion %s", x->who >= 0 && x->who < g->faction_count ? g->factions[x->who].name : "A house", s); break;
+    case EF_LAW: {
+        char option[32];
+        snprintf(option, sizeof option, "%s", LAWS[x->what].options[x->amount].name);
+        if (option[0] >= 'A' && option[0] <= 'Z') option[0] = (char)(option[0] + 32);
+        snprintf(out, n, "%s becomes %s", LAWS[x->what].name, option);
+        break;
+    }
     default: break;
     }
 }
@@ -316,8 +325,11 @@ void describe_effect(const Game *g, const PendingEvent *e, const Effect *x, char
 void describe_choice(const Game *g, const PendingEvent *e, const Choice *c, char *out, int n) {
     out[0] = 0;
     char line[160];
+    /* A council vote leads with its outcome; the law it changes is in that line. */
+    bool council = e && e->def == EV_COUNCIL;
+    if (council && c->note[0]) snprintf(out, n, "%s", c->note);
     for (int k = 0; k < c->effect_count; k++) {
-        if (c->effects[k].branch != BRANCH_ALWAYS) continue;
+        if (c->effects[k].branch != BRANCH_ALWAYS || (council && c->effects[k].kind == EF_LAW)) continue;
         describe_effect(g, e, &c->effects[k], line, sizeof line);
         if (!line[0]) continue;
         int len = (int)strlen(out);
@@ -327,7 +339,7 @@ void describe_choice(const Game *g, const PendingEvent *e, const Choice *c, char
         int len = (int)strlen(out);
         snprintf(out + len, n - len, "%s%d%% chance: %s; otherwise %s", len ? " \xc2\xb7 " : "", c->percent, c->success, c->failure);
     }
-    if (c->note[0]) {
+    if (c->note[0] && !council) {
         int len = (int)strlen(out);
         snprintf(out + len, n - len, "%s%s", len ? " \xc2\xb7 " : "", c->note);
     }
@@ -337,13 +349,23 @@ const char *choice_blocked(const Game *g, int choice) {
     static char why[96];
     if (!g->event_count || choice < 0 || choice >= g->events[0].choice_count) return "That choice is no longer open";
     const Choice *c = &g->events[0].choices[choice];
-    int cost = 0;
-    for (int k = 0; k < c->effect_count; k++)
-        if (c->effects[k].kind == EF_CREDITS && c->effects[k].amount < 0) cost -= c->effects[k].amount;
+    int cost = 0, influence = 0;
+    bool upload = false;
+    for (int k = 0; k < c->effect_count; k++) {
+        const Effect *x = &c->effects[k];
+        if (x->kind == EF_CREDITS && x->amount < 0) cost -= x->amount;
+        if (x->kind == EF_INFLUENCE && x->amount < 0) influence -= x->amount;
+        upload |= x->kind == EF_FATE && x->what == FATE_UPLOADED;
+    }
     if (cost > player_c(g)->credits) {
         snprintf(why, sizeof why, "Costs %d credits, you have %d", cost, player_c(g)->credits);
         return why;
     }
+    if (influence > player_c(g)->influence) {
+        snprintf(why, sizeof why, "Needs %d influence, you have %d", influence, player_c(g)->influence);
+        return why;
+    }
+    if (upload && g->laws[LAW_AI] == AI_BANNED) return "The council has banned uploads";
     return NULL;
 }
 
@@ -410,6 +432,18 @@ static void apply(Game *g, PendingEvent *e, const Choice *ch) {
                 add_chronicle(g, "%s married %s.", name, other);
             }
             break;
+        case EF_INFLUENCE: me->influence = imax(0, me->influence + x->amount); break;
+        case EF_OPINION: shift_opinion(g, x->who, g->player, x->amount); break;
+        case EF_LAW: {
+            g->laws[x->what] = (int8_t)x->amount;
+            char law[32], option[32];
+            snprintf(law, sizeof law, "%s", LAWS[x->what].name);
+            snprintf(option, sizeof option, "%s", LAWS[x->what].options[x->amount].name);
+            law[0] = (char)(law[0] + 32);
+            if (option[0] >= 'A' && option[0] <= 'Z') option[0] = (char)(option[0] + 32);
+            add_chronicle(g, "The council voted: %s is now %s.", law, option);
+            break;
+        }
         default: break;
         }
     }

@@ -111,7 +111,6 @@
 #define GROWTH_UNTIL 50
 #define MAX_SKILL 20
 #define UPLOAD_COST 250
-#define ADVISOR_SHARE 0.5
 #define BUILD_DISCOUNT_PER_INDUSTRY 0.02
 #define BUILD_DISCOUNT_MAX 0.3
 #define PRICE_EDGE_PER_TRADE 0.01
@@ -157,5 +156,27 @@
 #define AI_SURVEY_MARGIN 150
 #define AI_EXTRACTOR_MARGIN 100
 #define RANDOM_EVENT_CHANCE 0.3
+
+/* --- Influence and the council (src/data/politics.ts) -------------------------------------- */
+
+#define INFLUENCE_START 5
+#define INFLUENCE_BASE 1
+#define INFLUENCE_PER_DIPLOMACY 5 /* one more a season per this many points of the head's diplomacy */
+#define INFLUENCE_PER_HALL 1      /* a season, for each hall taken from another house */
+#define INFLUENCE_MAX 50
+#define SEAT_CAP 8
+#define CREDITS_PER_SEAT 1500
+#define LAND_PER_SEAT 40
+#define INFLUENCE_PER_SEAT 15
+#define SCANDAL_SEATS 1
+#define SESSION_EVERY 4         /* the council meets every spring from year 2 */
+#define PROPOSE_COST 10
+#define LOBBY_COST 6
+#define AI_PROPOSE_ABOVE 10     /* a house proposes once it can spend this much influence */
+#define WAVER_BELOW 8           /* votes this close to undecided can be lobbied */
+#define OPINION_PROPOSER 5      /* voting with or against the house that proposed */
+#define OPINION_CARES 3         /* ...or a house that cares strongly about the law */
+#define BELIEF_LEAN 15          /* how far shared or opposed beliefs move one head's view of another house */
+#define OPINION_KEPT_ON_SUCCESSION 0.5
 
 #endif

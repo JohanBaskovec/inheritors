@@ -57,17 +57,43 @@ const int GENE_RANGES[GENE_COUNT] = {[GENE_SKIN] = 6, [GENE_HAIR] = 7, [GENE_STY
 #define OPP(x) (1u << (x))
 
 const AgendaDef AGENDAS[AGENDA_COUNT] = {
-    [AG_INDUSTRIALISTS] = {"Industrialists", "Wants free markets and free machines.", 0.3, 0.4, {PROD_ALLOY, PROD_PARTS}, 2, OPP(AG_STEWARDS)},
+    [AG_INDUSTRIALISTS] = {"Industrialists", "Wants free markets and free machines.", 0.3, 0.4, {PROD_ALLOY, PROD_PARTS}, 2, OPP(AG_STEWARDS), {{2, 0, -2}, {2, -1, -2}, {1, 0, 0}, {1, 0, 0}, {1, 0}}},
     [AG_STEWARDS] = {"Stewards", "Wants a careful colony: fewer machines, no wars of choice.", 0.12, 0.2, {PROD_FOOD, PROD_ALLOY}, 2,
-                     OPP(AG_INDUSTRIALISTS) | OPP(AG_MILITARISTS)},
-    [AG_TECHNOCRATS] = {"Technocrats", "Wants machines and minds set free.", 0.2, 0.5, {PROD_ALLOY, PROD_PARTS}, 2, OPP(AG_TRADITIONALISTS)},
+                     OPP(AG_INDUSTRIALISTS) | OPP(AG_MILITARISTS), {{0, 1, 0}, {-1, 2, 1}, {0, 1, 0}, {0, 2, 1}, {2, -2}}},
+    [AG_TECHNOCRATS] = {"Technocrats", "Wants machines and minds set free.", 0.2, 0.5, {PROD_ALLOY, PROD_PARTS}, 2, OPP(AG_TRADITIONALISTS), {{0, 1, 0}, {2, 0, -2}, {2, 0, -2}, {2, 0, -2}, {0, 0}}},
     [AG_MILITARISTS] = {"Militarists", "Wants a strong council treasury and the right to fight.", 0.6, 0.3, {PROD_ALLOY}, 1,
-                        OPP(AG_MERCHANTS) | OPP(AG_STEWARDS)},
+                        OPP(AG_MERCHANTS) | OPP(AG_STEWARDS), {{-1, 0, 1}, {0, 1, 0}, {0, 0, 1}, {0, 2, 0}, {-1, 2}}},
     [AG_MERCHANTS] = {"Merchants", "Wants low taxes, open trade and peace that keeps it flowing.", 0.17, 0.55, {PROD_FOOD, PROD_PARTS}, 2,
-                      OPP(AG_MILITARISTS)},
+                      OPP(AG_MILITARISTS), {{2, -1, -2}, {1, 0, 0}, {1, 0, 0}, {0, 0, 0}, {1, -1}}},
     [AG_TRADITIONALISTS] = {"Traditionalists", "Wants the dead left dead and the living in charge.", 0.35, 0.3, {PROD_ALLOY, PROD_FOOD}, 2,
-                            OPP(AG_TECHNOCRATS)},
+                            OPP(AG_TECHNOCRATS), {{0, 2, 0}, {0, 1, 0}, {-1, 0, 2}, {-2, 0, 2}, {0, 0}}},
 };
+
+const LawDef LAWS[LAW_COUNT] = {
+    [LAW_TAX] = {"Trade tax", 3,
+                 {{"No tax", "Market sales are untaxed."},
+                  {"Tithe", "10% of market sales go to the council, which pays each house 6 credits a season per seat."},
+                  {"Heavy levy", "20% of market sales go to the council, which pays each house 12 credits a season per seat."}}},
+    [LAW_ROBOTICS] = {"Robotics", 3,
+                      {{"Free", "Automation is unrestricted."},
+                       {"Licensed", "Automation upgrades cost 50% more credits."},
+                       {"Banned", "No automated buildings: they run as mechanized."}}},
+    [LAW_AI] = {"Rights of AIs", 3,
+                {{"Advisors", "Uploaded minds advise with half their skills."},
+                 {"Restricted", "Uploaded minds advise with a quarter of their skills."},
+                 {"Banned", "No uploads; uploaded minds fall silent."}}},
+    [LAW_UNDYING] = {"Rights of the undying", 3,
+                     {{"Full rights", "Robot-bodied ancestors may lead a house, command armies and marry."},
+                      {"Limited", "The undying may not lead a house: a robot head hands power to the heir."},
+                      {"None", "No new robot bodies; the undying may not lead a house or command armies."}}},
+    [LAW_WAR] = {"Right of war", 2,
+                 {{"Claims only", "A house may only declare war where it holds a claim."},
+                  {"Open", "Any house may declare war, at a cost in influence and goodwill."}}},
+};
+const double LAW_TAX_RATE[LAW_OPTIONS] = {0, 0.1, 0.2};
+const int LAW_DIVIDEND_PER_SEAT[LAW_OPTIONS] = {0, 6, 12};
+const double LAW_UPGRADE_FACTOR[LAW_OPTIONS] = {1, 1.5, 1};
+const double LAW_ADVISOR_SHARE[LAW_OPTIONS] = {0.5, 0.25, 0};
 
 const TemperDef TEMPER = {
     .aggression = {[TR_RUTHLESS] = 0.2, [TR_AMBITIOUS] = 0.15, [TR_PARANOID] = 0.1, [TR_KIND] = -0.15, [TR_CONTENT] = -0.1, [TR_CAUTIOUS] = -0.1,

@@ -630,6 +630,12 @@ static void report(App *a, float max_h) {
             heading(ui, "The family");
             for (int k = 0; k < r->family_count; k++) text(ui, ui_str(ui, "%s", r->family[k]), FONT_BODY, COLOR_TEXT);
         }
+        if (r->politics_count || r->influence) {
+            divider(ui);
+            heading(ui, "The council");
+            for (int k = 0; k < r->politics_count; k++) text(ui, ui_str(ui, "%s", r->politics[k]), FONT_BODY, COLOR_TEXT);
+            if (r->influence) row2(ui, CLAY_STRING("Influence"), ui_str(ui, "%s, now %d", signed_num(ui, r->influence), g->factions[g->player].influence), COLOR_TEXT);
+        }
         divider(ui);
         heading(ui, "Colonists");
         const typeof(r->colonists) *c = &r->colonists;
@@ -951,6 +957,24 @@ static void portrait_with_name(App *a, const Person *c, float size, bool bold) {
     }
 }
 
+/* How each member will vote on a motion, before you have your say. */
+static void council_votes(App *a, const Motion *m) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    static const char *VOTE[] = {"against", "abstains", "for"};
+    for (int f = 0; f < FACTION_MAX; f++) {
+        if (!m->votes[f].seats) continue;
+        int v = m->votes[f].vote;
+        bool w = m->votes[f].wavering && f != m->proposer;
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) { text(ui, ui_str(ui, "%s", g->factions[f].name), FONT_SMALL, g->factions[f].color); }
+            text(ui, ui_str(ui, "%d seat%s" DOT "%s%s", m->votes[f].seats, m->votes[f].seats == 1 ? "" : "s", VOTE[v + 1], w ? ", wavering" : ""), FONT_SMALL,
+                 v > 0 ? COLOR_GOOD : v < 0 ? COLOR_BAD : COLOR_MUTED);
+        }
+    }
+    if (m->player_seats) text(ui, ui_str(ui, "Your house has %d seat%s.", m->player_seats, m->player_seats == 1 ? "" : "s"), FONT_SMALL, COLOR_MUTED);
+}
+
 static void event_card(App *a, float max_h) {
     Ui *ui = &a->ui;
     Game *g = a->game;
@@ -993,6 +1017,7 @@ static void event_card(App *a, float max_h) {
             for (int s = 0; s < SKILL_COUNT; s++) snprintf(buf + strlen(buf), sizeof buf - strlen(buf), "%s%s %d", s ? DOT : "", SKILLS[s].name, skills[s]);
             text(ui, ui_str(ui, "%s", buf), FONT_SMALL, COLOR_MUTED);
         }
+        if (e->def == EV_COUNCIL) council_votes(a, &e->motion);
         for (int k = 0; k < e->choice_count; k++) choice_button(a, k);
     }
 }
@@ -1045,16 +1070,64 @@ static void stat(App *a, const char *value, const char *label) {
     }
 }
 
+/* "Backed by Volkov, Takeda. Opposed by Ferreira." */
+static const char *supporters(App *a, int law, int option) {
+    Game *g = a->game;
+    char fans[160] = "", foes[160] = "";
+    for (int f = 0; f < g->faction_count; f++) {
+        if (f == g->player || !g->factions[f].used || g->factions[f].gone) continue;
+        int p = law_preference(g, f, law, option);
+        const char *name = g->factions[f].name + (strncmp(g->factions[f].name, "House ", 6) == 0 ? 6 : 0);
+        char *to = p > 0 ? fans : p < 0 ? foes : NULL;
+        if (to) snprintf(to + strlen(to), 160 - strlen(to), "%s%s", to[0] ? ", " : "", name);
+    }
+    return ui_str(&a->ui, "%s%s%s%s%s%s", fans[0] ? "Backed by " : "", fans, fans[0] ? ". " : "", foes[0] ? "Opposed by " : "", foes, foes[0] ? "." : "").chars;
+}
+
+static void council(App *a) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    const Faction *me = player_c(g);
+    text(ui, CLAY_STRING("The council"), FONT_TITLE, COLOR_TEXT);
+    int session = next_session(g->turn);
+    CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
+        stat(a, ui_str(ui, "%d/%d", seats_of(g, g->player), total_seats(g)).chars, "your seats");
+        stat(a, ui_str(ui, "%d (+%d)", me->influence, influence_income(g, g->player)).chars, "influence");
+        stat(a, ui_str(ui, "%s, year %d", season_name(session), year_of(session)).chars, "next session");
+    }
+    text(ui, ui_str(ui, "Seats come from credits, land and influence (up to %d). Every spring the council votes on one law. Proposing a change costs %d influence; lobbying wavering houses during a vote costs %d.", SEAT_CAP, PROPOSE_COST, LOBBY_COST), FONT_SMALL, COLOR_MUTED);
+    if (g->proposal_law >= 0)
+        text(ui, ui_str(ui, "Your motion at the next session: %s: %s.", LAWS[g->proposal_law].name, LAWS[g->proposal_law].options[g->proposal_option].name), FONT_BODY, COLOR_AMBER);
+    else if (me->influence < PROPOSE_COST)
+        text(ui, ui_str(ui, "You need %d influence to propose a change; you have %d.", PROPOSE_COST, me->influence), FONT_SMALL, COLOR_MUTED);
+    for (int l = 0; l < LAW_COUNT; l++) {
+        const LawDef *law = &LAWS[l];
+        int now = g->laws[l];
+        gap(ui, 4);
+        text(ui, ui_str(ui, "%s", law->name), FONT_BOLD, COLOR_TEXT);
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
+            for (int o = 0; o < law->option_count; o++) {
+                if (o == now) button(a, ui_str(ui, "%s", law->options[o].name), A_NONE, 0, true, BTN_PRIMARY);
+                else button(a, ui_str(ui, "%s", law->options[o].name), A_PROPOSE, l * 4 + o, !can_propose(g, l, o), BTN_NORMAL);
+            }
+        }
+        text(ui, ui_str(ui, "%s %s", law->options[now].effect, supporters(a, l, now)), FONT_SMALL, COLOR_MUTED);
+    }
+}
+
 static void houses(App *a, float max_h) {
     Ui *ui = &a->ui;
     Game *g = a->game;
     SHEET_BEGIN(a, "Houses", max_h) {
+        council(a);
+        divider(ui);
         text(ui, CLAY_STRING("The founding houses"), FONT_TITLE, COLOR_TEXT);
         text(ui, CLAY_STRING("Four rival houses landed with yours. Each builds, trades and grows by the same rules, and acts as its head does: what it stands for and how readily it arms or schemes come from who leads it."), FONT_SMALL, COLOR_MUTED);
         for (int f = 0; f < g->faction_count; f++) {
             if (f == g->player || !g->factions[f].used || g->factions[f].gone) continue;
             const Faction *h = &g->factions[f];
             const Person *lead = head_of(g, f);
+            int o = opinion_of(g, f, g->player);
             Clay_ElementId bid = ui_add_button(ui, A_HOUSE, f, true);
             CLAY({.id = bid,
                   .layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .padding = CLAY_PADDING_ALL(ui_px(ui, 8)), .childGap = ui_px(ui, 10), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
@@ -1063,13 +1136,18 @@ static void houses(App *a, float max_h) {
                   .border = {.color = cc(h->color, 0.8f), .width = {3, 0, 0, 0, 0}}}) {
                 if (lead) portrait_of(a, lead, 52);
                 CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 2)}}) {
-                    text(ui, ui_str(ui, "%s", h->name), FONT_BOLD, h->color);
+                    CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
+                        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) { text(ui, ui_str(ui, "%s", h->name), FONT_BOLD, h->color); }
+                        text(ui, ui_str(ui, "%s %s", opinion_word(o), signed_num(ui, o)), FONT_SMALL, o >= 10 ? COLOR_GOOD : o <= -10 ? COLOR_BAD : COLOR_MUTED);
+                    }
                     if (lead) {
                         char temper[48];
                         temper_word(temper_aggression(lead), temper_cunning(lead), temper, sizeof temper);
                         text(ui, ui_str(ui, "%s" DOT "%s" DOT "%s", lead->name, AGENDAS[lead->belief].name, temper), FONT_SMALL, COLOR_MUTED);
                     }
-                    text(ui, ui_str(ui, "%d colonists" DOT "%d buildings" DOT "%s", h->population, buildings_of(g, f), wealth_word(h->credits)), FONT_SMALL, COLOR_MUTED);
+                    int seats = seats_of(g, f);
+                    text(ui, ui_str(ui, "%d colonists" DOT "%d buildings" DOT "%s" DOT "%d seat%s", h->population, buildings_of(g, f), wealth_word(h->credits), seats, seats == 1 ? "" : "s"),
+                         FONT_SMALL, COLOR_MUTED);
                 }
             }
         }
@@ -1099,8 +1177,13 @@ static void house_card(App *a, float max_h) {
             if (aff > 0) text(ui, CLAY_STRING("Its head shares your head's belief."), FONT_SMALL, COLOR_GOOD);
             if (aff < 0) text(ui, CLAY_STRING("Its head's belief is opposed to your head's."), FONT_SMALL, COLOR_BAD);
         }
+        int o = opinion_of(g, f, g->player);
         CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
+            stat(a, opinion_word(o), ui_str(ui, "opinion %s", signed_num(ui, o)).chars);
+            stat(a, ui_str(ui, "%d", seats_of(g, f)).chars, "council seats");
             stat(a, wealth_word(h->credits), "treasury");
+        }
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
             stat(a, ui_str(ui, "%d", h->population).chars, "colonists");
             stat(a, ui_str(ui, "%d", buildings_of(g, f)).chars, "buildings");
             stat(a, ui_str(ui, "%d", h->mood).chars, "mood");
@@ -1306,6 +1389,19 @@ void app_press(App *a, int action, int arg) {
         a->show_events = false;
         break;
     case A_HOUSE_CLOSE: a->house = -1; break;
+    case A_PROPOSE: {
+        push_undo(a);
+        const char *e = do_propose(g, arg / 4, arg % 4);
+        if (e) {
+            a->undo_count--;
+            snprintf(a->toast, sizeof a->toast, "%s", e);
+            break;
+        }
+        a->toast[0] = 0;
+        app_refresh(a);
+        app_save(a);
+        break;
+    }
     case A_MATCH: {
         push_undo(a);
         const char *e = do_seek_match(g, arg);

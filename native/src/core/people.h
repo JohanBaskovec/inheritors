@@ -79,6 +79,30 @@ extern const char *const HOUSE_NAMES[HOUSE_NAME_COUNT];
 /* A line of production a house builds its colony around. */
 enum { PROD_ALLOY, PROD_PARTS, PROD_FOOD, PROD_COUNT };
 
+/* The colony's laws, voted on by the council; option 0 is in force when a campaign starts. */
+typedef enum { LAW_TAX, LAW_ROBOTICS, LAW_AI, LAW_UNDYING, LAW_WAR, LAW_COUNT } LawId;
+#define LAW_OPTIONS 3
+enum { TAX_NONE, TAX_TITHE, TAX_LEVY };
+enum { ROBOTICS_FREE, ROBOTICS_LICENSED, ROBOTICS_BANNED };
+enum { AI_ADVISORS, AI_RESTRICTED, AI_BANNED };
+enum { UNDYING_FULL, UNDYING_LIMITED, UNDYING_NONE };
+enum { WAR_CLAIMS, WAR_OPEN };
+
+typedef struct {
+    const char *name;
+    int option_count;
+    struct {
+        const char *name;
+        const char *effect;
+    } options[LAW_OPTIONS];
+} LawDef;
+extern const LawDef LAWS[LAW_COUNT];
+/* What the options do, as numbers. */
+extern const double LAW_TAX_RATE[LAW_OPTIONS];
+extern const int LAW_DIVIDEND_PER_SEAT[LAW_OPTIONS];
+extern const double LAW_UPGRADE_FACTOR[LAW_OPTIONS];
+extern const double LAW_ADVISOR_SHARE[LAW_OPTIONS];
+
 typedef enum { AG_INDUSTRIALISTS, AG_STEWARDS, AG_TECHNOCRATS, AG_MILITARISTS, AG_MERCHANTS, AG_TRADITIONALISTS, AGENDA_COUNT } AgendaId;
 
 typedef struct {
@@ -90,6 +114,8 @@ typedef struct {
     int focus_count;
     /* Beliefs it can't stand, as a bit mask. */
     unsigned opposed;
+    /* How much it likes each option of each law. */
+    int8_t laws[LAW_COUNT][LAW_OPTIONS];
 } AgendaDef;
 
 extern const AgendaDef AGENDAS[AGENDA_COUNT];

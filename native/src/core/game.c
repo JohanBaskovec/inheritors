@@ -104,6 +104,8 @@ static void new_house(Game *g, int f, const char *name, uint32_t color, bool ai,
     h->mood = HOUSE_START_MOOD;
     h->capital = seat;
     h->head = -1;
+    h->influence = INFLUENCE_START;
+    h->member = true;
     /* Every house starts out selling its alloy, whatever the price. */
     h->orders[RES_ALLOY].sell = (OrderSide){true, 1, 0, 0};
     if (f >= g->faction_count) g->faction_count = f + 1;
@@ -201,6 +203,7 @@ void game_new(Game *g, uint32_t seed) {
     world_generate(&g->world, seed, MAP_WIDTH, MAP_HEIGHT);
     g->rng = seed ^ 0x9e3779b9u;
     g->player = 0;
+    g->proposal_law = -1;
     /* The houses of the campaign: names, beliefs and banners, shuffled. */
     int names[HOUSE_NAME_COUNT], beliefs[AGENDA_COUNT], colors[HOUSE_COLOR_COUNT];
     for (int k = 0; k < HOUSE_NAME_COUNT; k++) names[k] = k;
@@ -323,6 +326,8 @@ void recipe_for(const Game *g, int index, int building, int tier, int owner, Rec
     const World *w = &g->world;
     const Tile *tile = &w->tiles[index];
     const BuildingDef *def = &BUILDINGS[building];
+    /* With automation banned, automated buildings run as mechanized. */
+    if (tier == TIER_AUTOMATED && g->laws[LAW_ROBOTICS] == ROBOTICS_BANNED) tier = TIER_MECHANIZED;
     const TierDef *t = &TIERS[def->upgradable ? tier : TIER_MANUAL];
     memset(out, 0, sizeof *out);
     double richness = 1;

@@ -309,11 +309,12 @@ int spare_near(const Game *g, const Production *p, int index, int r) {
 
 int trade_price(const Market *m, int r) { return imax(1, (int)js_round(m->prices[r])); }
 
-/* The house's head's trade skill and the federation's tax come in later stages. */
+/* What a house gets for one unit: its head's trade skill, less the federation's trade tax on members. */
 int sell_price(const Game *g, int f, int market_price) {
     HouseEffects e;
     house_effects(g, f, &e);
-    return (int)js_round(market_price * e.sell_factor);
+    double tax = g->factions[f].member ? LAW_TAX_RATE[g->laws[LAW_TAX]] : 0;
+    return (int)js_round(market_price * e.sell_factor * (1 - tax));
 }
 
 int buy_price(const Game *g, int f, int market_price) {
@@ -712,6 +713,7 @@ void end_turn(Game *g) {
     family_season(g, rep);
     for (int f = 0; f < g->faction_count; f++)
         if (f != g->player) rival_family_season(g, f);
+    politics_season(g, rep);
     if (!g->over) roll_random_event(g);
     rep->credits_after = player(g)->credits;
     g->report = *rep;

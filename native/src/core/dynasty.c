@@ -56,20 +56,20 @@ void house_effects(const Game *g, int f, HouseEffects *e) {
         effective_skills(h, e->skills);
         for (int t = 0; t < TRAIT_COUNT; t++)
             if (has_trait(h, t)) e->mood += TRAITS[t].mood;
-        /* Uploaded ancestors advise with half their skills. */
+        /* Uploaded ancestors advise with a share of their skills, as the council's law allows. */
         for (int k = 0; k < g->people_count; k++) {
             const Person *a = &g->people[k];
             if (a->household != f || a->fate != FATE_UPLOADED) continue;
             int as[SKILL_COUNT];
             effective_skills(a, as);
-            for (int s = 0; s < SKILL_COUNT; s++) e->skills[s] += (int)floor(as[s] * ADVISOR_SHARE);
+            for (int s = 0; s < SKILL_COUNT; s++) e->skills[s] += (int)floor(as[s] * LAW_ADVISOR_SHARE[g->laws[LAW_AI]]);
         }
     }
     double trade = fmin(PRICE_EDGE_MAX, e->skills[SK_TRADE] * PRICE_EDGE_PER_TRADE);
     e->build_factor = 1 - fmin(BUILD_DISCOUNT_MAX, e->skills[SK_INDUSTRY] * BUILD_DISCOUNT_PER_INDUSTRY);
     e->sell_factor = 1 + trade;
     e->buy_factor = 1 - trade;
-    e->upgrade_factor = 1 - fmin(UPGRADE_DISCOUNT_MAX, e->skills[SK_SCIENCE] * UPGRADE_DISCOUNT_PER_SCIENCE);
+    e->upgrade_factor = (1 - fmin(UPGRADE_DISCOUNT_MAX, e->skills[SK_SCIENCE] * UPGRADE_DISCOUNT_PER_SCIENCE)) * LAW_UPGRADE_FACTOR[g->laws[LAW_ROBOTICS]];
 }
 
 /* --- The chronicle ---------------------------------------------------------------------- */
@@ -549,6 +549,8 @@ static void succeed(Game *g, int f, int dead) {
         if (heir < 0) return;
     }
     house->head = heir;
+    /* A house's memory fades with the head who held it. */
+    opinion_on_succession(g, f);
     const Person *d = &g->people[dead], *h = &g->people[heir];
     char dname[48], hname[48], temper[48], turn[96];
     full_name(g, d, dname, sizeof dname);

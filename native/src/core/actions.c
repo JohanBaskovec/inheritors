@@ -207,6 +207,7 @@ const char *can_upgrade(const Game *g, int index, int f) {
     if (tile(g, index)->owner != f) return "Not yours";
     int credits, parts;
     if (!upgrade_cost(g, index, &credits, &parts)) return "Cannot be upgraded further";
+    if (tile(g, index)->tier + 1 == TIER_AUTOMATED && g->laws[LAW_ROBOTICS] == ROBOTICS_BANNED) return "The council has banned automation";
     const char *e = afford(g, f, credits);
     if (e) return e;
     int have = parts_near(g, index, scratch_production());
