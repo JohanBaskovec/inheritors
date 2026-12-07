@@ -8,10 +8,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "people.h"
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 1
+#define SAVE_VERSION 2
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -19,6 +20,8 @@
 #define REPORT_STOPS 32
 #define REPORT_REASON 64
 #define REPORT_FREIGHT 8
+#define REPORT_NEWS 12
+#define NEWS_LEN 160
 
 /* One side of a standing market order, carried out by trade depots each
  * season: buying before anyone works, selling after. */
@@ -73,6 +76,9 @@ typedef struct {
         int roads, used, capacity;
     } freight[REPORT_FREIGHT];
     int freight_count;
+    /* The family's season: deaths, births, a new head. */
+    char family[REPORT_NEWS][NEWS_LEN];
+    int family_count;
 } SeasonReport;
 
 /* A player in the world. Every faction of a kind runs the same rules; the
@@ -94,7 +100,109 @@ typedef struct {
     uint8_t built[BUILT_MAX];
     int built_count;
     int salvaged;
+    /* The person who heads it, or -1. */
+    int head;
 } Faction;
+
+/* --- People ------------------------------------------------------------------- */
+
+#define PEOPLE_MAX 160
+#define NOBODY (-1)
+#define NOT_DEAD (-32768)
+/* Whose blood: a faction index, or the colony's notable families. */
+#define HOUSE_COLONY (-2)
+
+enum { FATE_NONE, FATE_GONE, FATE_UPLOADED };
+enum { SEX_F, SEX_M };
+
+/* A person, by index in Game.people; nobody is ever removed. */
+typedef struct {
+    char name[16];
+    uint8_t sex;
+    uint8_t fate;
+    int8_t house;     /* faction of the blood, or HOUSE_COLONY */
+    int8_t household; /* faction whose household they belong to, or -1 */
+    int16_t born;     /* turn of birth, negative before landing */
+    int16_t died;     /* NOT_DEAD while alive */
+    uint32_t traits;  /* bit per TraitId */
+    int8_t skills[SKILL_COUNT];
+    int16_t parents[2];
+    int16_t spouse;
+    bool educated;
+    int8_t education; /* EDUCATION index, or -1 */
+    uint8_t genes[GENE_COUNT];
+} Person;
+
+static inline bool has_trait(const Person *c, int t) { return (c->traits >> t) & 1; }
+static inline bool alive(const Person *c) { return c->died == NOT_DEAD; }
+
+/* --- Event cards ----------------------------------------------------------------- */
+
+/* What a choice does. Effects are data so a card can show them before the
+ * player picks; random outcomes are rolled when the card is made. */
+enum {
+    EF_CREDITS,    /* amount */
+    EF_MOOD,       /* amount */
+    EF_GOODS,      /* res, amount */
+    EF_SKILL,      /* who, skill, amount */
+    EF_TRAIT,      /* who, trait */
+    EF_EDUCATE,    /* who, path */
+    EF_FATE,       /* who, fate */
+    EF_DIE,        /* who */
+    EF_MARRY,      /* who: weds the card's suitor */
+    EF_CHRONICLE,  /* the choice's note goes into the chronicle */
+};
+
+/* Effects can depend on the choice's roll. */
+enum { BRANCH_ALWAYS, BRANCH_SUCCESS, BRANCH_FAILURE };
+
+typedef struct {
+    uint8_t kind;
+    uint8_t branch;
+    int16_t who;
+    int16_t what; /* skill, trait, resource, path or fate */
+    int32_t amount;
+} Effect;
+
+#define CHOICE_EFFECTS 6
+#define EVENT_CHOICES 6
+
+typedef struct {
+    char label[48];
+    Effect effects[CHOICE_EFFECTS];
+    int effect_count;
+    /* A chance: success if roll < percent / 100. 0: none. */
+    int percent;
+    double roll;
+    char success[64], failure[64];
+    /* Shown with the effects. */
+    char note[96];
+} Choice;
+
+enum { EV_FATE, EV_EDUCATION, EV_ILLNESS, EV_PROPOSAL, EV_STRIKE, EV_FESTIVAL, EV_PRODIGY, EV_INVENTOR, EV_ANCESTOR, EV_COUNT };
+
+typedef struct {
+    int id;
+    int def;
+    int subject;
+    /* Succession: the new head. */
+    int heir;
+    char title[64];
+    char text[360];
+    Choice choices[EVENT_CHOICES];
+    int choice_count;
+    /* A proposal's suitor, who joins the family if accepted. */
+    Person suitor;
+} PendingEvent;
+
+#define EVENT_QUEUE 6
+#define CHRONICLE_MAX 160
+#define CHRONICLE_LEN 160
+
+typedef struct {
+    int turn;
+    char text[CHRONICLE_LEN];
+} ChronicleEntry;
 
 typedef struct {
     /* Current price of each good (fractional; trades use the rounded value). */
@@ -121,6 +229,18 @@ typedef struct {
     /* The player's last season. */
     SeasonReport report;
     bool has_report;
+
+    Person people[PEOPLE_MAX];
+    int people_count;
+    /* Waiting cards, oldest first: they stop the game until answered. */
+    PendingEvent events[EVENT_QUEUE];
+    int event_count;
+    int next_event_id;
+    /* Oldest first, as a ring. */
+    ChronicleEntry chronicle[CHRONICLE_MAX];
+    int chronicle_start, chronicle_count;
+    bool over;
+    char over_reason[160];
 } Game;
 
 /* --- Setting up ----------------------------------------------------------- */
@@ -272,6 +392,8 @@ const char *can_build(const Game *g, int index, int building, int f);
 const char *do_build(Game *g, int index, int building, int f);
 
 int road_price(const Game *g, int index, int f);
+/* A road or rail's own cost, after the head's discount. */
+int road_cost(const Game *g, int road, int f);
 const char *can_build_road(const Game *g, int index, int f);
 const char *do_build_road(Game *g, int index, int f);
 const char *can_upgrade_road(const Game *g, int index, int f);
@@ -295,5 +417,52 @@ const char *do_claim(Game *g, int index, int f);
 const char *can_pause(const Game *g, int index, int f);
 const char *do_set_paused(Game *g, int index, bool paused, int f);
 void do_set_order(Game *g, int r, MarketOrder order, int f);
+
+/* --- The dynasty (dynasty.c) ------------------------------------------------------ */
+
+/* Seats a random founding family as faction f's household; its first member heads it. */
+void found_family(Game *g, int f);
+int age_of(const Person *c, int turn);
+/* "Mara Varga": the given name and the house's family name. */
+void full_name(const Game *g, const Person *c, char *out, int n);
+const char *family_name(const Game *g, int house);
+void effective_skills(const Person *c, int out[SKILL_COUNT]);
+/* The next head when `dead` dies, or -1. */
+int find_heir(const Game *g, int dead);
+void add_chronicle(Game *g, const char *fmt, ...);
+const ChronicleEntry *chronicle_at(const Game *g, int k);
+/* The faction's head, or NULL. */
+const Person *head_of(const Game *g, int f);
+
+/* What the head of the house (helped by uploaded ancestors) does for the colony. */
+typedef struct {
+    int skills[SKILL_COUNT];
+    double build_factor, sell_factor, buy_factor, upgrade_factor;
+    int mood;
+} HouseEffects;
+void house_effects(const Game *g, int f, HouseEffects *out);
+
+/* Deaths, births and birthdays for the player's family; news goes into the report. */
+void family_season(Game *g, SeasonReport *rep);
+/* Announces a family death, settles succession and asks what becomes of an adult. */
+void handle_death(Game *g, int who, SeasonReport *rep);
+/* Adds a person; returns their index, or -1 if the book is full. */
+int add_person(Game *g, const Person *c);
+/* A possible spouse for a family member, from the colony's notable families. */
+void suitor_for(Game *g, int who, Person *out);
+
+/* --- Event cards (events.c) -------------------------------------------------------- */
+
+void roll_random_event(Game *g);
+PendingEvent *queue_event(Game *g, int def, int subject);
+/* One line for an effect, or empty if it says nothing worth showing. */
+void describe_effect(const Game *g, const PendingEvent *e, const Effect *x, char *out, int n);
+/* All a choice does, as one line. */
+void describe_choice(const Game *g, const PendingEvent *e, const Choice *c, char *out, int n);
+const char *choice_blocked(const Game *g, int choice);
+/* Answers the first waiting card. */
+const char *resolve_event(Game *g, int choice);
+const char *can_seek_match(const Game *g, int who);
+const char *do_seek_match(Game *g, int who);
 
 #endif

@@ -1,5 +1,6 @@
 /* Setting up a campaign, and the rules about land, sight and the ground. */
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -94,13 +95,14 @@ static void new_house(Game *g, int f, const char *name, uint32_t color, bool ai,
     Faction *h = &g->factions[f];
     memset(h, 0, sizeof *h);
     h->used = true;
-    strncpy(h->name, name, NAME_LEN - 1);
+    snprintf(h->name, NAME_LEN, "%s", name);
     h->color = color;
     h->ai = ai;
     h->credits = HOUSE_START_CREDITS;
     h->population = HOUSE_START_POPULATION;
     h->mood = HOUSE_START_MOOD;
     h->capital = seat;
+    h->head = -1;
     /* Every house starts out selling its alloy, whatever the price. */
     h->orders[RES_ALLOY].sell = (OrderSide){true, 1, 0, 0};
     if (f >= g->faction_count) g->faction_count = f + 1;
@@ -122,7 +124,14 @@ void game_new(Game *g, uint32_t seed) {
     world_generate(&g->world, seed, MAP_WIDTH, MAP_HEIGHT);
     g->rng = seed ^ 0x9e3779b9u;
     g->player = 0;
-    new_house(g, 0, "Your house", 0xffb347, false, g->world.landing);
+    char name[NAME_LEN];
+    snprintf(name, sizeof name, "House %s", HOUSE_NAMES[(int)floor(game_rand(g) * HOUSE_NAME_COUNT) % HOUSE_NAME_COUNT]);
+    new_house(g, 0, name, 0xffb347, false, g->world.landing);
+    found_family(g, 0);
+    const Person *h = head_of(g, 0);
+    char head[48];
+    full_name(g, h, head, sizeof head);
+    add_chronicle(g, "%s landed on %s with the family and %d colonists.", head, g->world.planet, HOUSE_START_POPULATION);
     int seats[FACTION_MAX];
     for (int f = 0; f < g->faction_count; f++) seats[f] = g->factions[f].capital;
     place_deposits(&g->world, seats, g->faction_count);

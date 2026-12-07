@@ -116,7 +116,9 @@ static void top_bar(App *a, int top) {
             }
             button(a, CLAY_STRING("Menu"), A_MENU, 0, true, BTN_QUIET);
             button(a, CLAY_STRING("Undo"), A_UNDO, 0, a->undo_count > 0, BTN_NORMAL);
-            button(a, CLAY_STRING("End turn"), A_END_TURN, 0, true, BTN_PRIMARY);
+            if (g->over) button(a, CLAY_STRING("Line ended"), A_END_TURN, 0, false, BTN_PRIMARY);
+            else if (g->event_count) button(a, ui_str(ui, "Decide (%d)", g->event_count), A_END_TURN, 0, true, BTN_PRIMARY);
+            else button(a, CLAY_STRING("End turn"), A_END_TURN, 0, true, BTN_PRIMARY);
         }
         int homes = housing(g, g->player);
         int food = fc->stock_now[RES_FOOD], food_net = fc->net[RES_FOOD];
@@ -153,7 +155,7 @@ static void top_bar(App *a, int top) {
 
 static void bottom_nav(App *a, int bottom) {
     Ui *ui = &a->ui;
-    static const char *NAMES[TAB_COUNT] = {"World", "Industry", "Market"};
+    static const char *NAMES[TAB_COUNT] = {"World", "Industry", "Market", "Family"};
     Clay_ElementId id = CLAY_ID("Nav");
     ui_add_panel(ui, id);
     CLAY({.id = id,
@@ -619,6 +621,11 @@ static void report(App *a, float max_h) {
         if (amounts(buf, sizeof buf, r->wasted, true)) text(ui, ui_str(ui, "Stores full, lost %s.", buf), FONT_BODY, COLOR_BAD);
         for (int k = 0; k < r->stopped_count; k++)
             text(ui, ui_str(ui, "%s stopped: %s.", BUILDINGS[r->stopped[k].building].name, r->stopped[k].reason), FONT_BODY, COLOR_BAD);
+        if (r->family_count) {
+            divider(ui);
+            heading(ui, "The family");
+            for (int k = 0; k < r->family_count; k++) text(ui, ui_str(ui, "%s", r->family[k]), FONT_BODY, COLOR_TEXT);
+        }
         divider(ui);
         heading(ui, "Colonists");
         const typeof(r->colonists) *c = &r->colonists;
@@ -662,6 +669,343 @@ static void menu(App *a, float max_h) {
     }
 }
 
+/* --- The family ------------------------------------------------------------------------------ */
+
+static void portrait_of(App *a, const Person *c, float size) {
+    Ui *ui = &a->ui;
+    UiPortrait *up = ui_add_portrait(ui);
+    Clay_Sizing sz = {CLAY_SIZING_FIXED(ui_px(ui, size)), CLAY_SIZING_FIXED(ui_px(ui, size))};
+    if (!up) {
+        CLAY({.layout = {.sizing = sz}}) {}
+        return;
+    }
+    memcpy(up->p.genes, c->genes, sizeof up->p.genes);
+    up->p.sex = c->sex;
+    int age = age_of(c, a->game->turn);
+    up->p.age = (uint8_t)(age < 0 ? 0 : age > 255 ? 255 : age);
+    up->p.holo = c->fate == FATE_UPLOADED;
+    up->p.gone = !alive(c) && !up->p.holo;
+    up->p.own_house = c->house == a->game->player;
+    CLAY({.layout = {.sizing = sz}, .custom = {.customData = up}}) {}
+}
+
+static const char *person_name(App *a, const Person *c) {
+    char name[48];
+    full_name(a->game, c, name, sizeof name);
+    return ui_str(&a->ui, "%s", name).chars;
+}
+
+/* "52 · head of the house · married to Ilan · engineer" */
+static const char *subtitle(App *a, int id) {
+    const Game *g = a->game;
+    const Person *c = &g->people[id];
+    int age = age_of(c, g->turn);
+    if (!alive(c)) return ui_str(&a->ui, "%s at %d", c->fate == FATE_UPLOADED ? "Uploaded mind" : "Died", age).chars;
+    char out[192];
+    snprintf(out, sizeof out, "%d", age);
+    if (id == player_c(g)->head) snprintf(out + strlen(out), sizeof out - strlen(out), DOT "head of the house");
+    if (c->spouse >= 0) {
+        const Person *s = &g->people[c->spouse];
+        snprintf(out + strlen(out), sizeof out - strlen(out), DOT "%s %s", alive(s) ? "married to" : "widowed by", s->name);
+    }
+    if (c->education >= 0) snprintf(out + strlen(out), sizeof out - strlen(out), DOT "%s", EDUCATION[c->education].name);
+    return ui_str(&a->ui, "%s", out).chars;
+}
+
+static const char *trait_list(App *a, const Person *c) {
+    char out[192] = "";
+    for (int t = 0; t < TRAIT_COUNT; t++)
+        if (has_trait(c, t)) snprintf(out + strlen(out), sizeof out - strlen(out), "%s%s", out[0] ? ", " : "", TRAITS[t].name);
+    return ui_str(&a->ui, "%s", out).chars;
+}
+
+/* A tappable row: portrait, name, and a line about them. */
+static void person_row(App *a, int id, const char *note) {
+    Ui *ui = &a->ui;
+    const Person *c = &a->game->people[id];
+    Clay_ElementId bid = ui_add_button(ui, A_PERSON, id, true);
+    CLAY({.id = bid,
+          .layout = {.sizing = {.width = CLAY_SIZING_GROW(0)},
+                     .padding = CLAY_PADDING_ALL(ui_px(ui, 6)),
+                     .childGap = ui_px(ui, 10),
+                     .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
+          .backgroundColor = cc(COLOR_BUTTON_HOVER, Clay_PointerOver(bid) ? 0.6f : 0),
+          .cornerRadius = CLAY_CORNER_RADIUS(10 * ui->scale)}) {
+        portrait_of(a, c, 48);
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 2)}}) {
+            text(ui, ui_str(ui, "%s", person_name(a, c)), FONT_BOLD, COLOR_TEXT);
+            text(ui, ui_str(ui, "%s", note ? note : subtitle(a, id)), FONT_SMALL, COLOR_MUTED);
+            const char *traits = trait_list(a, c);
+            if (traits[0]) text(ui, ui_str(ui, "%s", traits), FONT_SMALL, COLOR_MUTED);
+        }
+    }
+}
+
+static void skill_bars(App *a, const int *skills) {
+    Ui *ui = &a->ui;
+    for (int s = 0; s < SKILL_COUNT; s++) {
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_FIXED(ui_px(ui, 84))}}}) { text(ui, ui_str(ui, "%s", SKILLS[s].name), FONT_SMALL, COLOR_MUTED); }
+            CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(ui_px(ui, 8))}},
+                  .backgroundColor = cc(COLOR_BUTTON, 1),
+                  .cornerRadius = CLAY_CORNER_RADIUS(4 * ui->scale)}) {
+                float share = skills[s] / (float)MAX_SKILL;
+                if (share > 0)
+                    CLAY({.layout = {.sizing = {CLAY_SIZING_PERCENT(share > 1 ? 1 : share), CLAY_SIZING_GROW(0)}},
+                          .backgroundColor = cc(COLOR_AMBER, 1),
+                          .cornerRadius = CLAY_CORNER_RADIUS(4 * ui->scale)}) {}
+            }
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_FIXED(ui_px(ui, 24))}, .childAlignment = {.x = CLAY_ALIGN_X_RIGHT}}}) {
+                text(ui, ui_str(ui, "%d", skills[s]), FONT_BOLD, COLOR_TEXT);
+            }
+        }
+    }
+}
+
+static int percent_of(double f) { return (int)(f < 0 ? -f * 100 + 0.5 : f * 100 + 0.5); }
+
+static void family(App *a, float max_h) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    int lead = player(g)->head;
+    SHEET_BEGIN(a, "Family", max_h) {
+        if (lead >= 0) {
+            const Person *h = &g->people[lead];
+            heading(ui, "Head of the house");
+            Clay_ElementId bid = ui_add_button(ui, A_PERSON, lead, true);
+            CLAY({.id = bid,
+                  .layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 14), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
+                  .backgroundColor = cc(COLOR_BUTTON_HOVER, Clay_PointerOver(bid) ? 0.6f : 0),
+                  .cornerRadius = CLAY_CORNER_RADIUS(10 * ui->scale)}) {
+                portrait_of(a, h, 88);
+                CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 4)}}) {
+                    text(ui, ui_str(ui, "%s", person_name(a, h)), FONT_TITLE, COLOR_TEXT);
+                    text(ui, ui_str(ui, "%s", subtitle(a, lead)), FONT_SMALL, COLOR_MUTED);
+                    const char *traits = trait_list(a, h);
+                    text(ui, ui_str(ui, "%s", traits[0] ? traits : "No traits"), FONT_BODY, COLOR_TEXT);
+                }
+            }
+            HouseEffects fx;
+            house_effects(g, g->player, &fx);
+            skill_bars(a, fx.skills);
+            bool advisors = false;
+            for (int k = 0; k < g->people_count; k++) advisors |= g->people[k].household == g->player && g->people[k].fate == FATE_UPLOADED;
+            if (advisors) text(ui, CLAY_STRING("Skills include half of each uploaded ancestor's."), FONT_SMALL, COLOR_TEAL);
+            heading(ui, "Effect on the colony");
+            int lines = 0;
+            if (fx.build_factor < 1) lines++, text(ui, ui_str(ui, "Buildings and roads %d%% cheaper", percent_of(1 - fx.build_factor)), FONT_BODY, COLOR_TEXT);
+            if (fx.sell_factor > 1)
+                lines++, text(ui, ui_str(ui, "Market sales +%d%%, purchases " MINUS "%d%%", percent_of(fx.sell_factor - 1), percent_of(1 - fx.buy_factor)), FONT_BODY,
+                              COLOR_TEXT);
+            if (fx.upgrade_factor < 1) lines++, text(ui, ui_str(ui, "Automation upgrades %d%% cheaper", percent_of(1 - fx.upgrade_factor)), FONT_BODY, COLOR_TEXT);
+            if (fx.mood) lines++, text(ui, ui_str(ui, "Colonist mood %s", signed_num(ui, fx.mood)), FONT_BODY, COLOR_TEXT);
+            if (!lines) text(ui, CLAY_STRING("None yet."), FONT_BODY, COLOR_MUTED);
+            int heir = find_heir(g, lead);
+            if (heir >= 0) text(ui, ui_str(ui, "Heir: %s, %d.", person_name(a, &g->people[heir]), age_of(&g->people[heir], g->turn)), FONT_BODY, COLOR_MUTED);
+            else text(ui, CLAY_STRING("No heir! If the head dies, the line ends."), FONT_BOLD, COLOR_BAD);
+            divider(ui);
+        }
+        heading(ui, "Family");
+        /* Eldest first. */
+        int order[PEOPLE_MAX], n = 0;
+        for (int k = 0; k < g->people_count; k++)
+            if (k != lead && g->people[k].household == g->player && alive(&g->people[k])) order[n++] = k;
+        for (int x = 1; x < n; x++)
+            for (int y = x; y > 0 && g->people[order[y]].born < g->people[order[y - 1]].born; y--) {
+                int t = order[y];
+                order[y] = order[y - 1];
+                order[y - 1] = t;
+            }
+        for (int k = 0; k < n; k++) person_row(a, order[k], NULL);
+        if (!n) text(ui, CLAY_STRING("No one else is left."), FONT_BODY, COLOR_MUTED);
+        text(ui, ui_str(ui, "Children come of age at %d and choose a teacher. Adults can marry into the colony's notable families.", ADULT_AGE), FONT_SMALL,
+             COLOR_MUTED);
+        /* The dead, most recent first. */
+        n = 0;
+        for (int k = 0; k < g->people_count; k++)
+            if (g->people[k].household == g->player && !alive(&g->people[k])) order[n++] = k;
+        for (int x = 1; x < n; x++)
+            for (int y = x; y > 0 && g->people[order[y]].died > g->people[order[y - 1]].died; y--) {
+                int t = order[y];
+                order[y] = order[y - 1];
+                order[y - 1] = t;
+            }
+        if (n) {
+            divider(ui);
+            heading(ui, "Ancestors");
+            for (int k = 0; k < n; k++) person_row(a, order[k], NULL);
+        }
+        divider(ui);
+        heading(ui, "Chronicle");
+        int shown = 0;
+        for (int k = g->chronicle_count - 1; k >= 0 && shown < 40; k--, shown++) {
+            const ChronicleEntry *e = chronicle_at(g, k);
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
+                text(ui, ui_str(ui, "%s, year %d", season_name(e->turn), year_of(e->turn)), FONT_SMALL, COLOR_MUTED);
+                text(ui, ui_str(ui, "%s", e->text), FONT_BODY, COLOR_TEXT);
+            }
+        }
+    }
+}
+
+static void character(App *a, float max_h) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    int id = a->person;
+    const Person *c = &g->people[id];
+    SHEET_BEGIN(a, "Person", max_h) {
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 14), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+            portrait_of(a, c, 96);
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 4)}}) {
+                text(ui, ui_str(ui, "%s", person_name(a, c)), FONT_TITLE, COLOR_TEXT);
+                text(ui, ui_str(ui, "%s", subtitle(a, id)), FONT_SMALL, COLOR_MUTED);
+                if (c->house == HOUSE_COLONY) text(ui, CLAY_STRING("Born to the colony"), FONT_SMALL, COLOR_MUTED);
+            }
+            button(a, CLAY_STRING("Close"), A_PERSON_CLOSE, 0, true, BTN_NORMAL);
+        }
+        heading(ui, "Traits");
+        int traits = 0;
+        for (int t = 0; t < TRAIT_COUNT; t++) {
+            if (!has_trait(c, t)) continue;
+            traits++;
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
+                text(ui, ui_str(ui, "%s" DOT "%s", TRAITS[t].name, TRAITS[t].description), FONT_BODY, COLOR_TEXT);
+            }
+        }
+        if (!traits) text(ui, CLAY_STRING("None"), FONT_BODY, COLOR_MUTED);
+        heading(ui, "Skills");
+        int skills[SKILL_COUNT];
+        effective_skills(c, skills);
+        skill_bars(a, skills);
+        if (c->fate == FATE_UPLOADED) text(ui, CLAY_STRING("Advises the head of the house with half of these skills."), FONT_BODY, COLOR_TEAL);
+        if (alive(c) && c->household == g->player) {
+            const char *why = can_seek_match(g, id);
+            bool show = !why || (strcmp(why, "Already married") && strcmp(why, "Too young to marry") && strcmp(why, "Past the age of matches"));
+            if (show) {
+                CLAY({.layout = {.childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+                    button(a, ui_str(ui, "Find a match" DOT "%d cr", MATCHMAKER_FEE), A_MATCH, id, !why, BTN_NORMAL);
+                }
+                if (why) text(ui, ui_str(ui, "%s", why), FONT_SMALL, COLOR_MUTED);
+                else text(ui, CLAY_STRING("A matchmaker finds a specialist from the colony's notable families. You can still say no."), FONT_SMALL, COLOR_MUTED);
+            }
+        }
+        /* Kin. */
+        bool any = c->spouse >= 0 || c->parents[0] >= 0 || c->parents[1] >= 0;
+        for (int k = 0; k < g->people_count && !any; k++) any = g->people[k].parents[0] == id || g->people[k].parents[1] == id;
+        if (any) {
+            heading(ui, "Kin");
+            for (int p = 0; p < 2; p++)
+                if (c->parents[p] >= 0)
+                    person_row(a, c->parents[p], ui_str(ui, "%s" DOT "%s", g->people[c->parents[p]].sex == SEX_F ? "Mother" : "Father", subtitle(a, c->parents[p])).chars);
+            if (c->spouse >= 0)
+                person_row(a, c->spouse, ui_str(ui, "%s" DOT "%s", g->people[c->spouse].sex == SEX_F ? "Wife" : "Husband", subtitle(a, c->spouse)).chars);
+            for (int k = 0; k < g->people_count; k++)
+                if (g->people[k].parents[0] == id || g->people[k].parents[1] == id)
+                    person_row(a, k, ui_str(ui, "%s" DOT "%s", g->people[k].sex == SEX_F ? "Daughter" : "Son", subtitle(a, k)).chars);
+        }
+    }
+}
+
+/* A choice on a card: what it is, everything it does, and why it can't be taken. */
+static void choice_button(App *a, int k) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    const PendingEvent *e = &g->events[0];
+    const Choice *c = &e->choices[k];
+    const char *why = choice_blocked(g, k);
+    char lines[320];
+    describe_choice(g, e, c, lines, sizeof lines);
+    Clay_ElementId id = ui_add_button(ui, A_CHOOSE, k, !why);
+    float alpha = why ? 0.5f : 1;
+    CLAY({.id = id,
+          .layout = {.sizing = {.width = CLAY_SIZING_GROW(0)},
+                     .layoutDirection = CLAY_TOP_TO_BOTTOM,
+                     .padding = {ui_px(ui, 14), ui_px(ui, 14), ui_px(ui, 10), ui_px(ui, 10)},
+                     .childGap = ui_px(ui, 3)},
+          .backgroundColor = cc(!why && Clay_PointerOver(id) ? COLOR_BUTTON_HOVER : COLOR_BUTTON, alpha),
+          .cornerRadius = CLAY_CORNER_RADIUS(10 * ui->scale),
+          .border = {.color = cc(COLOR_PANEL_EDGE, alpha), .width = {1, 1, 1, 1, 0}}}) {
+        CLAY_TEXT(ui_str(ui, "%s", c->label), CLAY_TEXT_CONFIG({.fontId = FONT_BOLD, .textColor = cc(COLOR_TEXT, alpha)}));
+        if (lines[0]) CLAY_TEXT(ui_str(ui, "%s", lines), CLAY_TEXT_CONFIG({.fontId = FONT_SMALL, .textColor = cc(COLOR_MUTED, alpha)}));
+        if (why) text(ui, ui_str(ui, "%s", why), FONT_SMALL, COLOR_BAD);
+    }
+}
+
+static bool about_a_person(int def) { return def == EV_FATE || def == EV_EDUCATION || def == EV_ILLNESS || def == EV_PROPOSAL || def == EV_PRODIGY || def == EV_ANCESTOR; }
+
+static void portrait_with_name(App *a, const Person *c, float size, bool bold) {
+    Ui *ui = &a->ui;
+    CLAY({.layout = {.layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 4), .childAlignment = {.x = CLAY_ALIGN_X_CENTER}}}) {
+        portrait_of(a, c, size);
+        text(ui, ui_str(ui, "%s", c->name), bold ? FONT_BOLD : FONT_SMALL, bold ? COLOR_TEXT : COLOR_MUTED);
+    }
+}
+
+static void event_card(App *a, float max_h) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    const PendingEvent *e = &g->events[0];
+    const Person *subject = e->subject >= 0 && e->subject < g->people_count && about_a_person(e->def) ? &g->people[e->subject] : NULL;
+    SHEET_BEGIN(a, "Event", max_h) {
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
+                if (g->event_count > 1) text(ui, ui_str(ui, "%d matters wait for you", g->event_count), FONT_SMALL, COLOR_MUTED);
+                text(ui, ui_str(ui, "%s", e->title), FONT_TITLE, COLOR_AMBER);
+            }
+            button(a, CLAY_STRING("Later"), A_EVENTS_CLOSE, 0, true, BTN_QUIET);
+        }
+        if (subject) {
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 14), .childAlignment = {.x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER}}}) {
+                if (e->heir >= 0) {
+                    portrait_with_name(a, subject, 64, false);
+                    text(ui, CLAY_STRING("\xe2\x86\x92"), FONT_TITLE, COLOR_MUTED);
+                    portrait_with_name(a, &g->people[e->heir], 80, true);
+                } else if (e->def == EV_PROPOSAL) {
+                    portrait_with_name(a, subject, 64, true);
+                    text(ui, CLAY_STRING("&"), FONT_TITLE, COLOR_MUTED);
+                    portrait_with_name(a, &e->suitor, 64, true);
+                } else {
+                    portrait_of(a, subject, 72);
+                }
+            }
+        }
+        text(ui, ui_str(ui, "%s", e->text), FONT_BODY, COLOR_TEXT);
+        if (e->heir >= 0) {
+            const Person *h = &g->people[e->heir];
+            const char *traits = trait_list(a, h);
+            text(ui, ui_str(ui, "%s, %d", h->name, age_of(h, g->turn)), FONT_BOLD, COLOR_TEXT);
+            text(ui, ui_str(ui, "%s", traits[0] ? traits : "No traits yet"), FONT_SMALL, COLOR_MUTED);
+        }
+        if (e->def == EV_PROPOSAL) {
+            int skills[SKILL_COUNT];
+            effective_skills(&e->suitor, skills);
+            char buf[160] = "";
+            for (int s = 0; s < SKILL_COUNT; s++) snprintf(buf + strlen(buf), sizeof buf - strlen(buf), "%s%s %d", s ? DOT : "", SKILLS[s].name, skills[s]);
+            text(ui, ui_str(ui, "%s", buf), FONT_SMALL, COLOR_MUTED);
+        }
+        for (int k = 0; k < e->choice_count; k++) choice_button(a, k);
+    }
+}
+
+static void game_over(App *a, float max_h) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    SHEET_BEGIN(a, "Over", max_h) {
+        text(ui, CLAY_STRING("The line has ended"), FONT_TITLE, COLOR_AMBER);
+        text(ui, ui_str(ui, "%s", g->over_reason), FONT_BODY, COLOR_TEXT);
+        text(ui, ui_str(ui, "The house lasted %d years and ended with %d credits.", g->turn / 4, player_c(g)->credits), FONT_BODY, COLOR_MUTED);
+        heading(ui, "Last pages of the chronicle");
+        for (int k = g->chronicle_count > 8 ? g->chronicle_count - 8 : 0; k < g->chronicle_count; k++)
+            text(ui, ui_str(ui, "%s", chronicle_at(g, k)->text), FONT_BODY, COLOR_TEXT);
+        for (int k = 0; k < g->people_count; k++)
+            if (g->people[k].household == g->player && g->people[k].fate == FATE_UPLOADED) {
+                text(ui, ui_str(ui, "%s still hums in the archive, advising no one.", person_name(a, &g->people[k])), FONT_BODY, COLOR_TEAL);
+                break;
+            }
+        CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("New colony"), A_NEW_GAME, 0, true, BTN_PRIMARY); }
+    }
+}
+
 /* --- The whole screen --------------------------------------------------------------------- */
 
 void app_layout(App *a) {
@@ -697,7 +1041,11 @@ void app_layout(App *a) {
                 }
             }
             if (a->show_menu) menu(a, room);
+            else if (a->game->over) game_over(a, room);
             else if (a->show_report) report(a, room);
+            else if (a->show_events && a->game->event_count) event_card(a, room);
+            else if (a->person >= 0 && a->person < a->game->people_count) character(a, room);
+            else if (a->tab == TAB_FAMILY) family(a, room);
             else if (a->tab == TAB_INDUSTRY) industry(a, room);
             else if (a->tab == TAB_MARKET) market(a, room);
             else if (a->selected >= 0) hex_sheet(a, room * 0.62f);
@@ -773,18 +1121,70 @@ void app_press(App *a, int action, int arg) {
     switch (action) {
     case A_TAB:
         a->tab = arg;
-        a->show_report = a->show_menu = false;
+        a->show_report = a->show_menu = a->show_events = false;
+        a->person = -1;
         break;
     case A_END_TURN:
+        a->show_menu = false;
+        a->toast[0] = 0;
+        if (g->over) break;
+        /* Cards first: the season waits for them. */
+        if (g->event_count) {
+            a->show_events = true;
+            a->show_report = false;
+            break;
+        }
         end_turn(g);
         a->undo_count = 0;
         memcpy(a->turn_start, g, sizeof *g);
         a->show_report = true;
-        a->show_menu = false;
+        a->show_events = g->event_count > 0;
+        a->person = -1;
+        app_refresh(a);
+        app_save(a);
+        break;
+    case A_CHOOSE: {
+        if (!g->event_count || arg < 0 || arg >= g->events[0].choice_count) break;
+        /* An answer that rolls dice shows how they fell: it can't be taken back. */
+        bool chance = g->events[0].choices[arg].percent > 0;
+        push_undo(a);
+        const char *e = resolve_event(g, arg);
+        if (e) {
+            a->undo_count--;
+            snprintf(a->toast, sizeof a->toast, "%s", e);
+            break;
+        }
+        if (chance) {
+            a->undo_count = 0;
+            memcpy(a->turn_start, g, sizeof *g);
+        }
+        a->toast[0] = 0;
+        a->show_events = g->event_count > 0;
+        app_refresh(a);
+        app_save(a);
+        break;
+    }
+    case A_EVENTS_CLOSE: a->show_events = false; break;
+    case A_PERSON:
+        a->person = arg;
+        a->show_events = false;
+        break;
+    case A_PERSON_CLOSE: a->person = -1; break;
+    case A_MATCH: {
+        push_undo(a);
+        const char *e = do_seek_match(g, arg);
+        if (e) {
+            a->undo_count--;
+            snprintf(a->toast, sizeof a->toast, "%s", e);
+            break;
+        }
+        a->person = -1;
+        a->show_events = true;
         a->toast[0] = 0;
         app_refresh(a);
         app_save(a);
         break;
+    }
     case A_UNDO:
         if (a->undo_count) {
             memcpy(g, a->undo[--a->undo_count], sizeof *g);
@@ -833,13 +1233,17 @@ void app_press(App *a, int action, int arg) {
         }
         break;
     }
-    case A_REPORT_CLOSE: a->show_report = false; break;
+    case A_REPORT_CLOSE:
+        a->show_report = false;
+        a->show_events = g->event_count > 0;
+        break;
     case A_REPORT_OPEN:
         a->show_report = true;
         a->show_menu = false;
         break;
     case A_GOTO:
         a->tab = TAB_WORLD;
+        a->person = -1;
         a->selected = arg;
         app_focus(a, arg);
         break;

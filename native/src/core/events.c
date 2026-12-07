@@ -1,0 +1,458 @@
+/* Event cards (src/data/events.ts and src/sim/events.ts in the TypeScript
+ * game). Each card says what happened and offers choices whose effects are
+ * shown before the player picks; random outcomes are rolled when the card is
+ * made, so a seed always plays out the same. Cards about other houses, the
+ * Weave and robot bodies come with those systems. */
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "game.h"
+#include "util.h"
+
+#define MINUS "\xe2\x88\x92"
+
+static int rand_int(Game *g, int n) { return n > 0 ? (int)floor(game_rand(g) * n) % n : 0; }
+static double roll(Game *g) { return js_round(game_rand(g) * 1000) / 1000; }
+
+static Choice *add_choice(PendingEvent *e, const char *label) {
+    Choice *c = &e->choices[e->choice_count++];
+    snprintf(c->label, sizeof c->label, "%s", label);
+    return c;
+}
+
+static void add_effect(Choice *c, Effect x) {
+    if (c->effect_count < CHOICE_EFFECTS) c->effects[c->effect_count++] = x;
+}
+
+static void traits_text(const Person *c, char *out, int n) {
+    out[0] = 0;
+    for (int t = 0; t < TRAIT_COUNT; t++) {
+        if (!has_trait(c, t)) continue;
+        int len = (int)strlen(out);
+        snprintf(out + len, n - len, "%s%c%s", len ? ", " : "", TRAITS[t].name[0] + ('a' - 'A'), TRAITS[t].name + 1);
+    }
+    if (!out[0]) snprintf(out, n, "unremarkable");
+}
+
+static int best_skill(const Person *c) {
+    int s[SKILL_COUNT], best = 0;
+    effective_skills(c, s);
+    for (int k = 1; k < SKILL_COUNT; k++)
+        if (s[k] > s[best]) best = k;
+    return best;
+}
+
+static bool family_member(const Game *g, int k) {
+    const Person *c = &g->people[k];
+    return c->household == g->player && alive(c);
+}
+
+/* --- The cards ---------------------------------------------------------------------- */
+
+static void make_education(Game *g, PendingEvent *e) {
+    const Person *c = &g->people[e->subject];
+    char name[48];
+    full_name(g, c, name, sizeof name);
+    snprintf(e->title, sizeof e->title, "%s comes of age", c->name);
+    snprintf(e->text, sizeof e->text, "%s turns %d. Who will teach %s?", name, ADULT_AGE, c->sex == SEX_F ? "her" : "him");
+    for (int k = 0; k < EDUCATION_COUNT; k++) {
+        const EducationDef *d = &EDUCATION[k];
+        Choice *ch = add_choice(e, d->label);
+        add_effect(ch, (Effect){.kind = EF_EDUCATE, .who = (int16_t)e->subject, .what = (int16_t)k});
+        add_effect(ch, (Effect){.kind = EF_SKILL, .who = (int16_t)e->subject, .what = (int16_t)d->skill, .amount = EDUCATION_SKILL});
+        add_effect(ch, (Effect){.kind = EF_TRAIT, .branch = BRANCH_SUCCESS, .who = (int16_t)e->subject, .what = (int16_t)d->trait});
+        ch->percent = EDUCATION_TRAIT_PERCENT;
+        ch->roll = roll(g);
+        char trait[24];
+        snprintf(trait, sizeof trait, "%s", TRAITS[d->trait].name);
+        trait[0] = (char)(trait[0] + ('a' - 'A'));
+        snprintf(ch->success, sizeof ch->success, "%s becomes %s", c->name, trait);
+        snprintf(ch->failure, sizeof ch->failure, "no new trait");
+    }
+}
+
+static void make_illness(Game *g, PendingEvent *e) {
+    const Person *c = &g->people[e->subject];
+    char name[48];
+    full_name(g, c, name, sizeof name);
+    double r = roll(g);
+    int age = age_of(c, g->turn);
+    int doctors = age > 70 ? 75 : 95, rest = age > 70 ? 45 : 75;
+    snprintf(e->title, sizeof e->title, "%s falls ill", c->name);
+    snprintf(e->text, sizeof e->text, "A fever has taken %s, %d. The colony's doctors are few and expensive.", name, age);
+    int percents[2] = {doctors, rest};
+    const char *labels[2] = {"Hire the best doctors", "Rest and hope"};
+    for (int k = 0; k < 2; k++) {
+        Choice *ch = add_choice(e, labels[k]);
+        if (k == 0) add_effect(ch, (Effect){.kind = EF_CREDITS, .amount = -150});
+        add_effect(ch, (Effect){.kind = EF_DIE, .branch = BRANCH_FAILURE, .who = (int16_t)e->subject});
+        ch->percent = percents[k];
+        ch->roll = r;
+        snprintf(ch->success, sizeof ch->success, "%s recovers", c->name);
+        snprintf(ch->failure, sizeof ch->failure, "%s dies", c->name);
+    }
+}
+
+static void make_proposal(Game *g, PendingEvent *e) {
+    const Person *c = &g->people[e->subject];
+    suitor_for(g, e->subject, &e->suitor);
+    char name[48], traits[96];
+    full_name(g, c, name, sizeof name);
+    traits_text(&e->suitor, traits, sizeof traits);
+    snprintf(e->title, sizeof e->title, "A match in the colony");
+    snprintf(e->text, sizeof e->text,
+             "One of the colony's notable families proposes %s, %d, %s, as a spouse for %s. The colony's best are specialists: a "
+             "match brings their gifts into the house.",
+             e->suitor.name, age_of(&e->suitor, g->turn), traits, name);
+    Choice *yes = add_choice(e, "Accept the match");
+    add_effect(yes, (Effect){.kind = EF_MARRY, .who = (int16_t)e->subject});
+    Choice *no = add_choice(e, "Decline politely");
+    snprintf(no->note, sizeof no->note, "Nothing changes");
+}
+
+static void make_strike(Game *g, PendingEvent *e) {
+    (void)g;
+    snprintf(e->title, sizeof e->title, "Miners demand better pay");
+    snprintf(e->text, sizeof e->text, "The mine crews put down their tools. They want a share of what the alloy sells for.");
+    Choice *pay = add_choice(e, "Pay them");
+    add_effect(pay, (Effect){.kind = EF_CREDITS, .amount = -120});
+    add_effect(pay, (Effect){.kind = EF_MOOD, .amount = 12});
+    Choice *refuse = add_choice(e, "Refuse");
+    add_effect(refuse, (Effect){.kind = EF_MOOD, .amount = -12});
+}
+
+static void make_festival(Game *g, PendingEvent *e) {
+    (void)g;
+    snprintf(e->title, sizeof e->title, "A harvest festival");
+    snprintf(e->text, sizeof e->text, "The colonists ask to mark the season with a feast under the alien sky.");
+    Choice *hold = add_choice(e, "Hold the festival");
+    add_effect(hold, (Effect){.kind = EF_GOODS, .what = RES_FOOD, .amount = -15});
+    add_effect(hold, (Effect){.kind = EF_MOOD, .amount = 15});
+    Choice *save = add_choice(e, "Save the food");
+    add_effect(save, (Effect){.kind = EF_MOOD, .amount = -3});
+}
+
+static void make_prodigy(Game *g, PendingEvent *e) {
+    const Person *c = &g->people[e->subject];
+    static const int SOME[4] = {SK_INDUSTRY, SK_TRADE, SK_DIPLOMACY, SK_SCIENCE};
+    int skill = game_rand(g) < 0.5 ? best_skill(c) : SOME[rand_int(g, 4)];
+    snprintf(e->title, sizeof e->title, "%s shows promise", c->name);
+    snprintf(e->text, sizeof e->text, "%s, %d, has a gift for %s. A tutor from the colony could nurture it.", c->name, age_of(c, g->turn),
+             SKILLS[skill].lower);
+    Choice *tutor = add_choice(e, "Hire a tutor");
+    add_effect(tutor, (Effect){.kind = EF_CREDITS, .amount = -60});
+    add_effect(tutor, (Effect){.kind = EF_SKILL, .who = (int16_t)e->subject, .what = (int16_t)skill, .amount = 2});
+    Choice *play = add_choice(e, "Let them play");
+    snprintf(play->note, sizeof play->note, "Nothing changes");
+}
+
+static void make_inventor(Game *g, PendingEvent *e) {
+    snprintf(e->title, sizeof e->title, "A colonist with ideas");
+    snprintf(e->text, sizeof e->text,
+             "A smelter hand has sketched a better furnace on the back of a ration card. She asks to work for the house directly.");
+    Choice *take = add_choice(e, "Take her on");
+    add_effect(take, (Effect){.kind = EF_CREDITS, .amount = -80});
+    add_effect(take, (Effect){.kind = EF_SKILL, .who = (int16_t)player(g)->head, .what = SK_INDUSTRY, .amount = 1});
+    Choice *back = add_choice(e, "Send her back to work");
+    add_effect(back, (Effect){.kind = EF_MOOD, .amount = -2});
+}
+
+static void make_ancestor(Game *g, PendingEvent *e) {
+    const Person *a = &g->people[e->subject];
+    char name[48];
+    full_name(g, a, name, sizeof name);
+    snprintf(e->title, sizeof e->title, "%s wants more", a->name);
+    snprintf(e->text, sizeof e->text,
+             "The uploaded mind of %s complains that its servers run hot and slow. \"I gave this house my life. Give me memory.\"", name);
+    Choice *buy = add_choice(e, "Buy more processing power");
+    add_effect(buy, (Effect){.kind = EF_CREDITS, .amount = -70});
+    Choice *no = add_choice(e, "Refuse");
+    add_effect(no, (Effect){.kind = EF_SKILL, .who = (int16_t)e->subject, .what = (int16_t)best_skill(a), .amount = -1});
+    snprintf(no->note, sizeof no->note, "%s's mind degrades a little", a->name);
+}
+
+/* --- Who a random card is about: -1 if it can't happen now, -2 if about no one --------- */
+
+#define ANYONE (-2)
+#define CANNOT (-1)
+
+static int pick_from(Game *g, const int *list, int n) { return n ? list[rand_int(g, n)] : CANNOT; }
+
+static int pick_illness(Game *g) {
+    /* Older people fall ill more often. */
+    int weighted[PEOPLE_MAX * 8], n = 0;
+    for (int k = 0; k < g->people_count; k++) {
+        if (!family_member(g, k)) continue;
+        int age = age_of(&g->people[k], g->turn);
+        if (age < 30) continue;
+        for (int c = 0; c < imax(1, age / 15) && n < PEOPLE_MAX * 8; c++) weighted[n++] = k;
+    }
+    return pick_from(g, weighted, n);
+}
+
+static int pick_proposal(Game *g) {
+    int single[PEOPLE_MAX], n = 0;
+    for (int k = 0; k < g->people_count; k++) {
+        const Person *c = &g->people[k];
+        int age = age_of(c, g->turn);
+        if (family_member(g, k) && c->spouse < 0 && age >= 18 && age <= 45) single[n++] = k;
+    }
+    return pick_from(g, single, n);
+}
+
+static int count_buildings(const Game *g, int b) {
+    int n = 0;
+    for (int i = 0; i < world_size(&g->world); i++) n += g->world.tiles[i].owner == g->player && g->world.tiles[i].building == b;
+    return n;
+}
+
+static int pick_strike(Game *g) { return count_buildings(g, B_MINE) >= 2 && player(g)->population >= 10 ? ANYONE : CANNOT; }
+
+static int pick_festival(Game *g) {
+    int stock[RES_COUNT];
+    total_stock(g, g->player, stock);
+    return stock[RES_FOOD] >= 20 && g->turn % 4 == 2 ? ANYONE : CANNOT; /* after the summer harvest */
+}
+
+static int pick_prodigy(Game *g) {
+    int kids[PEOPLE_MAX], n = 0;
+    for (int k = 0; k < g->people_count; k++)
+        if (family_member(g, k) && !g->people[k].educated && age_of(&g->people[k], g->turn) >= 6) kids[n++] = k;
+    return pick_from(g, kids, n);
+}
+
+static int pick_inventor(Game *g) { return g->turn > 8 && count_buildings(g, B_SMELTER) > 0 ? ANYONE : CANNOT; }
+
+static int pick_ancestor(Game *g) {
+    int minds[PEOPLE_MAX], n = 0;
+    for (int k = 0; k < g->people_count; k++)
+        if (g->people[k].household == g->player && g->people[k].fate == FATE_UPLOADED) minds[n++] = k;
+    return pick_from(g, minds, n);
+}
+
+static const struct {
+    int weight;
+    int (*pick)(Game *);
+    void (*make)(Game *, PendingEvent *);
+} DEFS[EV_COUNT] = {
+    [EV_FATE] = {0, NULL, NULL},
+    [EV_EDUCATION] = {0, NULL, make_education},
+    [EV_ILLNESS] = {3, pick_illness, make_illness},
+    [EV_PROPOSAL] = {3, pick_proposal, make_proposal},
+    [EV_STRIKE] = {2, pick_strike, make_strike},
+    [EV_FESTIVAL] = {2, pick_festival, make_festival},
+    [EV_PRODIGY] = {2, pick_prodigy, make_prodigy},
+    [EV_INVENTOR] = {1, pick_inventor, make_inventor},
+    [EV_ANCESTOR] = {2, pick_ancestor, make_ancestor},
+};
+
+PendingEvent *queue_event(Game *g, int def, int subject) {
+    if (g->event_count >= EVENT_QUEUE) return NULL;
+    PendingEvent *e = &g->events[g->event_count++];
+    memset(e, 0, sizeof *e);
+    e->id = ++g->next_event_id;
+    e->def = def;
+    e->subject = subject;
+    e->heir = -1;
+    if (DEFS[def].make) DEFS[def].make(g, e);
+    return e;
+}
+
+void roll_random_event(Game *g) {
+    if (player(g)->head < 0 || game_rand(g) >= RANDOM_EVENT_CHANCE) return;
+    int ids[EV_COUNT], subjects[EV_COUNT], weights[EV_COUNT], n = 0, total = 0;
+    for (int d = 0; d < EV_COUNT; d++) {
+        if (!DEFS[d].weight || !DEFS[d].pick) continue;
+        bool open = false;
+        for (int k = 0; k < g->event_count; k++) open |= g->events[k].def == d;
+        if (open) continue;
+        int who = DEFS[d].pick(g);
+        if (who == CANNOT) continue;
+        ids[n] = d, subjects[n] = who == ANYONE ? -1 : who, weights[n] = DEFS[d].weight;
+        total += weights[n++];
+    }
+    if (!n) return;
+    double r = game_rand(g) * total;
+    int chosen = n - 1;
+    for (int k = 0; k < n; k++) {
+        r -= weights[k];
+        if (r < 0) {
+            chosen = k;
+            break;
+        }
+    }
+    queue_event(g, ids[chosen], subjects[chosen]);
+}
+
+/* --- What a choice does ------------------------------------------------------------------- */
+
+static const char *who_name(const Game *g, int who) { return who >= 0 && who < g->people_count ? g->people[who].name : "someone"; }
+
+static void signed_text(int n, char *out, int size) {
+    if (n < 0) snprintf(out, size, MINUS "%d", -n);
+    else snprintf(out, size, "+%d", n);
+}
+
+void describe_effect(const Game *g, const PendingEvent *e, const Effect *x, char *out, int n) {
+    char s[16];
+    signed_text(x->amount, s, sizeof s);
+    out[0] = 0;
+    switch (x->kind) {
+    case EF_CREDITS: snprintf(out, n, "%s credits", s); break;
+    case EF_MOOD: snprintf(out, n, "Colonist mood %s", s); break;
+    case EF_GOODS: snprintf(out, n, "%s %s", s, RESOURCES[x->what].lower); break;
+    case EF_SKILL: snprintf(out, n, "%s: %s %s", who_name(g, x->who), SKILLS[x->what].name, s); break;
+    case EF_TRAIT: snprintf(out, n, "%s becomes %s", who_name(g, x->who), TRAITS[x->what].name); break;
+    case EF_FATE:
+        if (x->what == FATE_UPLOADED) snprintf(out, n, "%s lives on as an AI advisor", who_name(g, x->who));
+        break;
+    case EF_DIE: snprintf(out, n, "%s dies", who_name(g, x->who)); break;
+    case EF_MARRY: snprintf(out, n, "%s marries %s", who_name(g, x->who), e ? e->suitor.name : "someone"); break;
+    default: break;
+    }
+}
+
+void describe_choice(const Game *g, const PendingEvent *e, const Choice *c, char *out, int n) {
+    out[0] = 0;
+    char line[160];
+    for (int k = 0; k < c->effect_count; k++) {
+        if (c->effects[k].branch != BRANCH_ALWAYS) continue;
+        describe_effect(g, e, &c->effects[k], line, sizeof line);
+        if (!line[0]) continue;
+        int len = (int)strlen(out);
+        snprintf(out + len, n - len, "%s%s", len ? " \xc2\xb7 " : "", line);
+    }
+    if (c->percent) {
+        int len = (int)strlen(out);
+        snprintf(out + len, n - len, "%s%d%% chance: %s; otherwise %s", len ? " \xc2\xb7 " : "", c->percent, c->success, c->failure);
+    }
+    if (c->note[0]) {
+        int len = (int)strlen(out);
+        snprintf(out + len, n - len, "%s%s", len ? " \xc2\xb7 " : "", c->note);
+    }
+}
+
+const char *choice_blocked(const Game *g, int choice) {
+    static char why[96];
+    if (!g->event_count || choice < 0 || choice >= g->events[0].choice_count) return "That choice is no longer open";
+    const Choice *c = &g->events[0].choices[choice];
+    int cost = 0;
+    for (int k = 0; k < c->effect_count; k++)
+        if (c->effects[k].kind == EF_CREDITS && c->effects[k].amount < 0) cost -= c->effects[k].amount;
+    if (cost > player_c(g)->credits) {
+        snprintf(why, sizeof why, "Costs %d credits, you have %d", cost, player_c(g)->credits);
+        return why;
+    }
+    return NULL;
+}
+
+/* Goods from a card arrive at the landing site, or the first building. */
+static void add_goods(Game *g, int r, int amount) {
+    int at = player(g)->capital;
+    if (!g->world.tiles[at].building) {
+        at = -1;
+        for (int i = 0; i < world_size(&g->world) && at < 0; i++)
+            if (g->world.tiles[i].building && g->world.tiles[i].owner == g->player) at = i;
+    }
+    if (at < 0) return;
+    int32_t *stock = &g->world.tiles[at].stock[r];
+    *stock = imax(0, *stock + amount);
+}
+
+static void apply(Game *g, PendingEvent *e, const Choice *ch) {
+    bool success = ch->percent && ch->roll < ch->percent / 100.0;
+    Faction *me = player(g);
+    for (int k = 0; k < ch->effect_count; k++) {
+        const Effect *x = &ch->effects[k];
+        if ((x->branch == BRANCH_SUCCESS && !success) || (x->branch == BRANCH_FAILURE && success)) continue;
+        Person *c = x->who >= 0 && x->who < g->people_count ? &g->people[x->who] : NULL;
+        char name[48];
+        switch (x->kind) {
+        case EF_CREDITS: me->credits = imax(0, me->credits + x->amount); break;
+        case EF_MOOD: me->mood = imax(0, imin(100, me->mood + x->amount)); break;
+        case EF_GOODS: add_goods(g, x->what, x->amount); break;
+        case EF_SKILL:
+            if (c) c->skills[x->what] = (int8_t)imax(0, c->skills[x->what] + x->amount);
+            break;
+        case EF_TRAIT:
+            if (c && !has_trait(c, x->what)) {
+                int opposite = TRAITS[x->what].opposite;
+                if (opposite != TRAIT_NONE) c->traits &= ~(1u << opposite);
+                c->traits |= 1u << x->what;
+            }
+            break;
+        case EF_EDUCATE:
+            if (c) c->educated = true, c->education = (int8_t)x->what;
+            break;
+        case EF_FATE:
+            if (c) {
+                c->fate = (uint8_t)x->what;
+                full_name(g, c, name, sizeof name);
+                if (x->what == FATE_UPLOADED) add_chronicle(g, "The mind of %s was uploaded. They advise the house still.", name);
+            }
+            break;
+        case EF_DIE:
+            if (c && alive(c)) c->died = (int16_t)g->turn;
+            break;
+        case EF_MARRY:
+            if (c && alive(c) && (c->spouse < 0 || !alive(&g->people[c->spouse]))) {
+                Person spouse = e->suitor;
+                spouse.spouse = x->who;
+                spouse.household = c->household;
+                int id = add_person(g, &spouse);
+                if (id < 0) break;
+                c = &g->people[x->who];
+                c->spouse = (int16_t)id;
+                char other[48];
+                full_name(g, c, name, sizeof name);
+                full_name(g, &g->people[id], other, sizeof other);
+                add_chronicle(g, "%s married %s.", name, other);
+            }
+            break;
+        default: break;
+        }
+    }
+}
+
+const char *resolve_event(Game *g, int choice) {
+    const char *why = choice_blocked(g, choice);
+    if (why) return why;
+    PendingEvent e = g->events[0];
+    memmove(g->events, g->events + 1, sizeof(PendingEvent) * (g->event_count - 1));
+    g->event_count--;
+    bool before[PEOPLE_MAX];
+    for (int k = 0; k < g->people_count; k++) before[k] = family_member(g, k);
+    apply(g, &e, &e.choices[choice]);
+    for (int k = 0; k < g->people_count && !g->over; k++)
+        if (k < PEOPLE_MAX && before[k] && !alive(&g->people[k])) handle_death(g, k, NULL);
+    return NULL;
+}
+
+/* --- A matchmaker -------------------------------------------------------------------------------- */
+
+const char *can_seek_match(const Game *g, int who) {
+    static char why[64];
+    if (who < 0 || who >= g->people_count || !family_member(g, who)) return "Not a living member of the family";
+    const Person *c = &g->people[who];
+    if (c->spouse >= 0 && alive(&g->people[c->spouse])) return "Already married";
+    int age = age_of(c, g->turn);
+    if (age < 18) return "Too young to marry";
+    if (age > 60) return "Past the age of matches";
+    for (int k = 0; k < g->event_count; k++)
+        if (g->events[k].def == EV_PROPOSAL) return "A proposal is already waiting for an answer";
+    if (g->event_count >= EVENT_QUEUE) return "Too many matters are waiting";
+    if (player_c(g)->credits < MATCHMAKER_FEE) {
+        snprintf(why, sizeof why, "The matchmaker charges %d credits", MATCHMAKER_FEE);
+        return why;
+    }
+    return NULL;
+}
+
+const char *do_seek_match(Game *g, int who) {
+    const char *why = can_seek_match(g, who);
+    if (why) return why;
+    player(g)->credits -= MATCHMAKER_FEE;
+    queue_event(g, EV_PROPOSAL, who);
+    return NULL;
+}

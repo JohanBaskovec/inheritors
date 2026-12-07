@@ -73,10 +73,15 @@ const char *do_claim(Game *g, int index, int f) {
 
 /* --- Buildings ----------------------------------------------------------------------- */
 
-int build_cost(const Game *g, int building, int f) {
-    (void)g, (void)f;
-    return BUILDINGS[building].cost;
+static double build_factor(const Game *g, int f) {
+    HouseEffects e;
+    house_effects(g, f, &e);
+    return e.build_factor;
 }
+
+int build_cost(const Game *g, int building, int f) { return (int)js_round(BUILDINGS[building].cost * build_factor(g, f)); }
+
+int road_cost(const Game *g, int road, int f) { return (int)js_round(ROADS[road].cost * build_factor(g, f)); }
 
 int build_price(const Game *g, int index, int building, int f) {
     return build_cost(g, building, f) + claim_cost(g, index, f);
@@ -132,7 +137,7 @@ const char *do_build(Game *g, int index, int building, int f) {
 
 /* --- Roads ------------------------------------------------------------------------- */
 
-int road_price(const Game *g, int index, int f) { return ROADS[ROAD_ROAD].cost + claim_cost(g, index, f); }
+int road_price(const Game *g, int index, int f) { return road_cost(g, ROAD_ROAD, f) + claim_cost(g, index, f); }
 
 const char *can_build_road(const Game *g, int index, int f) {
     const Tile *t = tile(g, index);
@@ -148,7 +153,7 @@ const char *do_build_road(Game *g, int index, int f) {
     if (e) return e;
     if (tile(g, index)->owner != f) take_land(g, index, f);
     g->world.tiles[index].road = ROAD_ROAD;
-    g->factions[f].credits -= ROADS[ROAD_ROAD].cost;
+    g->factions[f].credits -= road_cost(g, ROAD_ROAD, f);
     return NULL;
 }
 
@@ -156,7 +161,7 @@ const char *can_upgrade_road(const Game *g, int index, int f) {
     const Tile *t = tile(g, index);
     if (t->owner != f) return "Not yours";
     if (!t->road || !ROADS[t->road].upgrades_to) return "Cannot be upgraded";
-    return afford(g, f, ROADS[ROADS[t->road].upgrades_to].cost);
+    return afford(g, f, road_cost(g, ROADS[t->road].upgrades_to, f));
 }
 
 const char *do_upgrade_road(Game *g, int index, int f) {
@@ -164,7 +169,7 @@ const char *do_upgrade_road(Game *g, int index, int f) {
     if (e) return e;
     Tile *t = &g->world.tiles[index];
     t->road = (uint8_t)ROADS[t->road].upgrades_to;
-    g->factions[f].credits -= ROADS[t->road].cost;
+    g->factions[f].credits -= road_cost(g, t->road, f);
     return NULL;
 }
 
@@ -174,7 +179,9 @@ bool upgrade_cost(const Game *g, int index, int *credits, int *parts) {
     const Tile *t = tile(g, index);
     if (!t->building || !BUILDINGS[t->building].upgradable || t->tier + 1 >= TIER_COUNT) return false;
     const TierDef *next = &TIERS[t->tier + 1];
-    *credits = (int)js_round(BUILDINGS[t->building].cost * next->upgrade_cost);
+    HouseEffects e;
+    house_effects(g, t->owner >= 0 ? t->owner : g->player, &e);
+    *credits = (int)js_round(BUILDINGS[t->building].cost * next->upgrade_cost * e.upgrade_factor);
     *parts = next->upgrade_parts;
     return true;
 }

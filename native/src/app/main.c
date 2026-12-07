@@ -85,6 +85,8 @@ static void start(App *a) {
     a->selected = -1;
     a->market_open = -1;
     a->show_report = a->show_menu = false;
+    a->show_events = a->game->event_count > 0;
+    a->person = -1;
     a->toast[0] = 0;
     memcpy(a->turn_start, a->game, sizeof(Game));
     mapview_center_on(&a->map, &a->game->world, a->game->factions[a->game->player].capital);
@@ -115,6 +117,20 @@ static void demo(App *a) {
     o.sell = default_side(&g->market, RES_ORE, false);
     do_set_order(g, RES_ORE, o, me);
     for (int t = 0; t < 3; t++) end_turn(g);
+    start(a);
+}
+
+/* Debug: lets the family live some years, answering each card with the first choice the house can afford. */
+static void live_years(App *a, int years) {
+    Game *g = a->game;
+    for (int t = 0; t < years * 4 && !g->over; t++) {
+        while (g->event_count) {
+            int pick = 0;
+            while (pick < g->events[0].choice_count - 1 && choice_blocked(g, pick)) pick++;
+            if (resolve_event(g, pick)) g->event_count = 0;
+        }
+        end_turn(g);
+    }
     start(a);
 }
 
@@ -164,8 +180,8 @@ EMSCRIPTEN_KEEPALIVE const char *inh_buttons(void) {
 }
 
 static float sheet_scroll(void) {
-    static const char *SHEETS[] = {"Sheet", "Industry", "Market", "Report", "MenuSheet"};
-    for (int k = 0; k < 5; k++) {
+    static const char *SHEETS[] = {"Sheet", "Industry", "Market", "Report", "MenuSheet", "Family", "Person", "Event", "Over"};
+    for (int k = 0; k < (int)(sizeof SHEETS / sizeof SHEETS[0]); k++) {
         Clay_ScrollContainerData d = Clay_GetScrollContainerData(Clay_GetElementId((Clay_String){.length = (int32_t)strlen(SHEETS[k]), .chars = SHEETS[k]}));
         if (d.found) return d.scrollPosition->y;
     }
@@ -174,16 +190,18 @@ static float sheet_scroll(void) {
 
 /* The game in a few numbers, as JSON. */
 EMSCRIPTEN_KEEPALIVE const char *inh_state(void) {
-    static char out[512];
+    static char out[768];
     App *a = the_app;
     const Game *g = a->game;
     int buildings = 0;
     for (int i = 0; i < world_size(&g->world); i++) buildings += g->world.tiles[i].owner == g->player && g->world.tiles[i].building;
     snprintf(out, sizeof out,
              "{\"turn\":%d,\"credits\":%d,\"population\":%d,\"buildings\":%d,\"selected\":%d,\"tab\":%d,\"report\":%d,\"undo\":%d,"
-             "\"seed\":%u,\"loaded\":%d,\"down\":%d,\"scroll\":%.0f,\"toast\":\"%.80s\"}",
+             "\"seed\":%u,\"loaded\":%d,\"down\":%d,\"scroll\":%.0f,\"events\":%d,\"showing_events\":%d,\"person\":%d,\"over\":%d,"
+             "\"people\":%d,\"head\":%d,\"toast\":\"%.80s\"}",
              g->turn, player_c(g)->credits, player_c(g)->population, buildings, a->selected, a->tab, a->show_report, a->undo_count,
-             g->world.seed, a->loaded, a->down, sheet_scroll(), a->toast);
+             g->world.seed, a->loaded, a->down, sheet_scroll(), g->event_count, a->show_events, a->person, g->over, g->people_count,
+             player_c(g)->head, a->toast);
     return out;
 }
 #endif
@@ -237,7 +255,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     update_size(a);
 
     uint32_t seed = 0;
-    int select = -1, tab = TAB_WORLD, market = -1;
+    int select = -1, tab = TAB_WORLD, market = -1, person = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1;
     bool want_demo = false, want_report = false, want_menu = false;
     for (int k = 1; k < argc; k++) {
         const char *next = k + 1 < argc ? argv[k + 1] : "";
@@ -250,9 +268,14 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         else if (SDL_strcmp(argv[k], "--report") == 0) want_report = true;
         else if (SDL_strcmp(argv[k], "--menu") == 0) want_menu = true;
         else if (SDL_strcmp(argv[k], "--nosave") == 0) no_save = true;
+        else if (SDL_strcmp(argv[k], "--choose") == 0) choose = SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--person") == 0) person = SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--kill") == 0) kill = SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--years") == 0) years = SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--event") == 0) sscanf(next, "%d:%d", &event_def, &event_subject);
     }
     /* Looking at a set scene: the real save is neither read nor written. */
-    if (seed || want_demo || a->screenshot) no_save = true;
+    if (seed || want_demo || years || a->screenshot) no_save = true;
 
     app_new_game(a, seed ? seed : app_fresh_seed());
 #ifdef SDL_PLATFORM_EMSCRIPTEN
@@ -268,6 +291,20 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     a->loaded = true;
 #endif
     if (want_demo) demo(a);
+    if (years > 0) live_years(a, years);
+    if (kill >= 0 && kill < a->game->people_count && alive(&a->game->people[kill])) {
+        a->game->people[kill].died = (int16_t)a->game->turn;
+        handle_death(a->game, kill, NULL);
+        start(a);
+    }
+    if (event_def > EV_FATE && event_def < EV_COUNT) {
+        queue_event(a->game, event_def, event_subject);
+        start(a);
+    }
+    if (choose >= 0 && a->game->event_count) {
+        resolve_event(a->game, choose);
+        start(a);
+    }
     if (select == -2) select = player(a->game)->capital;
     if (select >= 0 && select < world_size(&a->game->world)) {
         a->selected = select;
@@ -277,6 +314,8 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     a->market_open = market;
     a->show_report = want_report && a->game->has_report;
     a->show_menu = want_menu;
+    a->person = person >= 0 && person < a->game->people_count ? person : -1;
+    if (a->person >= 0 || a->show_report || tab != TAB_WORLD) a->show_events = false;
     a->last_ticks = SDL_GetTicks();
     return SDL_APP_CONTINUE;
 }
@@ -298,6 +337,8 @@ static bool back(App *a) {
     if (a->toast[0]) a->toast[0] = 0;
     else if (a->show_menu) a->show_menu = false;
     else if (a->show_report) a->show_report = false;
+    else if (a->show_events && a->game->event_count) a->show_events = false;
+    else if (a->person >= 0) a->person = -1;
     else if (a->tab != TAB_WORLD) a->tab = TAB_WORLD;
     else if (a->selected >= 0) a->selected = -1;
     else return false;
@@ -319,6 +360,11 @@ SDL_AppResult SDL_AppEvent(void *state, SDL_Event *e) {
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
     case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED:
         update_size(a);
+        break;
+    case SDL_EVENT_RENDER_TARGETS_RESET:
+    case SDL_EVENT_RENDER_DEVICE_RESET:
+        portrait_forget();
+        a->dirty = true;
         break;
     case SDL_EVENT_WINDOW_EXPOSED:
     case SDL_EVENT_USER:
@@ -489,6 +535,7 @@ void SDL_AppQuit(void *state, SDL_AppResult result) {
     App *a = state;
     if (!a) return;
     mapview_free(&a->map);
+    portrait_forget();
     ui_free(&a->ui);
     for (int k = 0; k < UNDO_MAX; k++) SDL_free(a->undo[k]);
     SDL_free(a->game);

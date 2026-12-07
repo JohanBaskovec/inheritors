@@ -93,4 +93,34 @@
 #define SALVAGE_CREDITS 250
 #define SALVAGE_PARTS 3
 
+/* The dynasty (src/data/dynasty.ts). */
+#define ADULT_AGE 16
+#define FOUND_HEAD_AGE_MIN 38
+#define FOUND_HEAD_AGE_MAX 52
+#define FOUND_SPOUSE_GAP 6
+#define FOUND_CHILDREN_MIN 2
+#define FOUND_CHILDREN_MAX 4
+#define FOUND_CHILD_AGE_MIN 3
+#define FOUND_CHILD_AGE_MAX 17
+#define FOUND_HEAD_FOCUS 4
+#define BIRTH_CHANCE 0.05     /* a season, while the younger partner is of age */
+#define BIRTH_SLOWDOWN 3      /* children before births get rarer */
+#define BIRTH_SLOW_FACTOR 0.35
+#define FERTILE_UP_TO 43
+#define GROWTH_CHANCE 0.5     /* each birthday from 16 to 50: one skill grows */
+#define GROWTH_UNTIL 50
+#define MAX_SKILL 20
+#define UPLOAD_COST 250
+#define ADVISOR_SHARE 0.5
+#define BUILD_DISCOUNT_PER_INDUSTRY 0.02
+#define BUILD_DISCOUNT_MAX 0.3
+#define PRICE_EDGE_PER_TRADE 0.01
+#define PRICE_EDGE_MAX 0.2
+#define UPGRADE_DISCOUNT_PER_SCIENCE 0.03
+#define UPGRADE_DISCOUNT_MAX 0.4
+#define EDUCATION_SKILL 4
+#define EDUCATION_TRAIT_PERCENT 25
+#define MATCHMAKER_FEE 20
+#define RANDOM_EVENT_CHANCE 0.3
+
 #endif

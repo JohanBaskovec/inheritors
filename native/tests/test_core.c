@@ -16,6 +16,7 @@
 int failures = 0;
 int checks = 0;
 void test_economy(void);
+void test_dynasty(void);
 
 static void test_rng(void) {
     /* The same sequence as the TypeScript game's mulberry32. */
@@ -97,6 +98,7 @@ int main(void) {
     test_mapgen_matches_typescript();
     test_world();
     test_economy();
+    test_dynasty();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

@@ -16,6 +16,7 @@ static Forecast fc;
  * player's, with the landed generator and no stores but food. */
 static int flat(uint32_t seed) {
     game_new(&g, seed);
+    g.factions[0].head = NOBODY; /* the bare rules, without the head's skills */
     World *w = &g.world;
     int L = w->landing;
     for (int i = 0; i < world_size(w); i++) {
@@ -40,6 +41,7 @@ static void put_building(int index, int building, int terrain) {
 static void test_new_game(void) {
     for (uint32_t seed = 1; seed <= 10; seed++) {
         game_new(&g, seed);
+        g.factions[0].head = NOBODY; /* the bare rules, without the head's skills */
         const World *w = &g.world;
         int L = w->landing;
         CHECK(w->tiles[L].building == B_GENERATOR && w->tiles[L].owner == 0, "seed %u: the landed generator", seed);
@@ -160,6 +162,7 @@ static void test_roads(void) {
 
 static void test_market(void) {
     game_new(&g, 8);
+    g.factions[0].head = NOBODY; /* the bare rules, without the head's skills */
     Market m = g.market;
     CHECK(trade_price(&m, RES_ALLOY) == 40, "alloy at base");
     int sold, credits, after;
@@ -280,6 +283,7 @@ static void test_actions(void) {
 
 static void test_determinism(void) {
     game_new(&g, 12);
+    g.factions[0].head = NOBODY; /* the bare rules, without the head's skills */
     do_build(&g, g.world.landing + 1, B_HABITAT, 0);
     memcpy(&copy, &g, sizeof g);
     for (int k = 0; k < 20; k++) {
@@ -294,6 +298,7 @@ static void test_deposits_match_typescript(void) {
     for (size_t k = 0; k < sizeof DEPOSIT_FIXTURES / sizeof DEPOSIT_FIXTURES[0]; k++) {
         const DepositFixture *f = &DEPOSIT_FIXTURES[k];
         game_new(&g, f->seed);
+        g.factions[0].head = NOBODY; /* the bare rules, without the head's skills */
         CHECK(g.world.landing == f->landing, "seed %u landing", f->seed);
         for (int i = 0; i < world_size(&g.world); i++) {
             g.world.tiles[i].terrain = (uint8_t)(f->terrain[i] - '0');

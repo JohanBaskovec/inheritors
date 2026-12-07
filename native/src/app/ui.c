@@ -87,6 +87,7 @@ void ui_begin(Ui *ui, int width, int height) {
     ui->button_count = 0;
     ui->panel_count = 0;
     ui->chart_count = 0;
+    ui->portrait_count = 0;
     Clay_SetLayoutDimensions((Clay_Dimensions){(float)width, (float)height});
     Clay_BeginLayout();
 }
@@ -126,7 +127,16 @@ UiChart *ui_add_chart(Ui *ui) {
     if (ui->chart_count == UI_CHARTS) return NULL;
     UiChart *c = &ui->charts[ui->chart_count++];
     SDL_zerop(c);
+    c->kind = UI_CUSTOM_CHART;
     return c;
+}
+
+UiPortrait *ui_add_portrait(Ui *ui) {
+    if (ui->portrait_count == UI_PORTRAITS) return NULL;
+    UiPortrait *p = &ui->portraits[ui->portrait_count++];
+    SDL_zerop(p);
+    p->kind = UI_CUSTOM_PORTRAIT;
+    return p;
 }
 
 bool ui_pointer_on_panel(const Ui *ui) {
@@ -226,7 +236,12 @@ void ui_draw(Ui *ui, Clay_RenderCommandArray cmds) {
             break;
         }
         case CLAY_RENDER_COMMAND_TYPE_CUSTOM: {
-            UiChart *chart = c->renderData.custom.customData;
+            int *kind = c->renderData.custom.customData;
+            if (kind && *kind == UI_CUSTOM_PORTRAIT) {
+                portrait_draw(r, rect, &((UiPortrait *)kind)->p);
+                break;
+            }
+            UiChart *chart = (UiChart *)kind;
             if (!chart || chart->count < 2) break;
             float lo = chart->values[0], hi = lo;
             for (int j = 1; j < chart->count; j++) {

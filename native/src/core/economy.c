@@ -2,6 +2,7 @@
  * The same code runs the real season and forecasts it for the screen, so
  * the forecast can't disagree with what happens. */
 #include <math.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -310,13 +311,15 @@ int trade_price(const Market *m, int r) { return imax(1, (int)js_round(m->prices
 
 /* The house's head's trade skill and the federation's tax come in later stages. */
 int sell_price(const Game *g, int f, int market_price) {
-    (void)g, (void)f;
-    return (int)js_round(market_price);
+    HouseEffects e;
+    house_effects(g, f, &e);
+    return (int)js_round(market_price * e.sell_factor);
 }
 
 int buy_price(const Game *g, int f, int market_price) {
-    (void)g, (void)f;
-    return imax(1, (int)js_round(market_price));
+    HouseEffects e;
+    house_effects(g, f, &e);
+    return imax(1, (int)js_round(market_price * e.buy_factor));
 }
 
 OrderSide default_side(const Market *m, int r, bool buy) {
@@ -531,8 +534,12 @@ static void blank_report(const Game *g, int f, SeasonReport *rep) {
     rep->colonists.mood = h->mood;
 }
 
-static void reason(SeasonReport *rep, const char *fmt, int n) {
-    if (rep->colonists.reason_count < 4) snprintf(rep->colonists.reasons[rep->colonists.reason_count++], 40, fmt, n);
+static void reason(SeasonReport *rep, const char *fmt, ...) {
+    if (rep->colonists.reason_count >= 4) return;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(rep->colonists.reasons[rep->colonists.reason_count++], 40, fmt, ap);
+    va_end(ap);
 }
 
 /* The rest of a faction's season after the market's selling: leftovers are
@@ -580,6 +587,13 @@ static void finish_season(Game *g, Production *p, SeasonReport *rep) {
     if (pop > 0 && (double)(p->colonist_workers - imax(0, p->employed)) / pop > COL_IDLE_SHARE) {
         target -= COL_MOOD_IDLE;
         reason(rep, "not enough work " MINUS "%d", COL_MOOD_IDLE);
+    }
+    HouseEffects fx;
+    house_effects(g, f, &fx);
+    if (fx.mood) {
+        const Person *lead = head_of(g, f);
+        target += fx.mood;
+        reason(rep, "%s's manner %s%d", lead ? lead->name : "The head", fx.mood > 0 ? "+" : MINUS, abs(fx.mood));
     }
     int mood = (int)js_round(h->mood + (target - h->mood) / 2.0);
     h->mood = imin(100, imax(0, mood));
@@ -673,6 +687,7 @@ static void house_seasons(Game *g, SeasonReport *reports) {
 }
 
 void end_turn(Game *g) {
+    if (g->over) return;
     SeasonReport *reports = calloc(FACTION_MAX, sizeof(SeasonReport));
     int before[RES_COUNT];
     for (int r = 0; r < RES_COUNT; r++) before[r] = trade_price(&g->market, r);
@@ -691,6 +706,9 @@ void end_turn(Game *g) {
     rep->credits_after = player(g)->credits;
     g->turn += 1;
     for (int f = 0; f < g->faction_count; f++) g->factions[f].built_count = 0;
+    family_season(g, rep);
+    if (!g->over) roll_random_event(g);
+    rep->credits_after = player(g)->credits;
     g->report = *rep;
     g->has_report = true;
     fog_look(g);

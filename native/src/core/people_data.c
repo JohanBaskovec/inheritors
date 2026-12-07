@@ -1,0 +1,55 @@
+#include "people.h"
+
+const SkillDef SKILLS[SKILL_COUNT] = {
+    [SK_INDUSTRY] = {"Industry", "industry", "cheaper buildings and roads"},
+    [SK_TRADE] = {"Trade", "trade", "better market prices"},
+    [SK_DIPLOMACY] = {"Diplomacy", "diplomacy", "warmer houses"},
+    [SK_WAR] = {"War", "war", "stronger armies"},
+    [SK_SCIENCE] = {"Science", "science", "cheaper automation upgrades"},
+    [SK_INTRIGUE] = {"Intrigue", "intrigue", "better schemes and spies"},
+};
+
+#define S(i, t, d, w, s, g) {[SK_INDUSTRY] = i, [SK_TRADE] = t, [SK_DIPLOMACY] = d, [SK_WAR] = w, [SK_SCIENCE] = s, [SK_INTRIGUE] = g}
+
+const TraitDef TRAITS[TRAIT_COUNT] = {
+    [TR_SHREWD] = {"Shrewd", "Reads people and prices.", S(0, 2, 1, 0, 0, 1), 0, 0, 0.15, TRAIT_NONE},
+    [TR_AMBITIOUS] = {"Ambitious", "Wants more, always.", S(2, 0, 0, 1, 0, 0), -3, 0, 0.1, TR_CONTENT},
+    [TR_CONTENT] = {"Content", "Happy with what the house has.", S(-1, 0, 0, 0, 0, 0), 3, 0, 0.1, TR_AMBITIOUS},
+    [TR_GREEDY] = {"Greedy", "Counts every credit twice.", S(0, 3, -2, 0, 0, 0), 0, 0, 0.1, TR_GENEROUS},
+    [TR_GENEROUS] = {"Generous", "Gives freely, is loved for it.", S(0, -1, 2, 0, 0, 0), 3, 0, 0.1, TR_GREEDY},
+    [TR_BRILLIANT] = {"Brilliant", "A rare mind.", S(1, 0, 0, 0, 3, 0), 0, 0, 0.3, TRAIT_NONE},
+    [TR_KIND] = {"Kind", "Cares for the colonists.", S(0, 0, 2, 0, 0, 0), 5, 0, 0.1, TR_RUTHLESS},
+    [TR_RUTHLESS] = {"Ruthless", "Gets results, whatever the cost.", S(1, 0, 0, 2, 0, 0), -5, 0, 0.1, TR_KIND},
+    [TR_PARANOID] = {"Paranoid", "Trusts no one.", S(0, 0, -2, 1, 0, 2), 0, 0, 0.1, TRAIT_NONE},
+    [TR_CHARISMATIC] = {"Charismatic", "People listen.", S(0, 0, 3, 0, 0, 0), 2, 0, 0.25, TRAIT_NONE},
+    [TR_CAUTIOUS] = {"Cautious", "Measures twice.", S(1, 0, 0, 0, 0, 0), 0, 0.8, 0.1, TRAIT_NONE},
+    [TR_LAZY] = {"Lazy", "Tomorrow will do.", S(-2, 0, 0, 0, -1, 0), 0, 0, 0.1, TRAIT_NONE},
+    [TR_ROBUST] = {"Robust", "Rarely ill.", S(0, 0, 0, 0, 0, 0), 0, 0.5, 0.35, TR_SICKLY},
+    [TR_SICKLY] = {"Sickly", "Often ill.", S(0, 0, 0, 0, 0, 0), 0, 2, 0.3, TR_ROBUST},
+    [TR_TOUCHED] = {"Touched", "Hears the Weave through the spores. Can speak with it, but is never quite alone.", S(0, 0, 1, 0, 1, 0), 0, 0,
+                    0.15, TRAIT_NONE},
+    [TR_RESENTFUL] = {"Resentful", "Was made to wait for what was theirs.", S(0, 0, -1, 0, 0, 0), -2, 0, 0, TRAIT_NONE},
+    [TR_DIVERGED] = {"Diverged", "A mind that has drifted from the person it was copied from.", S(0, 0, -1, 0, 1, 0), 0, 0, 0, TRAIT_NONE},
+};
+
+const EducationDef EDUCATION[EDUCATION_COUNT] = {
+    {"An engineer", "engineer", SK_INDUSTRY, TR_CAUTIOUS},   {"A merchant", "merchant", SK_TRADE, TR_SHREWD},
+    {"A diplomat", "diplomat", SK_DIPLOMACY, TR_CHARISMATIC}, {"A soldier", "soldier", SK_WAR, TR_RUTHLESS},
+    {"A scholar", "scholar", SK_SCIENCE, TR_BRILLIANT},       {"A spymaster", "spymaster", SK_INTRIGUE, TR_PARANOID},
+};
+
+const char *const NAMES[2][NAMES_PER_SEX] = {
+    {"Mara", "Sela", "Ines", "Yara", "Noor", "Kaia", "Lena", "Amara", "Tove", "Ilse", "Rhea", "Suri", "Zofia", "Mina", "Elin",
+     "Aiko", "Dara", "Freya", "Hana", "Juno", "Leila", "Nadia", "Oona", "Priya", "Runa", "Talia", "Vera", "Wren", "Ada", "Mei"},
+    {"Tomas", "Ilan", "Ivo", "Kofi", "Aren", "Bram", "Cyrus", "Dmitri", "Emil", "Felix", "Goran", "Hugo", "Idris", "Jonas", "Kenji",
+     "Luca", "Matteo", "Niko", "Omar", "Pavel", "Rafael", "Soren", "Teo", "Umar", "Viktor", "Yusuf", "Zane", "Anton", "Elias", "Ravi"},
+};
+
+const char *const HOUSE_NAMES[HOUSE_NAME_COUNT] = {
+    "Varga",  "Okafor", "Lindqvist", "Sato",     "Demir", "Achebe", "Moreau",  "Kowalski", "Haddad", "Ferreira",
+    "Novak",  "Ishikawa", "Mbeki",   "Rasmussen", "Castellanos", "Volkov", "Adeyemi", "Nakamura", "Petrov", "Halvorsen",
+    "Marchetti", "Szabo", "Brennan", "Takeda",   "Kaur",  "Zielinski", "Duarte", "Abara",   "Lund",   "Mwangi",
+    "Rios",   "Kessler", "Toivonen", "Okoro",    "Varela", "Hayashi", "Quist",  "Oyelaran", "Celik", "Aldana",
+};
+
+const int GENE_RANGES[GENE_COUNT] = {[GENE_SKIN] = 6, [GENE_HAIR] = 7, [GENE_STYLE] = 5, [GENE_FACE] = 4, [GENE_EYES] = 4};
