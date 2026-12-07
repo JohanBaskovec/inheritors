@@ -50,7 +50,7 @@ export function industryView(ctx: Ctx): HTMLElement {
     'section',
     { class: 'panel' },
     h('h2', null, 'This season'),
-    h('p', { class: 'muted' }, 'What happens when you end the turn, before market orders and contracts. Changes since the season began show as before → now.'),
+    h('p', { class: 'muted' }, 'What happens when you end the turn: purchases arrive first, then everyone works; sales and contract deliveries come after. Changes since the season began show as before → now.'),
     h(
       'table',
       { class: 'goods' },

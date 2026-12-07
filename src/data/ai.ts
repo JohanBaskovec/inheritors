@@ -17,6 +17,9 @@ export const AI = {
   foodToSell: 8,
   /** Seasons of meals it keeps in store before selling food. */
   foodSeasonsKept: 2,
+  /** It sells no lower than this share of a good's base price, and buys no higher than this share. */
+  sellFloor: 0.5,
+  buyCeiling: 1.5,
   /** Alloy kept for its fabricators before selling. */
   alloyKept: 6,
   /** One machine part counts as this many alloy when choosing what to grow. */

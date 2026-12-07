@@ -1,3 +1,4 @@
+import { startingOrders } from './market';
 import { faction, holdings, newFaction, player } from './factions';
 import { claimStart } from './land';
 import { prepareLanding } from './mapgen';
@@ -79,7 +80,7 @@ export function newRivals(state: GameState, rand: () => number) {
     r.credits = FACTIONS.house.startingCredits;
     r.population = FACTIONS.house.startingPopulation;
     r.influence = POLITICS.startingInfluence;
-    r.orders = { alloy: { mode: 'sell', amount: 0 } };
+    r.orders = startingOrders();
     // Facing the Weave, they come down armed; among houses, they recruit as they grow.
     const troops = Math.round(P.startingTroops + house.aggression * P.troopsPerAggression);
     r.army.troops = player(state).kind === 'weave' ? troops : Math.round(troops * P.landedTroopShare);

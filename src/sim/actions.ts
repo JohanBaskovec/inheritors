@@ -9,7 +9,7 @@ import type { ResourceId } from '../data/resources';
 import { nextTier } from '../data/tiers';
 import { ROADS, type RoadId } from '../data/transport';
 import { networkOf, networkStock } from './network';
-import type { GameState, MarketOrder } from './state';
+import type { GameState, MarketOrder, OrderSide } from './state';
 import { villageBlock } from './clans';
 import { DEPOSITS } from '../data/deposits';
 import { knows, rareGood, reveal, surveyArea } from './deposits';
@@ -191,6 +191,8 @@ export function upgrade(state: GameState, index: number, fid: string = state.pla
     if (take) next.tiles[i].stock.parts = have - take;
     parts -= take;
   }
+  // Parts used up count toward what the planet uses, for prices.
+  next.market.spent.parts = (next.market.spent.parts ?? 0) + cost.parts;
   return { ok: true, state: next };
 }
 
@@ -325,6 +327,16 @@ export function setPaused(state: GameState, index: number, paused: boolean, fid:
 
 export function setOrder(state: GameState, resource: ResourceId, order: MarketOrder, fid: string = state.playerId): ActionResult {
   const next = clone(state);
-  next.factions[fid].orders[resource] = { mode: order.mode, amount: Math.max(0, Math.round(order.amount)) };
+  const whole = (n: number) => Math.max(0, Math.round(n));
+  const side = (o: OrderSide | undefined) => (o ? { limit: Math.max(1, whole(o.limit)), perSeason: whole(o.perSeason), stock: whole(o.stock) } : undefined);
+  const buy = side(order.buy);
+  const sell = side(order.sell);
+  // Selling must ask more than buying pays, or the two sides would trade with each other.
+  if (buy && sell && sell.limit <= buy.limit) sell.limit = buy.limit + 1;
+  const kept: MarketOrder = {};
+  if (buy) kept.buy = buy;
+  if (sell) kept.sell = sell;
+  if (buy || sell) next.factions[fid].orders[resource] = kept;
+  else delete next.factions[fid].orders[resource];
   return { ok: true, state: next };
 }

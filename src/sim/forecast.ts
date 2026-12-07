@@ -6,7 +6,8 @@ import { hiredWorkers } from './clans';
 import { NetFlow } from './flow';
 import { findNetworks, type Network } from './network';
 import { recipeAt } from './recipe';
-import type { BuildingStatus, GameState, Stock } from './state';
+import { plannedBuys } from './market';
+import type { BuildingStatus, GameState, Stock, Trade } from './state';
 import { harvestBlocked } from './weave';
 
 const ORDER = new Map(BUILDING_LIST.map((b, i) => [b.id, i]));
@@ -151,20 +152,25 @@ export interface Forecast extends Production {
   net: Stock;
   /** Building tile → its network's season. */
   netOf: Map<number, NetSeason>;
+  /** What buy orders and purchase contracts bring in at the start of the season (negative amounts). */
+  bought: Trade[];
 }
 
 const cache = new WeakMap<GameState, Forecast>();
 
 /**
  * Forecasts the season from the current state: which buildings will run,
- * which will stop and why, and what the colony will make and eat. Market
- * orders, contracts and events are left out: they happen after production.
+ * which will stop and why, and what the colony will make and eat, with what
+ * its buy orders and purchase contracts bring in first. Sales and events are
+ * left out: they happen after production.
  * States never change once made, so each one is forecast only once.
  */
 export function forecast(state: GameState): Forecast {
   const hit = cache.get(state);
   if (hit) return hit;
-  const p = produce(state);
+  // Purchases arrive before anyone works, so the season is forecast with them.
+  const buys = plannedBuys(state, state.playerId);
+  const p = produce(buys.state);
   const stockNow: Stock = {};
   for (const t of state.tiles) if (t.owner === state.playerId) for (const [r, n] of Object.entries(t.stock)) add(stockNow, r as ResourceId, n);
   const stockAfter: Stock = {};
@@ -183,7 +189,7 @@ export function forecast(state: GameState): Forecast {
     if (!RESOURCES[r].storable) continue;
     add(net, r, (stockAfter[r] ?? 0) - (stockNow[r] ?? 0));
   }
-  const f: Forecast = { ...p, idle: Math.max(0, p.workers - p.employed), stockNow, stockAfter, net, netOf };
+  const f: Forecast = { ...p, idle: Math.max(0, p.workers - p.employed), stockNow, stockAfter, net, netOf, bought: buys.trades };
   cache.set(state, f);
   return f;
 }

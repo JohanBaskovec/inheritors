@@ -2,12 +2,12 @@ import { COLONISTS } from '../data/colonists';
 import { CONFIG } from '../data/config';
 import { CONTRACTS } from '../data/contracts';
 import { FACTIONS } from '../data/factions';
-import { LAW_EFFECTS } from '../data/laws';
-import { RESOURCES, RESOURCE_IDS, TRADE_IDS, type ResourceId } from '../data/resources';
+import { RESOURCES, RESOURCE_IDS, type ResourceId } from '../data/resources';
 import { changeOpinion } from './contracts';
 import { charById, houseEffects } from './family';
-import { produce } from './forecast';
-import { tradePrice } from './market';
+import { produce, type Production } from './forecast';
+import { buyingDesk, marketBuys, marketSells, receive, sellingDesk, settlePrices, ship, tradesOf, type Desk } from './market';
+import { recipeAt } from './recipe';
 import { housing } from './recipe';
 import { touchedMood } from './spores';
 import type { BuildingStatus, ContractResult, GameState, SeasonReport, Stock } from './state';
@@ -58,88 +58,34 @@ export function blankReport(state: GameState, fid: string): SeasonReport {
   };
 }
 
+/** One house's season so far: what its buildings did, and its depots for selling. */
+export interface Work {
+  fid: string;
+  p: Production;
+  status: Record<number, BuildingStatus>;
+  /** Each depot's room at the start of the season, to tell the idle ones. */
+  startCapacity: Map<number, number>;
+  desk: Desk;
+}
+
 /**
- * One faction's working season, run the same way for every house: crews are
- * assigned (power and food first), each network runs its buildings,
- * colonists eat, trade depots deliver contracts (the player's) and carry out
- * market orders, leftovers are stored at each site, then the population
- * moves. Changes `next` in place, fills `report`, and adds what the faction
- * sold and bought to `sold` and `bought` for the price update.
+ * The player's contracts of one kind through its depots: purchases arrive
+ * at the start of the season with the market's buying, deliveries go out
+ * before the market's selling.
  */
-export function economySeason(
-  next: GameState,
-  fid: string,
-  rand: () => number,
-  report: SeasonReport,
-  sold: Stock,
-  bought: Stock,
-): Record<number, BuildingStatus> {
-  const f = next.factions[fid];
-  const effects = houseEffects(next, fid);
-  const faction = FACTIONS[f.kind];
-  // 1–4. Crews, production, meals and depot upkeep: the same code the forecast runs.
-  const p = produce(next, fid);
-  const status = p.status;
-  report.stopped = p.stopped;
-  report.produced = p.produced;
-  report.consumed = p.consumed;
-  report.pollution = p.pollution;
-  const { striking, hired, colonistWorkers, workers, employed, foodNeeded, foodEaten, depots } = p;
-  const flows = p.nets.map((n) => n.flow);
-  for (const t of next.tiles) if (t.owner === fid) t.stock = {};
-
-  const startCapacity = new Map(depots.map((d) => [d.i, d.capacity]));
-
-  /** Moves up to `n` units out through depots (selling); returns how many. */
-  const shipOut = (r: ResourceId, n: number, keep = 0): number => {
-    let moved = 0;
-    for (const d of depots) {
-      const site = d.flow.site(d.i);
-      const k = Math.min(n - moved, d.capacity, d.flow.reachable(site, r), d.flow.total(r) - keep);
-      if (k > 0) {
-        d.flow.take(site, r, k);
-        d.capacity -= k;
-        moved += k;
-      }
-    }
-    return moved;
-  };
-  /** Brings up to `n` units in through depots (buying); returns how many. */
-  const shipIn = (r: ResourceId, n: number, upTo = Infinity): number => {
-    let moved = 0;
-    for (const d of depots) {
-      const k = Math.min(n - moved, d.capacity, upTo - d.flow.total(r));
-      if (k > 0) {
-        d.flow.put(d.flow.site(d.i), r, k);
-        d.capacity -= k;
-        moved += k;
-      }
-    }
-    return moved;
-  };
-
-  for (const c of fid === next.playerId ? next.contracts : []) {
-    const result: ContractResult = {
-      id: c.id,
-      houseId: c.houseId,
-      kind: c.kind,
-      resource: c.resource,
-      due: c.amount,
-      moved: 0,
-      credits: 0,
-      penalty: 0,
-      completed: false,
-    };
-    if (c.kind === 'supply') {
-      result.moved = shipOut(c.resource, c.amount);
+export function deliverContracts(next: GameState, kind: 'supply' | 'purchase', desk: Desk, report: SeasonReport) {
+  const f = next.factions[desk.fid];
+  for (const c of next.contracts) {
+    if (c.kind !== kind) continue;
+    const result: ContractResult = { id: c.id, houseId: c.houseId, kind: c.kind, resource: c.resource, due: c.amount, moved: 0, credits: 0, penalty: 0, completed: false };
+    if (kind === 'supply') {
+      result.moved = ship(desk, c.resource, c.amount);
       result.credits = result.moved * c.price;
-      f.credits += result.credits;
     } else {
-      const afford = Math.floor(f.credits / c.price);
-      result.moved = shipIn(c.resource, Math.min(c.amount, afford));
+      result.moved = receive(next, desk, c.resource, Math.min(c.amount, Math.floor(f.credits / c.price)));
       result.credits = -result.moved * c.price;
-      f.credits += result.credits;
     }
+    f.credits += result.credits;
     const short = c.amount - result.moved;
     if (short > 0) {
       result.penalty = Math.min(f.credits, Math.ceil(short * c.price * CONTRACTS.shortfallPenalty));
@@ -155,42 +101,40 @@ export function economySeason(
     }
     report.contracts.push(result);
   }
-  if (fid === next.playerId) next.contracts = next.contracts.filter((c) => c.seasonsLeft > 0);
+}
 
-  for (const r of TRADE_IDS) {
-    const order = f.orders[r];
-    if (!order || order.mode === 'hold') continue;
-    const market = tradePrice(next.market, r);
-    if (order.mode === 'sell') {
-      // The trade tax comes off what you get.
-      const price = Math.round(market * effects.sellFactor * (1 - (LAW_EFFECTS.taxRate[next.laws.tax] ?? 0)));
-      // Keep the reserve in each network.
-      let n = 0;
-      for (const d of depots) {
-        const site = d.flow.site(d.i);
-        const k = Math.min(d.capacity, d.flow.reachable(site, r), d.flow.total(r) - order.amount);
-        if (k > 0) {
-          d.flow.take(site, r, k);
-          d.capacity -= k;
-          n += k;
-        }
-      }
-      if (n) {
-        add(sold, r, n);
-        f.credits += n * price;
-        report.trades.push({ resource: r, amount: n, price });
-      }
-    } else {
-      const price = Math.max(1, Math.round(market * effects.buyFactor));
-      const n = shipIn(r, Math.floor(f.credits / price), order.amount);
-      if (n) {
-        add(bought, r, n);
-        f.credits -= n * price;
-        report.trades.push({ resource: r, amount: -n, price });
-      }
-    }
-  }
-  for (const d of depots) {
+/**
+ * One house's working season, after the market's buying: crews are
+ * assigned (power and food first), each network runs its buildings and
+ * colonists eat. The goods move into each network's flow for selling.
+ */
+export function workSeason(next: GameState, fid: string, report: SeasonReport, bought: Desk): Work {
+  // 1–4. Crews, production, meals and depot upkeep: the same code the forecast runs.
+  const p = produce(next, fid);
+  report.stopped = p.stopped;
+  report.produced = p.produced;
+  report.consumed = p.consumed;
+  report.pollution = p.pollution;
+  for (const t of next.tiles) if (t.owner === fid) t.stock = {};
+  // What the depots already moved this season, buying, they can't move again.
+  const used = new Map(bought.docks.map((d) => [d.i, recipeAt(next, d.i).tradeCapacity - d.capacity]));
+  const docks = p.depots.map((d) => ({ i: d.i, flow: d.flow, capacity: Math.max(0, d.capacity - (used.get(d.i) ?? 0)) }));
+  const startCapacity = new Map(p.depots.map((d) => [d.i, d.capacity]));
+  return { fid, p, status: p.status, startCapacity, desk: sellingDesk(fid, docks, p.nets.map((n) => n.flow)) };
+}
+
+/**
+ * The rest of a house's season, after the market's selling: leftovers are
+ * stored at each site, then the population moves. Fills `report`.
+ */
+export function finishSeason(next: GameState, work: Work, rand: () => number, report: SeasonReport): Record<number, BuildingStatus> {
+  const { fid, p, status, startCapacity } = work;
+  const f = next.factions[fid];
+  const effects = houseEffects(next, fid);
+  const faction = FACTIONS[f.kind];
+  const { striking, hired, colonistWorkers, workers, employed, foodNeeded, foodEaten } = p;
+  const flows = p.nets.map((n) => n.flow);
+  for (const d of work.desk.docks) {
     status[d.i] = d.capacity === startCapacity.get(d.i) ? { running: true, note: 'nothing to trade this season' } : { running: true };
   }
 
@@ -272,4 +216,42 @@ export function economySeason(
 
   f.pollution += report.pollution;
   return status;
+}
+
+/**
+ * Every house's season on the one market, in this order: the player's
+ * purchase contracts arrive and buy orders are filled (the houses taking
+ * turns, a unit at a time), every house works, the player's supply contracts
+ * go out and sell orders are filled, then each house stores its leftovers
+ * and its population moves. Last, prices drift toward the balance set by
+ * what the houses made and used, plus `wanted` (goods wanted elsewhere, such
+ * as by wars). The player, if among `fids`, should come first.
+ */
+export function houseSeasons(
+  next: GameState,
+  fids: string[],
+  rand: () => number,
+  reports: Record<string, SeasonReport>,
+  wanted: Stock = {},
+): Record<string, Record<number, BuildingStatus>> {
+  const buying = fids.map((fid) => buyingDesk(next, fid));
+  buying.forEach((desk) => {
+    if (desk.fid === next.playerId) deliverContracts(next, 'purchase', desk, reports[desk.fid]);
+  });
+  marketBuys(next, buying);
+  const works = fids.map((fid, k) => workSeason(next, fid, reports[fid], buying[k]));
+  for (const w of works) if (w.fid === next.playerId) deliverContracts(next, 'supply', w.desk, reports[w.fid]);
+  next.contracts = next.contracts.filter((c) => c.seasonsLeft > 0);
+  marketSells(next, works.map((w) => w.desk));
+  const statuses: Record<string, Record<number, BuildingStatus>> = {};
+  const made: Stock = {};
+  const used: Stock = { ...wanted };
+  works.forEach((w, k) => {
+    reports[w.fid].trades = [...tradesOf(buying[k]), ...tradesOf(w.desk)];
+    statuses[w.fid] = finishSeason(next, w, rand, reports[w.fid]);
+    for (const [r, n] of Object.entries(w.p.produced)) add(made, r as ResourceId, n);
+    for (const [r, n] of Object.entries(w.p.consumed)) add(used, r as ResourceId, n);
+  });
+  settlePrices(next.market, made, used);
+  return statuses;
 }

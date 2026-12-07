@@ -10,7 +10,8 @@ import { playBot } from './bot';
 // player who never automates rarely reaches the old credits goal, which goes
 // in 6.6. Until the AI-only balance checks of 6.7, this guards against
 // collapse: no colony shrinks below its starting colonists or goes broke, and
-// on average they end well off.
+// on average they end well off. Since 6.5 the rivals sell on the same market,
+// a unit at a time, and alloy settles near their floor of about 20 credits.
 describe('balance', () => {
   it('a naive greedy player neither collapses nor goes broke', () => {
     const results = [];
@@ -19,7 +20,7 @@ describe('balance', () => {
       results.push({ seed, credits: player(end).credits, pop: player(end).population, mood: player(end).mood, goal: end.goalReachedTurn });
     }
     const average = results.reduce((sum, r) => sum + r.credits, 0) / results.length;
-    expect(average, JSON.stringify(results)).toBeGreaterThan(3000);
+    expect(average, JSON.stringify(results)).toBeGreaterThan(2000);
     for (const r of results) {
       expect(r.credits, `seed ${r.seed}`).toBeGreaterThan(0);
       // No colony collapses below its starting size.

@@ -91,7 +91,7 @@ function decide(s: GameState): BuildingId | null {
 /** `beforeSeason` sees the state just before each season ends. */
 export function playBot(seed: number, seasons: number, start: GameState, beforeSeason?: (s: GameState) => void): GameState {
   let s = start;
-  const r = setOrder(s, 'alloy', { mode: 'sell', amount: 0 });
+  const r = setOrder(s, 'alloy', { sell: { limit: 1, perSeason: 0, stock: 0 } });
   if (r.ok) s = r.state;
   for (let k = 0; k < seasons; k++) {
     // Event cards: take the first choice that can be taken.

@@ -20,7 +20,7 @@ import { FACTIONS } from '../data/factions';
 import type { TerrainId } from '../data/terrain';
 import { distance, neighbors, toCoord, toIndex } from './hex';
 import { newHouses } from './contracts';
-import { newMarket } from './market';
+import { newMarket, startingOrders } from './market';
 import { createRng } from './rng';
 import { SAVE_VERSION, type GameState, type Tile } from './state';
 
@@ -179,7 +179,7 @@ export function newGame(seed: number, factionId = 'house'): GameState {
   you.credits = faction.startingCredits;
   you.population = faction.startingPopulation;
   you.influence = POLITICS.startingInfluence;
-  if (faction.kind !== 'weave') you.orders = { alloy: { mode: 'sell', amount: 0 } };
+  if (faction.kind !== 'weave') you.orders = startingOrders();
   const state: GameState = {
     version: SAVE_VERSION,
     seed,

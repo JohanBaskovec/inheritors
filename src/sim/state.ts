@@ -8,7 +8,7 @@ import type { Effect } from './effects';
 import type { TierId } from '../data/tiers';
 import type { Seen } from './fog';
 
-export const SAVE_VERSION = 18;
+export const SAVE_VERSION = 19;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -55,27 +55,44 @@ export interface BuildingStatus {
   note?: string;
 }
 
-/** A standing order for one good, carried out by trade depots each season. */
+/**
+ * A standing order for one good, carried out by trade depots each season:
+ * buying before anyone works, selling after. A good can have both sides.
+ */
 export interface MarketOrder {
-  mode: 'hold' | 'sell' | 'buy';
-  /** Sell: keep this many in each network. Buy: top each network up to this many. */
-  amount: number;
+  buy?: OrderSide;
+  sell?: OrderSide;
+}
+
+/** One side of a standing order. */
+export interface OrderSide {
+  /** Buying: the highest market price it pays. Selling: the lowest it sells at. */
+  limit: number;
+  /** Most units traded in a season; 0 for no limit. */
+  perSeason: number;
+  /** Buying: stop once this many are in store. Selling: keep at least this many. */
+  stock: number;
 }
 
 export interface MarketState {
   /** Current price of each tradable good (fractional; trades use the rounded value). */
   prices: Stock;
   history: Partial<Record<ResourceId, number[]>>;
-  /** Random wander of the rest of the colony's supply and demand, around 1. */
-  supply: Stock;
-  demand: Stock;
+  /** What every faction made and used of each good last season: the balance prices drift toward. */
+  made: Stock;
+  used: Stock;
+  /** Goods used up this season outside production, such as machine parts for upgrades. */
+  spent: Stock;
 }
 
 export interface Trade {
   resource: ResourceId;
   /** Positive when sold, negative when bought. */
   amount: number;
+  /** The average price per unit: each unit moves the price. */
   price: number;
+  /** Credits gained (or, negative, paid) in all, when it differs from amount × price. */
+  credits?: number;
 }
 
 /** A fixed-price deal with another house, delivered through trade depots each season. */

@@ -128,7 +128,7 @@ describe('the council', () => {
 
 describe('laws', () => {
   const selling = (tax: string) => {
-    const s = apply(blankState(), (s) => build(s, at(2, 2), 'depot'), (s) => setOrder(s, 'ore', { mode: 'sell', amount: 0 }));
+    const s = apply(blankState(), (s) => build(s, at(2, 2), 'depot'), (s) => setOrder(s, 'ore', { sell: { limit: 1, perSeason: 0, stock: 0 } }));
     s.tiles[at(2, 2)].stock = { ore: 10 };
     player(s).population = 1;
     s.laws.tax = tax;

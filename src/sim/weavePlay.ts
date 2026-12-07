@@ -11,10 +11,9 @@ import { ageOf, charById, chronicle } from './family';
 import { distance, neighbors, toCoord } from './hex';
 import { aggression, killRivalHead, rival } from './rivals';
 import { stateRand } from './rng';
-import type { Faction, GameState, Stock } from './state';
+import type { Faction, GameState } from './state';
 import { aiMoves, place, wants } from './ai';
-import { blankReport, economySeason } from './economy';
-import { updatePrices } from './market';
+import { blankReport, houseSeasons } from './economy';
 
 const P = POLITICS.rivals;
 const fail = (error: string): ActionResult => ({ ok: false, error });
@@ -366,16 +365,15 @@ function landShort(state: GameState, id: string): boolean {
 function colonySeasons(next: GameState, rand: () => number) {
   for (let k = 0; k < SEASONS_PER_TURN; k++) {
     for (const [id] of liveHouses(next)) aiMoves(next, id);
-    const sold: Stock = {};
-    const bought: Stock = {};
-    for (const [id, f] of liveHouses(next)) {
-      const report = blankReport(next, id);
-      f.status = economySeason(next, id, rand, report, sold, bought);
-      report.creditsAfter = f.credits;
+    const houses = liveHouses(next);
+    const reports = Object.fromEntries(houses.map(([id]) => [id, blankReport(next, id)]));
+    const statuses = houseSeasons(next, houses.map(([id]) => id), rand, reports);
+    for (const [id, f] of houses) {
+      f.status = statuses[id];
+      reports[id].creditsAfter = f.credits;
       f.builtThisTurn = [];
-      f.lastReport = report;
+      f.lastReport = reports[id];
     }
-    updatePrices(next.market, sold, bought, rand);
   }
 }
 

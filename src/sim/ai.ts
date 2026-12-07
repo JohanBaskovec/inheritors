@@ -1,3 +1,4 @@
+import { RESOURCES, type ResourceId } from '../data/resources';
 import { sees, visible } from './fog';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { COLONISTS } from '../data/colonists';
@@ -253,21 +254,32 @@ function wantedOrders(s: GameState, fid: string): Partial<Record<'alloy' | 'part
   const p = colonyPlan(s, fid);
   const focus = linesOf(s, fid, p);
   const out: Partial<Record<'alloy' | 'parts' | 'food', MarketOrder>> = {};
-  if (focus.includes('parts') && (p.used.alloy ?? 0) > 0) out.alloy = { mode: 'sell', amount: AI.alloyKept };
-  else out.alloy = { mode: 'sell', amount: 0 };
+  out.alloy = sellOrder('alloy', focus.includes('parts') && (p.used.alloy ?? 0) > 0 ? AI.alloyKept : 0);
   const parts = AI.partsForUpgrade;
-  if (focus.includes('parts')) out.parts = { mode: 'sell', amount: parts };
+  if (focus.includes('parts')) out.parts = sellOrder('parts', parts);
   else {
     // Buy machine parts for mechanizing, up to what one upgrade takes.
     const i = wantsUpgrade(s, fid);
     const net = i === null ? null : networkOf(s, i);
     const have = net ? (networkStock(s, net.buildings).parts ?? 0) : 0;
-    out.parts = i !== null && have < parts ? { mode: 'buy', amount: parts } : { mode: 'hold', amount: 0 };
+    out.parts = i !== null && have < parts ? buyOrder('parts', parts) : HOLD;
   }
   // Surplus food is sold by every house, past a few seasons of meals; a house that can't feed itself buys them.
   const meals = Math.ceil(f.population * COLONISTS.foodPerColonist);
-  out.food = (p.made.food ?? 0) < meals ? { mode: 'buy', amount: meals * AI.foodSeasonsKept } : { mode: 'sell', amount: meals * AI.foodSeasonsKept };
+  out.food = (p.made.food ?? 0) < meals ? buyOrder('food', meals * AI.foodSeasonsKept) : sellOrder('food', meals * AI.foodSeasonsKept);
   return out;
+}
+
+const HOLD: MarketOrder = {};
+
+/** Sells everything over `keep`, but not for less than a share of the good's base price. */
+function sellOrder(r: ResourceId, keep: number): MarketOrder {
+  return { sell: { limit: Math.max(1, Math.round(RESOURCES[r].market!.basePrice * AI.sellFloor)), perSeason: 0, stock: keep } };
+}
+
+/** Buys up to `upTo` in store, but not for more than a share of the good's base price. */
+function buyOrder(r: ResourceId, upTo: number): MarketOrder {
+  return { buy: { limit: Math.round(RESOURCES[r].market!.basePrice * AI.buyCeiling), perSeason: 0, stock: upTo } };
 }
 
 const FOR_SALE = ['alloy', 'parts', 'food'] as const;
@@ -307,10 +319,10 @@ function movesOn(state: GameState, fid: string): GameState {
   if (!f || (f.population <= 0 && !findNetworks(s, fid).length)) return s;
   // Rare goods it digs up are all for sale.
   const made = colonyPlan(s, fid).made;
-  const rare = Object.fromEntries(RARE_GOODS.filter((r) => made[r]).map((r) => [r, { mode: 'sell', amount: 0 } as MarketOrder]));
+  const rare = Object.fromEntries(RARE_GOODS.filter((r) => made[r]).map((r) => [r, sellOrder(r, 0)]));
   for (const [r, order] of Object.entries({ ...wantedOrders(s, fid), ...rare }) as [keyof typeof f.orders, MarketOrder][]) {
     const have = s.factions[fid].orders[r];
-    if (!have || have.mode !== order.mode || have.amount !== order.amount) s = ok(s, setOrder(s, r, order, fid));
+    if (JSON.stringify(have ?? {}) !== JSON.stringify(order)) s = ok(s, setOrder(s, r, order, fid));
   }
   // Roads full last season: lay rail on that network.
   const report = s.factions[fid].lastReport;

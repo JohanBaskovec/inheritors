@@ -83,8 +83,8 @@ export function reportCard(state: GameState, r: SeasonReport, onShow: (index: nu
   section('Market', [
     ...r.trades.map((t) =>
       t.amount > 0
-        ? h('li', null, `Sold ${t.amount} ${lower(t.resource)} at ${t.price}: `, h('span', { class: 'amber' }, `+${t.amount * t.price} credits`))
-        : h('li', null, `Bought ${-t.amount} ${lower(t.resource)} at ${t.price}: −${-t.amount * t.price} credits`),
+        ? h('li', null, `Sold ${t.amount} ${lower(t.resource)} at ${t.credits === undefined ? '' : 'about '}${t.price}: `, h('span', { class: 'amber' }, `+${t.credits ?? t.amount * t.price} credits`))
+        : h('li', null, `Bought ${-t.amount} ${lower(t.resource)} at ${t.credits === undefined ? '' : 'about '}${t.price}: −${-(t.credits ?? t.amount * t.price)} credits`),
     ),
     h(
       'li',

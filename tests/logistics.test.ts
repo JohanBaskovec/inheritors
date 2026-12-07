@@ -76,7 +76,7 @@ describe('sites and freight', () => {
 describe('contracts', () => {
   function withDepot(): GameState {
     const s = apply(blankState({ credits: 1000 }), (s) => build(s, at(2, 2), 'depot'));
-    player(s).orders.alloy = { mode: 'hold', amount: 0 };
+    player(s).orders.alloy = {};
     return s;
   }
 
@@ -124,14 +124,15 @@ describe('contracts', () => {
     player(s).population = 1; // crews the depot; eats 1 food
     s = endTurn(s);
     expect(player(s).lastReport!.contracts[0]).toMatchObject({ moved: 6, credits: -54 });
-    expect(s.tiles[at(2, 2)].stock.food).toBe(6);
-    expect(player(s).lastReport!.colonists.foodEaten).toBe(0); // colonists eat before deliveries arrive
+    // Deliveries arrive at the start of the season, in time to be eaten.
+    expect(player(s).lastReport!.colonists.foodEaten).toBe(1);
+    expect(s.tiles[at(2, 2)].stock.food).toBe(5);
   });
 
   it('contracts go before market orders and share depot capacity', () => {
     let s = withDepot();
     s.contracts = [{ id: 1, houseId: 'okafor', kind: 'supply', resource: 'alloy', amount: 8, price: 50, seasons: 8, seasonsLeft: 8 }];
-    player(s).orders.alloy = { mode: 'sell', amount: 0 };
+    player(s).orders.alloy = { sell: { limit: 1, perSeason: 0, stock: 0 } };
     s.tiles[at(2, 2)].stock = { alloy: 30 };
     s = endTurn(s);
     expect(player(s).lastReport!.contracts[0].moved).toBe(8);

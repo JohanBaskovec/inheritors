@@ -14,19 +14,20 @@ import { familySeason } from './dynasty';
 import { rivalSeason } from './rivals';
 import { rollRandomEvent } from './events';
 import { aiMoves } from './ai';
-import { blankReport, economySeason } from './economy';
-import { tradePrice, updatePrices } from './market';
+import { blankReport, houseSeasons } from './economy';
+import { tradePrice } from './market';
 import { rngNext } from './rng';
-import type { GameState, Stock } from './state';
+import type { GameState, SeasonReport, Stock } from './state';
 
 
 /**
  * Runs one season and returns the new state; the input state is not changed.
  *
- * Order: crews are assigned (power and food first), each network runs its
- * buildings, colonists eat from any network, trade depots deliver contracts
- * and then carry out market orders, leftovers are stored at each site, then
- * the population, prices and contract offers move.
+ * Order: the computer's houses make their moves; on the market, contracts
+ * arrive and buy orders are filled; crews are assigned (power and food
+ * first), each network runs its buildings and colonists eat; contracts go
+ * out and sell orders are filled; leftovers are stored at each site; then the
+ * population, prices and contract offers move.
  */
 export function endTurn(state: GameState): GameState {
   if (state.gameOver) return state;
@@ -42,27 +43,23 @@ export function endTurn(state: GameState): GameState {
   };
   const report = blankReport(next, next.playerId);
 
-  // 1–6. Every house's working season, the player's first: the same code the forecast runs.
-  const sold: Stock = {};
-  const bought: Stock = {};
-  const status = economySeason(next, next.playerId, rand, report, sold, bought);
-  for (const f of Object.values(next.factions)) {
-    if (f.id === next.playerId || f.kind !== 'house') continue;
-    const r = blankReport(next, f.id);
-    f.status = economySeason(next, f.id, rand, r, sold, bought);
-    r.creditsAfter = f.credits;
-    f.builtThisTurn = [];
-    f.lastReport = r;
-  }
-
-  // 7. Prices move with what was sold and bought; contracts are private deals.
+  // 1–7. Every house's season on the one market, the player's first: the same work the forecast runs.
   const before = Object.fromEntries(TRADE_IDS.map((r) => [r, tradePrice(next.market, r)]));
+  const houses = Object.values(next.factions).filter((f) => f.kind === 'house' && f.id !== next.playerId);
+  const fids = [next.playerId, ...houses.map((f) => f.id)];
+  const reports: Record<string, SeasonReport> = { [next.playerId]: report };
+  for (const f of houses) reports[f.id] = blankReport(next, f.id);
   // Wars drive up demand for alloy and parts.
-  const demand = { ...bought };
-  if (next.wars.length) {
-    for (const r of ['alloy', 'parts'] as const) demand[r] = (demand[r] ?? 0) + Math.round(RESOURCES[r].market!.volume * WAR.warDemand);
+  const wanted: Stock = {};
+  if (next.wars.length) for (const r of ['alloy', 'parts'] as const) wanted[r] = Math.round(RESOURCES[r].market!.volume * WAR.warDemand);
+  const statuses = houseSeasons(next, fids, rand, reports, wanted);
+  const status = statuses[next.playerId];
+  for (const f of houses) {
+    f.status = statuses[f.id];
+    reports[f.id].creditsAfter = f.credits;
+    f.builtThisTurn = [];
+    f.lastReport = reports[f.id];
   }
-  updatePrices(next.market, sold, demand, rand);
   report.prices = TRADE_IDS.map((r) => {
     const price = tradePrice(next.market, r);
     return { resource: r, price, change: price - before[r] };

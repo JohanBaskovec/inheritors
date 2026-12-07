@@ -47,8 +47,8 @@ function offerCard(ctx: Ctx, o: ContractOffer): HTMLElement {
       'p',
       { class: 'muted' },
       o.kind === 'supply'
-        ? `Delivered through your trade depots before market orders. Each unit short costs ${penalty} credits and ${house.name}'s goodwill.`
-        : `Arrives at your trade depots before market orders. Each unit you can't take costs ${penalty} credits and goodwill.`,
+        ? `Delivered through your trade depots after the season's work, before your sell orders. Each unit short costs ${penalty} credits and ${house.name}'s goodwill.`
+        : `Arrives at your trade depots at the start of the season, before your buy orders, in time to use. Each unit you can't take costs ${penalty} credits and goodwill.`,
     ),
     h(
       'div',

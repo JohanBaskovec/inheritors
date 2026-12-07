@@ -1,3 +1,4 @@
+import { startingOrders } from '../src/sim/market';
 import { defaultLaws } from '../src/data/laws';
 import { CONFIG } from '../src/data/config';
 import { build, buildRoad, demolish, setOrder, upgrade, upgradeRoad } from '../src/sim/actions';
@@ -29,7 +30,7 @@ export function blankState(
   you.credits = credits;
   you.population = population;
   you.influence = 5;
-  you.orders = { alloy: { mode: 'sell', amount: 0 } };
+  you.orders = startingOrders();
   return {
     version: SAVE_VERSION,
     seed: 1,
