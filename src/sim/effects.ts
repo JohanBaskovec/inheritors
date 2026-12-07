@@ -16,6 +16,7 @@ import { breakPact } from './spores';
 import { killRivalHead, rival } from './rivals';
 import { endWarWith, joinWar } from './war';
 import { releaseIn } from './court';
+import { endDeal, makeDeal, offerBlock, wed, type Offer } from './diplomacy';
 import { stateRand } from './rng';
 import type { Character, GameState } from './state';
 
@@ -51,7 +52,11 @@ export type Effect =
   /** Ends a war. Positive credits are tribute paid to you; negative, what you paid (charged by a credits effect). */
   | { kind: 'peace'; houseId: string; credits: number }
   /** Joins the side of the war that called you. */
-  | { kind: 'joinWar'; warId: number }
+  | { kind: 'joinWar'; warId: number; side?: 'attackers' | 'defenders' }
+  /** An offer from another house, agreed; an agreement ended; two people of different houses wed. */
+  | { kind: 'deal'; from: string; offer: Offer }
+  | { kind: 'endDeal'; dealId: number }
+  | { kind: 'wed'; who: number; spouse: number }
   /** A courtier's new wage, a change in loyalty, or their dismissal. */
   | { kind: 'courtier'; who: number; wage?: number; loyalty?: number; dismiss?: boolean }
   /** The Weave's attitude toward you. Negative amounts are remembered. */
@@ -141,6 +146,12 @@ export function describe(state: GameState, e: Effect): string | null {
       return e.credits > 0 ? `Peace with ${houseDef(state, e.houseId)?.name}, +${e.credits} credits` : `Peace with ${houseDef(state, e.houseId)?.name}`;
     case 'joinWar':
       return 'Your house goes to war at their side';
+    case 'deal':
+      return null;
+    case 'endDeal':
+      return 'The pact is broken';
+    case 'wed':
+      return `${who(e.who)} marries ${who(e.spouse)}`;
     case 'courtier': {
       if (e.dismiss) return `${who(e.who)} leaves your court`;
       const bits = [];
@@ -322,6 +333,23 @@ export function applyEffects(state: GameState, effects: Effect[]) {
       case 'peace':
         endWarWith(state, e.houseId, e.credits);
         break;
+      case 'deal':
+        if (!offerBlock(state, e.from, state.playerId, e.offer)) makeDeal(state, e.from, state.playerId, e.offer);
+        break;
+      case 'endDeal': {
+        const d = state.deals.find((x) => x.id === e.dealId);
+        if (d) endDeal(state, d);
+        break;
+      }
+      case 'wed': {
+        const a = charById(state, e.who);
+        const b = charById(state, e.spouse);
+        if (a && b && a.died === null && b.died === null && b.spouse === null) {
+          wed(state, a, b);
+          chronicle(state, `${fullName(state, a)} married ${fullName(state, b)}.`);
+        }
+        break;
+      }
       case 'courtier': {
         const c = charById(state, e.who);
         if (!c || c.died !== null || c.employer !== state.playerId) break;
@@ -335,7 +363,7 @@ export function applyEffects(state: GameState, effects: Effect[]) {
       }
       case 'joinWar': {
         const w = state.wars.find((x) => x.id === e.warId);
-        if (w) joinWar(state, w, state.playerId, 'defenders');
+        if (w) joinWar(state, w, state.playerId, e.side ?? 'defenders');
         break;
       }
       case 'claim': {

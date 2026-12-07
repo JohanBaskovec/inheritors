@@ -13,6 +13,7 @@ import { mysterySeason } from './mystery';
 import { familySeason } from './dynasty';
 import { rivalSeason } from './rivals';
 import { courtSeason } from './court';
+import { diplomacySeason } from './diplomacy';
 import { rollRandomEvent } from './events';
 import { aiMoves } from './ai';
 import { blankReport, houseSeasons } from './economy';
@@ -74,6 +75,7 @@ export function endTurn(state: GameState): GameState {
   report.politics = rivalSeason(next, rand);
   councilSession(next, rand, report.politics);
   report.family.push(...courtSeason(next, rand));
+  report.politics.push(...diplomacySeason(next, rand));
   report.influence = player(next).influence - influenceBefore;
   if (!next.gameOver) report.war = warSeason(next, rand);
   relationsSeason(next);

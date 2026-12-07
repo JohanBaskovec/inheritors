@@ -1,3 +1,4 @@
+import { houseMatch, makeDeal } from './diplomacy';
 import { player } from './factions';
 import { isRobot, robotSeason } from './undying';
 import { DYNASTY, type StartingMember } from '../data/dynasty';
@@ -183,6 +184,12 @@ export function rivalFamilySeason(state: GameState, fid: string, rand: () => num
     const age = ageOf(c, state.turn);
     if (c.house !== fid || age < DYNASTY.adultAge + 2 || age > 45 || (c.spouse !== null && charById(state, c.spouse)?.died === null)) continue;
     if (rand() >= DYNASTY.rivalMatchChance) continue;
+    // Now and then a match with a friendly house's family, binding the houses.
+    const match = houseMatch(state, fid, c, rand);
+    if (match) {
+      makeDeal(state, fid, match.household!, { kind: 'marriage', who: c.id, spouse: match.id });
+      continue;
+    }
     const spouse: Character = { ...makeSuitor(state, c, 'colony', rand), id: state.nextCharId++, household: fid, spouse: c.id };
     spouse.sex = c.sex === 'f' ? 'm' : 'f';
     state.characters.push(spouse);

@@ -29,6 +29,7 @@ import { h } from './dom';
 import { eventCard, gameOverCard } from './eventCard';
 import { characterCard, familyView } from './family';
 import { appoint, dismiss } from '../sim/court';
+import { cancelDeal, offerTo } from '../sim/diplomacy';
 import { houseCard, housesView, type HouseActions } from './houses';
 import { hexPanel } from './hexPanel';
 import { industryView } from './industry';
@@ -103,6 +104,18 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
   };
 
   const houseActions: HouseActions = {
+    onOffer: (houseId, offer) => {
+      apply(offerTo(state, houseId, offer));
+      const made = state.offersMade[houseId];
+      if (made) toast(made.text);
+      openHouse(houseId);
+    },
+    onCancelDeal: (id) => {
+      const d = state.deals.find((x) => x.id === id);
+      const open = overlaySlot.childElementCount > 0;
+      apply(cancelDeal(state, id));
+      if (d && open) openHouse(d.a === state.playerId ? d.b : d.a);
+    },
     onPropose: (lawId, option) => {
       apply(propose(state, lawId, option));
       toast('Your motion goes to the council next spring.');

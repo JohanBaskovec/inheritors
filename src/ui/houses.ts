@@ -24,6 +24,8 @@ import { forestCount, forestNeighbours, weaveHealth } from '../sim/weave';
 import { ageOf, charById, effectiveSkills, findHeir, fullName, livingFamily } from '../sim/family';
 import { agendaOf, aggression, beliefOf, cunning, temperWord } from '../sim/temper';
 import { agentIn, courtiers, postName } from '../sim/court';
+import { answerHint, canOffer, dealLine, dealsOf, kin, type Offer } from '../sim/diplomacy';
+import { DIPLOMACY } from '../data/diplomacy';
 import { influenceIncome, playerSeats, rival, rivalHead, rivalSeats } from '../sim/rivals';
 import { dateLabel, type GameState } from '../sim/state';
 import { h } from './dom';
@@ -64,6 +66,8 @@ export interface HouseActions {
   onMasks(who: 'colony' | 'family', on: boolean): void;
   onCommune(): void;
   onClan(result: ActionResult): void;
+  onOffer(houseId: string, offer: Offer): void;
+  onCancelDeal(dealId: number): void;
 }
 
 function armyPanel(state: GameState, actions: HouseActions): HTMLElement {
@@ -368,6 +372,7 @@ export function houseCard(state: GameState, houseId: string, actions: HouseActio
         .map((w) => h('div', { class: 'status warn' }, `At war with ${foesIn(w, houseId).map((id) => state.factions[id].name).join(', ')}.`)),
       state.claims.includes(houseId) ? h('div', { class: 'status ok' }, `You hold a claim on ${house.name}: a just cause for war.`) : null,
       state.grievances.includes(houseId) ? h('div', { class: 'status warn' }, `${house.name} holds a claim on you.`) : null,
+      ...diplomacySection(state, houseId, actions),
       h('h3', null, 'War'),
       warWith(state, houseId)
         ? h('p', null, `At war. Score ${signed(warWith(state, houseId)!.score)}. Besiege their hexes from the map; make peace from the Houses tab.`)
@@ -411,6 +416,65 @@ export function houseCard(state: GameState, houseId: string, actions: HouseActio
       holdings(state, houseId).length ? h('button', { onclick: () => actions.onShowOnMap(holdings(state, houseId)[0].index) }, 'Show on map') : null,
     ),
   );
+}
+
+/** Offers you can put to a house, what you know of how it would answer, and your agreements with it. */
+function diplomacySection(state: GameState, houseId: string, actions: HouseActions): (HTMLElement | null)[] {
+  const you = state.playerId;
+  const made = state.offersMade[houseId];
+  const option = (name: string, cost: string, detail: string, offer: Offer) => {
+    const why = canOffer(state, houseId, offer);
+    return h(
+      'button',
+      { class: 'option', disabled: !!why, onclick: () => actions.onOffer(houseId, offer) },
+      h('span', { class: 'name' }, name),
+      h('span', { class: 'cost' }, cost),
+      h('span', { class: 'detail' }, `${detail} ${why ? '' : answerHint(state, houseId, offer) + '.'}`),
+      why ? h('span', { class: 'why' }, why) : null,
+    );
+  };
+  // Matches: your unmarried grown family with theirs; theirs joins your house.
+  const single = (fid: string) => livingFamily(state, fid).filter((c) => !offerBlockPerson(state, c));
+  const pairs = single(you).flatMap((a) => single(houseId).filter((b) => b.sex !== a.sex).map((b) => ({ a, b })));
+  let pair = 0;
+  const D = DIPLOMACY;
+  const mine = dealsOf(state, you).filter((d) => d.a === houseId || d.b === houseId);
+  return [
+    h('h3', null, 'Diplomacy'),
+    made && made.turn === state.turn ? h('div', { class: 'status' }, made.text) : null,
+    ...mine.map((d) => h('div', { class: 'court-row' }, h('span', { style: 'flex:1' }, dealLine(state, d, you)), h('button', { class: 'small', onclick: () => actions.onCancelDeal(d.id) }, 'End'))),
+    kin(state, you, houseId) ? h('p', { class: 'muted' }, 'Your houses are joined by marriage: kin warm to each other, and are slow to fight.') : null,
+    h(
+      'div',
+      { class: 'options' },
+      ...D.gifts.map((credits) => option(`Send a gift of ${credits}`, `${credits} cr`, `Their opinion of you rises by ${Math.min(D.giftCap, (credits / 10) * D.giftPer10)}.`, { kind: 'gift', credits })),
+      option('Trade agreement', `${D.tradeSeasons / 4} years`, `Both houses earn ${D.tradeIncome} credits a season.`, { kind: 'trade' }),
+      option(`Lend ${D.workers} workers`, `${D.workerSeasons} seasons`, `They pay ${D.workerPay} credits a season for each.`, { kind: 'workers', lend: true }),
+      option(`Borrow ${D.workers} workers`, `${D.workers * D.workerPay} cr a season`, `For ${D.workerSeasons} seasons.`, { kind: 'workers', lend: false }),
+      option('Alliance', 'until broken', 'Each defends the other when attacked; either may call the other to its wars. Breaking it by war is remembered.', { kind: 'alliance' }),
+      option('Offer protection', `+${D.tribute} cr a season`, 'They pay you tribute; you defend them when attacked.', { kind: 'protection', protect: true }),
+      option('Ask for protection', `${D.tribute} cr a season`, 'You pay tribute; they defend you when attacked.', { kind: 'protection', protect: false }),
+    ),
+    pairs.length
+      ? h(
+          'div',
+          { class: 'court-pick' },
+          h(
+            'select',
+            { 'aria-label': 'Match', onchange: (e: Event) => (pair = Number((e.target as HTMLSelectElement).value)) },
+            ...pairs.map((p, i) => h('option', { value: String(i) }, `${p.a.name} & ${fullName(state, p.b)}`)),
+          ),
+          h('button', { class: 'small', disabled: !!canOffer(state, houseId, { kind: 'marriage', who: pairs[0].a.id, spouse: pairs[0].b.id }), onclick: () => actions.onOffer(houseId, { kind: 'marriage', who: pairs[pair].a.id, spouse: pairs[pair].b.id }) }, 'Propose a match'),
+        )
+      : null,
+    pairs.length ? h('p', { class: 'muted small' }, 'The spouse joins your house. Kin warm to each other and are slow to fight.') : null,
+  ];
+}
+
+/** Whether someone is free to marry, as far as you can see. */
+function offerBlockPerson(state: GameState, c: { spouse: number | null; born: number; died: number | null; fate: string | null }): boolean {
+  const age = Math.floor((state.turn - c.born) / 4);
+  return c.died !== null || (c.spouse !== null && charById(state, c.spouse)?.died === null) || age < 18 || (age > 50 && c.fate !== 'robot');
 }
 
 /** A house's court as the colony sees it, and what your envoy and spy there report. */

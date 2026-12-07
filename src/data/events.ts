@@ -132,6 +132,24 @@ export const EVENT_DEFS: EventDef[] = [
     make(state, ctx, rand) {
       const c = state.characters.find((x) => x.id === ctx.subjectId)!;
       const house = houseDef(state, ctx.houseId!);
+      // One of their own family if they have someone to spare, else a cousin from the wider house.
+      const head = state.factions[house.id]?.headId ?? null;
+      const heir = head !== null ? findHeir(state, head) : null;
+      const own = livingFamily(state, house.id).filter(
+        (x) => x.sex !== c.sex && x.spouse === null && x.id !== head && x.id !== heir?.id && ageOf(x, state.turn) >= 18 && ageOf(x, state.turn) <= 50,
+      );
+      if (own.length) {
+        const s = own[Math.floor(rand() * own.length)];
+        const traits = s.traits.map((t) => TRAITS[t].name.toLowerCase()).join(', ') || 'unremarkable';
+        return {
+          title: `A match from ${house.name}`,
+          text: `${house.name} proposes ${fullName(state, s)}, ${ageOf(s, state.turn)}, ${traits}, of their own family, as a spouse for ${fullName(state, c)}. A marriage would bind the houses: kin warm to each other, and are slow to fight.`,
+          choices: [
+            { label: 'Accept the match', effects: [{ kind: 'wed', who: c.id, spouse: s.id }, { kind: 'opinion', houseId: house.id, amount: 20 }] },
+            { label: 'Decline politely', effects: [{ kind: 'opinion', houseId: house.id, amount: -5 }] },
+          ],
+        };
+      }
       const suitor = makeSuitor(state, c, house.id, rand);
       const traits = suitor.traits.map((t) => TRAITS[t].name.toLowerCase()).join(', ') || 'unremarkable';
       const age = Math.floor((state.turn - suitor.born) / 4);

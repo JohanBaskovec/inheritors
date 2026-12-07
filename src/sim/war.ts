@@ -1,3 +1,5 @@
+import { aidFor, kin, pactsAtWar, pledged } from './diplomacy';
+import { DIPLOMACY } from '../data/diplomacy';
 import { warMinisterBonus } from './court';
 import { houseDefs } from './houses';
 import { holdings, player } from './factions';
@@ -229,6 +231,7 @@ export function startWar(state: GameState, attacker: string, defender: string, n
   chronicle(state, line);
   news.push(line);
   callToArms(state, war, news, rand);
+  pactsAtWar(state, war, news, rand);
   return war;
 }
 
@@ -748,11 +751,12 @@ function aiWar(state: GameState, fid: string, rand: () => number, news: string[]
   if (state.grievances.includes(fid)) candidates.add(state.playerId);
   for (const target of candidates) {
     if (target === fid) continue;
-    if (!warrable(state, target) || inTruce(state, fid, target)) continue;
+    if (!warrable(state, target) || inTruce(state, fid, target) || pledged(state, fid, target)) continue;
     const reasons = reasonsForWar(state, fid, target);
     if (!reasons.length) continue;
-    if (fieldStrength(state, fid) < Math.max(2, homeStrength(state, target)) * WAR.ai.strength) continue;
-    if (rand() >= WAR.ai.declareChance * temper * reasons.length) continue;
+    // Its allies' armies count against it; a marriage between the houses stays its hand.
+    if (fieldStrength(state, fid) + aidFor(state, fid) * 0.5 < Math.max(2, homeStrength(state, target) + aidFor(state, target)) * WAR.ai.strength) continue;
+    if (rand() >= WAR.ai.declareChance * temper * reasons.length * (kin(state, fid, target) ? DIPLOMACY.kinWar : 1)) continue;
     if (bound(state, fid, target)) news.push(leave(state, fid, `to make war on ${nameOf(state, target)}`));
     startWar(state, fid, target, news, rand);
     if (target === state.playerId && !player(state).ai) {

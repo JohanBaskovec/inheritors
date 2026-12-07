@@ -10,7 +10,7 @@ import type { TierId } from '../data/tiers';
 import type { Seen } from './fog';
 import type { HouseDef } from '../data/houses';
 
-export const SAVE_VERSION = 23;
+export const SAVE_VERSION = 24;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -305,6 +305,18 @@ export interface SporeState {
 }
 
 /** A war between two sides, each led by its first faction; any faction may be on either side. */
+/** A standing agreement between two factions. Trade and alliances are mutual; workers are lent by `a` to `b`; protection is given by `a` to `b`, who pays tribute. */
+export interface Deal {
+  id: number;
+  kind: 'trade' | 'workers' | 'alliance' | 'protection';
+  a: string;
+  b: string;
+  since: number;
+  /** The turn it runs out, or null for pacts that last until broken. */
+  until: number | null;
+  workers?: number;
+}
+
 export interface War {
   id: number;
   /** The side that declared it, its leader first, then allies who joined. */
@@ -457,6 +469,11 @@ export interface GameState {
   schemeTurn: Record<string, number>;
   wars: War[];
   nextWarId: number;
+  /** Agreements between factions. */
+  deals: Deal[];
+  nextDealId: number;
+  /** Your last offer to each faction: the season, and how it was answered. */
+  offersMade: Record<string, { turn: number; text: string }>;
   /** Two factions' ids, sorted and joined by '|' → the turn their truce ends. */
   truces: Record<string, number>;
   /** The federation's members: the founding houses that have not left it. Members never fight each other. */
