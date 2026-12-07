@@ -343,4 +343,18 @@
 #define LURE_WAGE 1.3
 #define LURE_CHANCE 0.1
 
+/* Schemes against other houses: odds from the head's skill, less against a cunning or paranoid head. */
+#define SCHEME_PER_SKILL 2           /* percent success per point of the head's skill */
+#define SCHEME_DISCOVERY_PER_SKILL 1 /* percent less chance of being found out per point */
+#define SCHEME_DISCOVERY_ON_FAILURE 20
+#define SCHEME_PARANOID_TARGET 15
+#define SCHEME_CUNNING_TARGET 15     /* percent less success at a cunning of 1 */
+#define SCHEME_MIN_CHANCE 5
+#define SCHEME_MAX_CHANCE 95
+#define RUMOUR_SEASONS 4
+#define SABOTAGE_WEALTH 400
+#define SABOTAGE_TROOPS 25           /* percent of their troops */
+#define SCHEME_GIFT_OPINION 10
+#define PROOF_OPINION 3              /* other houses, when you prove a house wronged you */
+
 #endif

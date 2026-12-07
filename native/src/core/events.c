@@ -172,6 +172,74 @@ static void make_ancestor(Game *g, PendingEvent *e) {
     snprintf(no->note, sizeof no->note, "%s's mind degrades a little", a->name);
 }
 
+/* --- The other houses ------------------------------------------------------------------------ */
+
+static void make_gift(Game *g, PendingEvent *e) {
+    int f = e->subject;
+    const char *h = g->factions[f].name;
+    snprintf(e->title, sizeof e->title, "A gift from %s", h);
+    snprintf(e->text, sizeof e->text, "%s sends a crate of credit chips \"in friendship\". Accepting puts you in their debt; returning it honours them.", h);
+    Choice *take = add_choice(e, "Accept the gift");
+    add_effect(take, (Effect){.kind = EF_CREDITS, .amount = 100});
+    add_effect(take, (Effect){.kind = EF_OPINION, .who = (int16_t)f, .amount = 3});
+    Choice *back = add_choice(e, "Return it with thanks");
+    add_effect(back, (Effect){.kind = EF_OPINION, .who = (int16_t)f, .amount = 10});
+}
+
+static void make_insult(Game *g, PendingEvent *e) {
+    int f = e->subject;
+    const char *h = g->factions[f].name;
+    snprintf(e->title, sizeof e->title, "%s mocks your house", h);
+    snprintf(e->text, sizeof e->text, "At the council table, %s calls your family \"squatters with a generator\".", h);
+    Choice *pay = add_choice(e, "Send compensation for old grievances");
+    add_effect(pay, (Effect){.kind = EF_CREDITS, .amount = -100});
+    add_effect(pay, (Effect){.kind = EF_OPINION, .who = (int16_t)f, .amount = 15});
+    Choice *answer = add_choice(e, "Answer in kind");
+    add_effect(answer, (Effect){.kind = EF_OPINION, .who = (int16_t)f, .amount = -5});
+    add_effect(answer, (Effect){.kind = EF_MOOD, .amount = 4});
+}
+
+static void make_smear(Game *g, PendingEvent *e) {
+    int f = e->subject;
+    snprintf(e->title, sizeof e->title, "Whispers in the colony");
+    snprintf(e->text, sizeof e->text, "Agents of %s are telling the colonists your family hoards food while they go hungry.", g->factions[f].name);
+    Choice *feast = add_choice(e, "Answer with a feast");
+    add_effect(feast, (Effect){.kind = EF_CREDITS, .amount = -60});
+    add_effect(feast, (Effect){.kind = EF_MOOD, .amount = 4});
+    Choice *ignore = add_choice(e, "Ignore it");
+    add_effect(ignore, (Effect){.kind = EF_MOOD, .amount = -8});
+    Choice *back = add_choice(e, "Pay them back in kind");
+    add_effect(back, (Effect){.kind = EF_INFLUENCE, .amount = -8});
+    add_effect(back, (Effect){.kind = EF_RIVAL, .who = (int16_t)f, .what = RIVAL_SCANDAL, .amount = RUMOUR_SEASONS});
+    add_effect(back, (Effect){.kind = EF_OPINION, .who = (int16_t)f, .amount = -10});
+}
+
+/* The fire takes a third of the good you hold most of. */
+static void make_arson(Game *g, PendingEvent *e) {
+    int f = e->subject;
+    int stock[RES_COUNT], res = 0;
+    total_stock(g, g->player, stock);
+    for (int r = 1; r < RES_COUNT; r++)
+        if (stock[r] > stock[res]) res = r;
+    int lost = imax(1, (int)js_round(stock[res] / 3.0));
+    const char *h = g->factions[f].name;
+    snprintf(e->title, sizeof e->title, "Fire in the stores");
+    snprintf(e->text, sizeof e->text, "A fire has burned %d %s in your stores. The guards saw a %s badge in the smoke.", lost, RESOURCES[res].lower, h);
+    Effect burn = {.kind = EF_GOODS, .what = (int16_t)res, .amount = -lost};
+    Choice *look = add_choice(e, "Investigate");
+    add_effect(look, burn);
+    add_effect(look, (Effect){.kind = EF_CREDITS, .amount = -40});
+    add_effect(look, (Effect){.kind = EF_PROOF, .branch = BRANCH_SUCCESS, .who = (int16_t)f});
+    look->percent = 50;
+    look->roll = roll(g);
+    snprintf(look->success, sizeof look->success, "proof: a claim on %s", h);
+    snprintf(look->failure, sizeof look->failure, "the trail goes cold");
+    Choice *move_on = add_choice(e, "Rebuild and move on");
+    add_effect(move_on, burn);
+}
+
+static void make_none(Game *g, PendingEvent *e) { (void)g, (void)e; }
+
 /* --- Who a random card is about: -1 if it can't happen now, -2 if about no one --------- */
 
 #define ANYONE (-2)
@@ -253,6 +321,33 @@ static void make_raise(Game *g, PendingEvent *e) {
     add_effect(go, (Effect){.kind = EF_COURTIER, .who = (int16_t)who, .what = COURTIER_DISMISS});
 }
 
+/* Houses that think this well of you (or this badly, when `at_most`). */
+static int pick_house(Game *g, int opinion, bool at_most, bool schemers) {
+    int list[FACTION_MAX], n = 0;
+    for (int f = 0; f < g->faction_count; f++) {
+        if (f == g->player || !g->factions[f].used || g->factions[f].gone) continue;
+        int o = opinion_of(g, f, g->player);
+        if (at_most ? o > opinion : o < opinion) continue;
+        if (schemers) {
+            const Person *h = head_of(g, f);
+            if (game_rand(g) >= 0.4 + (h && alive(h) ? temper_cunning(h) : 0)) continue;
+        }
+        list[n++] = f;
+    }
+    return pick_from(g, list, n);
+}
+
+static int pick_gift(Game *g) { return pick_house(g, 10, false, false); }
+static int pick_insult(Game *g) { return pick_house(g, -10, true, false); }
+static int pick_smear(Game *g) { return pick_house(g, -20, true, true); }
+
+static int pick_arson(Game *g) {
+    int stock[RES_COUNT], total = 0;
+    total_stock(g, g->player, stock);
+    for (int r = 0; r < RES_COUNT; r++) total += stock[r];
+    return total >= 10 ? pick_house(g, -20, true, true) : CANNOT;
+}
+
 static const struct {
     int weight;
     int (*pick)(Game *);
@@ -268,6 +363,11 @@ static const struct {
     [EV_INVENTOR] = {1, pick_inventor, make_inventor},
     [EV_ANCESTOR] = {2, pick_ancestor, make_ancestor},
     [EV_RAISE] = {0, NULL, make_raise},
+    [EV_SCHEME] = {0, NULL, make_none},
+    [EV_GIFT] = {2, pick_gift, make_gift},
+    [EV_INSULT] = {2, pick_insult, make_insult},
+    [EV_SMEAR] = {3, pick_smear, make_smear},
+    [EV_ARSON] = {2, pick_arson, make_arson},
 };
 
 PendingEvent *queue_event(Game *g, int def, int subject) {
@@ -368,6 +468,19 @@ void describe_effect(const Game *g, const PendingEvent *e, const Effect *x, char
         else if (x->what == COURTIER_LOYALTY) snprintf(out, n, "%s's loyalty %s", who_name(g, x->who), s);
         else snprintf(out, n, "%s leaves your court", who_name(g, x->who));
         break;
+    case EF_CLAIM:
+        if (x->what) snprintf(out, n, "A claim on %s", g->factions[x->who].name);
+        else snprintf(out, n, "%s gains a claim on you", g->factions[x->who].name);
+        break;
+    case EF_RIVAL: {
+        const char *h = g->factions[x->who].name;
+        if (x->what == RIVAL_KILL_HEAD) snprintf(out, n, "The head of %s dies", h);
+        else if (x->what == RIVAL_SCANDAL) snprintf(out, n, "%s loses a council seat for %d seasons", h, x->amount);
+        else if (x->what == RIVAL_WEALTH) snprintf(out, n, "%s: %s credits", h, s);
+        else snprintf(out, n, "%s: " MINUS "%d%% troops", h, x->amount);
+        break;
+    }
+    case EF_PROOF: snprintf(out, n, "A claim on %s, and the other houses think better of you", g->factions[x->who].name); break;
     case EF_LAW: {
         char option[32];
         snprintf(option, sizeof option, "%s", LAWS[x->what].options[x->amount].name);
@@ -443,6 +556,17 @@ const char *choice_blocked(const Game *g, int choice) {
 
 /* Goods from a card arrive at the landing site, or the first building. */
 static void add_goods(Game *g, int r, int amount) {
+    if (amount < 0) {
+        int left = -amount;
+        for (int i = 0; i < world_size(&g->world) && left > 0; i++) {
+            Tile *t = &g->world.tiles[i];
+            if (t->owner != g->player || t->stock[r] <= 0) continue;
+            int take = imin(left, t->stock[r]);
+            t->stock[r] -= take;
+            left -= take;
+        }
+        return;
+    }
     int at = player(g)->capital;
     if (!g->world.tiles[at].building) {
         at = -1;
@@ -460,6 +584,7 @@ static void apply(Game *g, PendingEvent *e, const Choice *ch) {
     for (int k = 0; k < ch->effect_count; k++) {
         const Effect *x = &ch->effects[k];
         if ((x->branch == BRANCH_SUCCESS && !success) || (x->branch == BRANCH_FAILURE && success)) continue;
+        if (x->branch == BRANCH_EXPOSED && ch->roll2 >= ch->exposed[success ? 0 : 1] / 100.0) continue;
         Person *c = x->who >= 0 && x->who < g->people_count ? &g->people[x->who] : NULL;
         char name[48];
         switch (x->kind) {
@@ -521,6 +646,37 @@ static void apply(Game *g, PendingEvent *e, const Choice *ch) {
             else if (!in_family(g, x->who, g->player)) c->loyalty = (int8_t)imax(0, imin(100, c->loyalty + x->amount));
             break;
         case EF_INFLUENCE: me->influence = imax(0, me->influence + x->amount); break;
+        case EF_CLAIM:
+            if (x->what) g->claims |= (uint8_t)(1u << x->who);
+            else g->grievances |= (uint8_t)(1u << x->who);
+            break;
+        case EF_RIVAL: {
+            Faction *h = &g->factions[x->who];
+            if (h->gone) break;
+            if (x->what == RIVAL_SCANDAL) h->scandal = imax(h->scandal, x->amount);
+            else if (x->what == RIVAL_WEALTH) h->credits = imax(0, h->credits + x->amount);
+            else if (x->what == RIVAL_TROOPS) h->army.troops = imax(0, (int)js_round(h->army.troops * (1 - x->amount / 100.0)));
+            else if (h->head >= 0 && alive(&g->people[h->head])) {
+                g->people[h->head].died = (int16_t)g->turn;
+                rival_head_died(g, x->who, h->head);
+            }
+            break;
+        }
+        case EF_EXPOSED: {
+            const SchemeDef *sd = &SCHEMES[x->what];
+            shift_opinion(g, x->who, g->player, -sd->exposed_opinion);
+            for (int f = 0; f < g->faction_count; f++)
+                if (f != x->who && f != g->player && sd->exposed_others) shift_opinion(g, f, g->player, -sd->exposed_others);
+            if (sd->exposed_claim) g->grievances |= (uint8_t)(1u << x->who);
+            add_chronicle(g, "A plot by your house against %s came to light.", g->factions[x->who].name);
+            break;
+        }
+        case EF_PROOF:
+            g->claims |= (uint8_t)(1u << x->who);
+            for (int f = 0; f < g->faction_count; f++)
+                if (f != x->who && f != g->player) shift_opinion(g, f, g->player, PROOF_OPINION);
+            add_chronicle(g, "Proof was found that %s burned your stores.", g->factions[x->who].name);
+            break;
         case EF_OPINION: shift_opinion(g, x->who, g->player, x->amount); break;
         case EF_LAW: {
             g->laws[x->what] = (int8_t)x->amount;

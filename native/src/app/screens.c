@@ -1507,6 +1507,7 @@ static void houses(App *a, float max_h) {
                         else if (deal_between(g, g->player, f, DEAL_ALLIANCE)) text(ui, CLAY_STRING("ally"), FONT_BOLD, COLOR_TEAL);
                         else if (deal_between(g, g->player, f, DEAL_PROTECTION)) text(ui, CLAY_STRING("pact"), FONT_BOLD, COLOR_TEAL);
                         else if (deal_between(g, g->player, f, DEAL_TRADE)) text(ui, CLAY_STRING("trading"), FONT_SMALL, COLOR_TEAL);
+                        if (g->claims >> f & 1) text(ui, CLAY_STRING("claim"), FONT_SMALL, COLOR_AMBER);
                         text(ui, ui_str(ui, "%s %s", opinion_word(o), signed_num(ui, o)), FONT_SMALL, o >= 10 ? COLOR_GOOD : o <= -10 ? COLOR_BAD : COLOR_MUTED);
                     }
                     if (lead) {
@@ -1647,6 +1648,26 @@ static void diplomacy_section(App *a, int f) {
     }
 }
 
+/* Plots against a house: the cost, the odds, and why one can't be laid now. */
+static void schemes_section(App *a, int f) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    heading(ui, "Schemes");
+    for (int k = 0; k < SCHEME_COUNT; k++) {
+        const SchemeDef *s = &SCHEMES[k];
+        SchemeOdds o = scheme_odds(g, k, f);
+        char cost[48] = "", detail[300];
+        if (s->credits) snprintf(cost, sizeof cost, "%d cr", s->credits);
+        if (s->influence) snprintf(cost + strlen(cost), sizeof cost - strlen(cost), "%s%d influence", cost[0] ? DOT : "", s->influence);
+        if (o.success >= 100) snprintf(detail, sizeof detail, "%s Always works.", s->description);
+        else
+            snprintf(detail, sizeof detail, "%s %d%% to work" DOT "%d" "\xe2\x80\x93" "%d%% to be found out. Can't be undone.", s->description, o.success, o.discovery,
+                     o.discovery_on_failure);
+        option_button(a, A_SCHEME, f * 16 + k, s->name, cost, detail, can_scheme(g, k, f));
+    }
+    if (agent_in(g, g->player, POST_SPY, f) >= 0) text(ui, CLAY_STRING("Your spy at their court makes these go better."), FONT_SMALL, COLOR_TEAL);
+}
+
 /* What your envoy and spy at a house's court tell you. */
 static void word_from_your_people(App *a, int f) {
     Ui *ui = &a->ui;
@@ -1742,7 +1763,11 @@ static void house_card(App *a, float max_h) {
         if ((g->world.tiles[h->capital].explored >> g->player) & 1)
             CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Show on map"), A_GOTO, h->capital, true, BTN_NORMAL); }
         else text(ui, CLAY_STRING("Nobody from your house has seen its seat yet."), FONT_SMALL, COLOR_MUTED);
+        if (g->claims >> f & 1) text(ui, ui_str(ui, "You hold a claim on %s: a just cause for war.", h->name), FONT_BODY, COLOR_GOOD);
+        if (g->grievances >> f & 1) text(ui, ui_str(ui, "%s holds a claim on you.", h->name), FONT_BODY, COLOR_BAD);
+        if (h->scandal > 0) text(ui, ui_str(ui, "Disgraced by scandal: one seat fewer for %s.", plural(a, h->scandal, "season")), FONT_SMALL, COLOR_AMBER);
         if (!w) diplomacy_section(a, f);
+        schemes_section(a, f);
         heading(ui, "Family");
         int heir = lead ? find_heir(g, h->head) : -1;
         if (lead) person_row(a, h->head, ui_str(ui, "Head of the house" DOT "%d" DOT "%s", age_of(lead, g->turn), agenda_lower(a, lead->belief)).chars);
@@ -1965,7 +1990,8 @@ void app_press(App *a, int action, int arg) {
     case A_OFFER_MATCH:
     case A_END_DEAL:
     case A_APPOINT:
-    case A_DISMISS: {
+    case A_DISMISS:
+    case A_SCHEME: {
         push_undo(a);
         const char *e = NULL;
         switch (action) {
@@ -1988,6 +2014,7 @@ void app_press(App *a, int action, int arg) {
         case A_END_DEAL: e = do_cancel_deal(g, arg); break;
         case A_APPOINT: e = a->post_for >= 0 ? do_appoint(g, a->post_for, (Post){(uint8_t)(arg / 65536), (int16_t)(arg % 65536)}) : "No one to appoint"; break;
         case A_DISMISS: e = do_dismiss(g, arg); break;
+        case A_SCHEME: e = do_scheme(g, arg % 16, arg / 16); break;
         }
         if (!e && action == A_APPOINT) a->post_for = -1;
         if (e) {

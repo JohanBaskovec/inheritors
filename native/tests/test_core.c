@@ -22,6 +22,7 @@ void test_council(void);
 void test_war(void);
 void test_diplomacy(void);
 void test_court(void);
+void test_schemes(void);
 
 static void test_rng(void) {
     /* The same sequence as the TypeScript game's mulberry32. */
@@ -109,6 +110,7 @@ int main(void) {
     test_war();
     test_diplomacy();
     test_court();
+    test_schemes();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

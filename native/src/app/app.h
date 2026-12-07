@@ -62,6 +62,7 @@ enum {
     A_POST_CLOSE,
     A_APPOINT,       /* arg: post kind * 65536 + its place; for the person in post_for */
     A_DISMISS,       /* arg: a person at your court */
+    A_SCHEME,        /* arg: house * 16 + scheme */
 };
 
 /* Market order buttons pack the good, side, field and step into one number. */

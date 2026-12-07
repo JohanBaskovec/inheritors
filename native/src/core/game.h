@@ -12,7 +12,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 7
+#define SAVE_VERSION 8
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -205,12 +205,17 @@ enum {
     EF_END_DEAL,   /* amount: the deal's id */
     EF_JOIN_SIDE,  /* amount: a war's id; what: 1 to join the attackers, 0 the defenders */
     EF_COURTIER,   /* who (a person at your court), what: COURTIER_WAGE (becomes amount), COURTIER_LOYALTY (by amount) or COURTIER_DISMISS */
+    EF_CLAIM,      /* who (a faction); what 1: you gain a claim on it, 0: it gains one on you */
+    EF_RIVAL,      /* who (a faction), what: RIVAL_SCANDAL (seasons), RIVAL_WEALTH (credits), RIVAL_TROOPS (percent lost) or RIVAL_KILL_HEAD */
+    EF_EXPOSED,    /* who (a faction) finds out your scheme `what` */
+    EF_PROOF,      /* who (a faction) is proved to have wronged you: a claim on it, and the others side with you */
 };
+enum { RIVAL_SCANDAL, RIVAL_WEALTH, RIVAL_TROOPS, RIVAL_KILL_HEAD };
 
 enum { COURTIER_WAGE, COURTIER_LOYALTY, COURTIER_DISMISS };
 
-/* Effects can depend on the choice's roll. */
-enum { BRANCH_ALWAYS, BRANCH_SUCCESS, BRANCH_FAILURE };
+/* Effects can depend on the choice's roll, and on a second roll: being found out. */
+enum { BRANCH_ALWAYS, BRANCH_SUCCESS, BRANCH_FAILURE, BRANCH_EXPOSED };
 
 typedef struct {
     uint8_t kind;
@@ -231,11 +236,14 @@ typedef struct {
     int percent;
     double roll;
     char success[64], failure[64];
+    /* Found out: percent if it works and if it fails, against a second roll. */
+    int exposed[2];
+    double roll2;
     /* Shown with the effects. */
-    char note[96];
+    char note[160];
 } Choice;
 
-enum { EV_FATE, EV_EDUCATION, EV_ILLNESS, EV_PROPOSAL, EV_STRIKE, EV_FESTIVAL, EV_PRODIGY, EV_INVENTOR, EV_ANCESTOR, EV_COUNCIL, EV_WAR, EV_DEAL, EV_CALL, EV_RAISE, EV_COUNT };
+enum { EV_FATE, EV_EDUCATION, EV_ILLNESS, EV_PROPOSAL, EV_STRIKE, EV_FESTIVAL, EV_PRODIGY, EV_INVENTOR, EV_ANCESTOR, EV_COUNCIL, EV_WAR, EV_DEAL, EV_CALL, EV_RAISE, EV_SCHEME, EV_GIFT, EV_INSULT, EV_SMEAR, EV_ARSON, EV_COUNT };
 
 /* A motion before the council and how every member will vote: a change of law,
  * letting a house back into the federation, or going to war as one. */
@@ -379,6 +387,8 @@ typedef struct {
     /* Your last offer to each house: the turn plus one (0: never), and how it was answered. */
     int16_t offered[FACTION_MAX];
     char offer_answer[FACTION_MAX][NEWS_LEN];
+    /* The turn plus one you last plotted against each house (0: never). */
+    int16_t schemed[FACTION_MAX];
 } Game;
 
 /* --- Setting up ----------------------------------------------------------- */
@@ -819,6 +829,28 @@ const char *loyalty_word(const Game *g, int who);
 /* Wages, envoys, spies, loyalty and the computer's courts; then the notables looking for a place. */
 void court_season(Game *g, SeasonReport *rep);
 void refresh_seekers(Game *g);
+
+/* --- Schemes (schemes.c) ---------------------------------------------------------------------- */
+
+enum { SCHEME_GIFTS, SCHEME_RUMOURS, SCHEME_SABOTAGE, SCHEME_ACCIDENT, SCHEME_COUNT };
+typedef struct {
+    const char *name, *description;
+    int credits, influence;
+    /* Percent before skills; and of being found out, more if it fails. */
+    int success, discovery;
+    int skill;
+    /* Found out: the target's opinion and every other house's fall, and the target may gain a claim on you. */
+    int exposed_opinion, exposed_others;
+    bool exposed_claim;
+} SchemeDef;
+extern const SchemeDef SCHEMES[SCHEME_COUNT];
+typedef struct {
+    int success, discovery, discovery_on_failure;
+} SchemeOdds;
+SchemeOdds scheme_odds(const Game *g, int scheme, int f);
+const char *can_scheme(const Game *g, int scheme, int f);
+/* Plans a scheme: a card with the cost, the odds and what being found out costs. The dice are rolled now. */
+const char *do_scheme(Game *g, int scheme, int f);
 
 /* --- Event cards (events.c) -------------------------------------------------------- */
 
