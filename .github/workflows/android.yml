@@ -56,10 +56,12 @@ jobs:
             adb shell am start -W -n org.inheritors.game/org.libsdl.app.SDLActivity
             sleep 8
             adb exec-out screencap -p > android-launch.png
+            echo "running after launch: $(adb shell pidof org.inheritors.game || echo no)"
             adb shell input tap 540 1300
             sleep 2
             adb exec-out screencap -p > android-tap.png
-            adb logcat -d -s SDL SDL/APP AndroidRuntime > logcat.txt || true
+            adb logcat -d -s SDL SDL/APP AndroidRuntime DEBUG libc > logcat.txt || true
+            cat logcat.txt
             adb shell pidof org.inheritors.game
       - uses: actions/upload-artifact@v4
         if: always()
