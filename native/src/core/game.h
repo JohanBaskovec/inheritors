@@ -12,7 +12,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 9
+#define SAVE_VERSION 10
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -89,6 +89,9 @@ typedef struct {
     /* The Vael clans you know of. */
     char clans[REPORT_NEWS][NEWS_LEN];
     int clans_count;
+    /* The Weave and the spores. */
+    char weave[REPORT_NEWS][NEWS_LEN];
+    int weave_count;
 } SeasonReport;
 
 /* A faction's army: troops are colonists taken from work; drones cost parts and guard at home. */
@@ -114,6 +117,8 @@ typedef struct {
     int population;
     int mood; /* 0 to 100 */
     int pollution;
+    /* What its buildings put out last season: what the Weave weighs. */
+    int last_pollution;
     /* Tile index of its seat. */
     int capital;
     MarketOrder orders[RES_COUNT];
@@ -179,6 +184,8 @@ typedef struct {
     /* One of the colony's notables, and the turn they began looking for a place (-1: not looking). */
     bool notable;
     int16_t seeking;
+    /* Spores breathed, 0 to 100: at 100 they become Touched. */
+    float exposure;
 } Person;
 
 static inline bool has_trait(const Person *c, int t) { return (c->traits >> t) & 1; }
@@ -215,6 +222,11 @@ enum {
     EF_PROOF,      /* who (a faction) is proved to have wronged you: a claim on it, and the others side with you */
     EF_CLAN,       /* who (a clan): its opinion of you, by amount */
     EF_TROOPS,     /* amount */
+    EF_WEAVE,      /* the Weave's regard for you, by amount */
+    EF_CLEAR,      /* who (a tile): its forest is cleared; amount: harm the Weave remembers */
+    EF_DESTROY,    /* who (a tile): its building is lost */
+    EF_PACT,       /* amount: seasons of a pact with the Weave */
+    EF_SPORES,     /* amount: the colony's spore exposure */
 };
 enum { RIVAL_SCANDAL, RIVAL_WEALTH, RIVAL_TROOPS, RIVAL_KILL_HEAD };
 
@@ -247,9 +259,12 @@ typedef struct {
     double roll2;
     /* Shown with the effects. */
     char note[160];
+    /* Why it can't be chosen, if it can't. */
+    char locked[64];
 } Choice;
 
-enum { EV_FATE, EV_EDUCATION, EV_ILLNESS, EV_PROPOSAL, EV_STRIKE, EV_FESTIVAL, EV_PRODIGY, EV_INVENTOR, EV_ANCESTOR, EV_COUNCIL, EV_WAR, EV_DEAL, EV_CALL, EV_RAISE, EV_SCHEME, EV_GIFT, EV_INSULT, EV_SMEAR, EV_ARSON, EV_CLAN_RAID, EV_CLAN_BEASTS, EV_CLAN_TEACHER, EV_CLAN_HEALERS, EV_COUNT };
+enum { EV_FATE, EV_EDUCATION, EV_ILLNESS, EV_PROPOSAL, EV_STRIKE, EV_FESTIVAL, EV_PRODIGY, EV_INVENTOR, EV_ANCESTOR, EV_COUNCIL, EV_WAR, EV_DEAL, EV_CALL, EV_RAISE, EV_SCHEME, EV_GIFT, EV_INSULT, EV_SMEAR, EV_ARSON, EV_CLAN_RAID, EV_CLAN_BEASTS, EV_CLAN_TEACHER, EV_CLAN_HEALERS,
+       EV_COMMUNE, EV_SPORE_STORM, EV_TOXIC_BLOOM, EV_CREATURES, EV_BLIGHT, EV_WEAVE_GIFT, EV_HEALING_SPORES, EV_FOREST_RECEDES, EV_TOUCHED_VISION, EV_COUNT };
 
 /* A motion before the council and how every member will vote: a change of law,
  * letting a house back into the federation, or going to war as one. */
@@ -366,6 +381,28 @@ typedef struct {
     int16_t gift_turn, raid_turn;
 } Clan;
 
+/* The Weave: the planet's one living mind. It regards every house apart,
+ * takes a turn of its own once a year, and its spores change those who breathe them. */
+typedef struct {
+    /* How it regards each house, -100 to 100; and the harm each has done it. */
+    double regard[FACTION_MAX];
+    double memory[FACTION_MAX];
+    /* The turn a house's pact with it runs out (0: none). */
+    int16_t pact_until[FACTION_MAX];
+    /* The computer's houses: how far the spores have changed their people, 0 to 100. */
+    double touched[FACTION_MAX];
+    int initial_forests;
+    /* Your regard's change last season. */
+    double last_change;
+    int16_t communed_turn, called_turn;
+    /* What it spends on its turn. */
+    int biomass, spores;
+    /* Your colony: spores breathed (0 to 100), colonists Touched, and masks. */
+    double exposure;
+    int touched_colonists;
+    bool masks, family_masks;
+} Weave;
+
 typedef struct {
     World world;
     uint32_t rng;
@@ -415,6 +452,7 @@ typedef struct {
     int16_t schemed[FACTION_MAX];
     Clan clans[CLAN_MAX];
     int clan_count;
+    Weave weave;
 } Game;
 
 /* --- Setting up ----------------------------------------------------------- */
@@ -941,6 +979,59 @@ const char *can_protect(const Game *g, int c);
 const char *do_protect(Game *g, int c, bool on);
 const char *can_displace(const Game *g, int c);
 const char *do_displace(Game *g, int c);
+
+/* --- The Weave and the spores (weave.c) ---------------------------------------------- */
+
+void new_weave(Game *g);
+int forest_count(const Game *g);
+/* 0 to 100: how much of its forest the Weave still has. */
+int weave_health(const Game *g);
+/* How the Weave regards a house, -100 to 100. */
+double weave_regard(const Game *g, int f);
+/* Changes it; harm is remembered. */
+void shift_weave(Game *g, int f, double amount);
+bool weave_pact(const Game *g, int f);
+const char *weave_mood(double regard);
+const char *spore_stage(double exposure);
+static inline bool is_organ(int b) { return b == B_SPORE_TOWER || b == B_DIGESTER || b == B_DEN; }
+/* Whether a hex touches the forest. */
+bool at_forest_edge(const Game *g, int index);
+/* A house's buildings at the forest's edge that trouble the Weave; fills out[] if given. */
+int edge_buildings(const Game *g, int f, int *out);
+/* A season's harm from a house's pollution and its buildings at the edge. */
+double season_harm(int pollution, int edge);
+/* What a building adds to that harm each season, for the hex panel. */
+double building_harm(const Game *g, int index);
+/* Why a harvester gathers nothing, or NULL. */
+const char *harvest_blocked(const Game *g, int index);
+/* The Weave's organs, of a kind (B_NONE: all); fills out[] if given. */
+int organs(const Game *g, int kind, int *out);
+int organ_cap(const Game *g);
+/* Spore towers near a house's holdings, up to the most that count. */
+int towers_near(const Game *g, int f);
+
+/* Cutting down (or, cheaper and crueller, burning) a hex of forest. */
+const char *can_clear(const Game *g, int index, bool burn);
+const char *do_clear(Game *g, int index, bool burn);
+/* A building is lost to the forest: no refund. */
+void raze(Game *g, int index);
+
+/* The spores your colony would breathe this season, before masks. */
+double exposure_gain(const Game *g);
+int mask_cost(const Game *g);
+void do_masks(Game *g, bool family, bool on);
+/* Colonists' mood lost to fear of the Touched. */
+int touched_mood(const Game *g);
+const char *can_commune(const Game *g);
+const char *do_commune(Game *g);
+/* A house breaks its pact with the Weave. */
+void break_pact(Game *g, int f);
+/* The clans hear that a house cleared the forest. */
+void clans_hear_clearing(Game *g, int index, int f, bool anywhere);
+
+/* The Weave's season: harm, calm and spreading forest; the computer's houses
+ * cut into it; once a year its own turn; then the spores. */
+void weave_season(Game *g, SeasonReport *rep);
 
 /* --- Event cards (events.c) -------------------------------------------------------- */
 

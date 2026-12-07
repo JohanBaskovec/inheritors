@@ -275,6 +275,27 @@ static void building_icon(Pen *p, int b, int rare, float alpha) {
         poly(p, glint, 3, RGBA(0xffffff, 0.45f * alpha));
         break;
     }
+    case B_SPORE_TOWER:
+        rect(p, -0.18f, -0.3f, 0.18f, 0.95f, C(COLOR_WEAVE));
+        disc(p, 0, -0.45f, 0.42f, C(COLOR_WEAVE));
+        disc(p, -0.55f, -0.85f, 0.14f, C(COLOR_WEAVE));
+        disc(p, 0.5f, -0.95f, 0.11f, C(COLOR_WEAVE));
+        disc(p, 0.7f, -0.35f, 0.09f, C(COLOR_WEAVE));
+        break;
+    case B_DIGESTER:
+        for (int k = -1; k <= 1; k++) {
+            rect(p, k * 0.5f - 0.13f, -0.55f + (k == 0 ? -0.25f : 0), k * 0.5f + 0.13f, 0.9f, C(COLOR_WEAVE));
+            disc(p, k * 0.5f, -0.55f + (k == 0 ? -0.25f : 0), 0.2f, C(COLOR_WEAVE));
+        }
+        break;
+    case B_DEN: {
+        float mound[10] = {-0.95f, 0.8f, -0.6f, -0.3f, 0, -0.75f, 0.6f, -0.3f, 0.95f, 0.8f};
+        poly(p, mound, 5, C(COLOR_WEAVE));
+        disc(p, 0, 0.45f, 0.32f, dark);
+        disc(p, -0.12f, 0.38f, 0.06f, C(0xff6a5a));
+        disc(p, 0.12f, 0.38f, 0.06f, C(0xff6a5a));
+        break;
+    }
     default:
         disc(p, 0, 0, 0.6f, C(0xe8e4dc));
     }
@@ -299,6 +320,8 @@ static int across(const World *w, int i, int k) {
 }
 
 static SDL_FColor faction_color(const Game *g, int f) {
+    /* The Weave's organs belong to no house. */
+    if (f < 0 || f >= g->faction_count) return RGB(COLOR_WEAVE);
     uint32_t c = g->factions[f].color;
     return RGB(c);
 }

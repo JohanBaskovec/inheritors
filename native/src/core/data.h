@@ -58,6 +58,10 @@ typedef enum {
     B_OUTPOST,
     B_EXTRACTOR,
     B_HALL,
+    /* The Weave's organs: grown on its forest, owned by no house. */
+    B_SPORE_TOWER,
+    B_DIGESTER,
+    B_DEN,
     B_COUNT
 } BuildingId;
 

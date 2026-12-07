@@ -44,6 +44,7 @@ static const char *claim_block(const Game *g, int index, int f) {
     if (t->owner != NO_OWNER) return say("Held by %s", g->factions[t->owner].name);
     const char *village = village_block(g, index);
     if (village) return village;
+    if (is_organ(t->building)) return "One of the Weave's organs grows here";
     if (!touches_land(g, index, f)) return "Must touch your land";
     return NULL;
 }

@@ -24,6 +24,7 @@ void test_diplomacy(void);
 void test_court(void);
 void test_schemes(void);
 void test_clans(void);
+void test_weave(void);
 
 static void test_rng(void) {
     /* The same sequence as the TypeScript game's mulberry32. */
@@ -113,6 +114,7 @@ int main(void) {
     test_court();
     test_schemes();
     test_clans();
+    test_weave();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

@@ -15,6 +15,7 @@
 #define COLOR_AMBER 0xffb347
 #define COLOR_TEAL 0x3fd0c9
 #define COLOR_VAEL 0x9be8c4
+#define COLOR_WEAVE 0xb57cf0
 #define COLOR_SELECT 0xf4f1ea
 #define COLOR_BUTTON 0x1b222c
 #define COLOR_BUTTON_HOVER 0x26303d

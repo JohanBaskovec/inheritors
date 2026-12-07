@@ -239,6 +239,7 @@ void game_new(Game *g, uint32_t seed) {
     }
     g->market.history_len = 1;
     new_clans(g);
+    new_weave(g);
     refresh_seekers(g);
     fog_look(g);
 }

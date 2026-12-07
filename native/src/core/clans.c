@@ -330,6 +330,8 @@ void drive_out(Game *g, int c, int f) {
     k->trade = k->allied = k->guarded = false;
     k->hired = 0;
     g->world.tiles[k->village].terrain = TERRAIN_PLAINS;
+    /* The Weave never forgets it. */
+    shift_weave(g, f, -CLAN_DISPLACE_WEAVE);
     for (int o = 0; o < g->clan_count; o++)
         if (o != c && clan_alive(g, o)) shift_clan(g, o, f, -CLAN_DISPLACE_OTHERS);
     for (int p = 0; p < g->people_count; p++)
@@ -383,7 +385,7 @@ static void clan_life(Game *g, int c, SeasonReport *rep) {
     for (int f = 0; f < g->faction_count; f++) {
         if (f == you || !is_house(g, f)) continue;
         int near = clan_near_buildings(g, c, f);
-        shift_clan(g, c, f, -near * CLAN_PER_NEAR_BUILDING * way->reverence + (near ? 0 : 0.2));
+        shift_clan(g, c, f, weave_regard(g, f) * CLAN_WEAVE_SHARE - near * CLAN_PER_NEAR_BUILDING * way->reverence + (near ? 0 : 0.2));
     }
     if (g->turn % CLAN_GROW_EVERY == 0 && k->people < CLAN_PEOPLE_CAP) k->people++;
     /* Trade with the computer's houses that think well of them. */
@@ -459,8 +461,11 @@ void clan_season(Game *g, SeasonReport *rep) {
     for (int c = 0; c < g->clan_count; c++) {
         if (!clan_alive(g, c)) continue;
         Clan *k = &g->clans[c];
-        double delta = -clan_near_buildings(g, c, you) * CLAN_PER_NEAR_BUILDING;
+        double delta = weave_regard(g, you) * CLAN_WEAVE_SHARE - clan_near_buildings(g, c, you) * CLAN_PER_NEAR_BUILDING;
         if (k->guarded) delta += CLAN_PROTECT_GROWTH;
+        /* Allies and protected villages bring the Weave closer. */
+        if (k->allied) shift_weave(g, you, CLAN_ALLY_WEAVE);
+        if (k->guarded) shift_weave(g, you, CLAN_PROTECT_WEAVE);
         if (k->trade) {
             int cost = clan_trade_cost(g);
             if (clan_opinion(g, c, you) < CLAN_TRADE_MIN - 10) {

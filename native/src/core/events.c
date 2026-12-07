@@ -1,8 +1,8 @@
 /* Event cards (src/data/events.ts and src/sim/events.ts in the TypeScript
  * game). Each card says what happened and offers choices whose effects are
  * shown before the player picks; random outcomes are rolled when the card is
- * made, so a seed always plays out the same. Cards about other houses, the
- * Weave and robot bodies come with those systems. */
+ * made, so a seed always plays out the same. Cards about robot bodies come
+ * with them. */
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -337,6 +337,106 @@ static void make_clan_healers(Game *g, PendingEvent *e) {
     add_effect(only, (Effect){.kind = EF_GOODS, .what = RES_MEDICINE, .amount = 3});
 }
 
+/* --- The Weave ------------------------------------------------------------------------------ */
+
+static void building_lower(const Game *g, int index, char *out, int n) {
+    snprintf(out, n, "%s", BUILDINGS[g->world.tiles[index].building].name);
+    if (out[0] >= 'A' && out[0] <= 'Z') out[0] = (char)(out[0] + 32);
+}
+
+static void make_spore_storm(Game *g, PendingEvent *e) {
+    (void)g;
+    snprintf(e->title, sizeof e->title, "A spore storm");
+    snprintf(e->text, sizeof e->text, "The forest exhales. A glittering fog rolls over the colony, and the colonists cough and dream strange dreams.");
+    add_effect(add_choice(e, "Seal the habitats"), (Effect){.kind = EF_CREDITS, .amount = -60});
+    Choice *ride = add_choice(e, "Ride it out");
+    add_effect(ride, (Effect){.kind = EF_MOOD, .amount = -8});
+    add_effect(ride, (Effect){.kind = EF_SPORES, .amount = SPORES_STORM_EXPOSURE});
+}
+
+/* A forest hex next to a tile, or -1. */
+static int forest_beside(const Game *g, int index) {
+    int nb[6], n = hex_neighbors(index, g->world.width, g->world.height, nb);
+    for (int k = 0; k < n; k++)
+        if (g->world.tiles[nb[k]].terrain == TERRAIN_FOREST && clan_at(g, nb[k]) < 0) return nb[k];
+    return -1;
+}
+
+static void make_toxic_bloom(Game *g, PendingEvent *e) {
+    char name[32], label[48];
+    building_lower(g, e->subject, name, sizeof name);
+    snprintf(e->title, sizeof e->title, "A toxic bloom");
+    snprintf(e->text, sizeof e->text, "Caps the size of doors have burst from the forest beside your %s, weeping something that eats metal.", name);
+    Choice *burn = add_choice(e, "Burn back the bloom");
+    add_effect(burn, (Effect){.kind = EF_CREDITS, .amount = -20});
+    add_effect(burn, (Effect){.kind = EF_CLEAR, .who = (int16_t)forest_beside(g, e->subject), .amount = WEAVE_BURN_HARM});
+    snprintf(label, sizeof label, "Abandon the %s", name);
+    add_effect(add_choice(e, label), (Effect){.kind = EF_DESTROY, .who = (int16_t)e->subject});
+}
+
+static void make_creatures(Game *g, PendingEvent *e) {
+    char name[32];
+    building_lower(g, e->subject, name, sizeof name);
+    snprintf(e->title, sizeof e->title, "Grown beasts");
+    snprintf(e->text, sizeof e->text, "Things the forest grew in a single night, all claws and glowing gills, are tearing at your %s.", name);
+    Choice *troops = add_choice(e, "Send the troops");
+    add_effect(troops, (Effect){.kind = EF_TROOPS, .amount = -2});
+    add_effect(troops, (Effect){.kind = EF_WEAVE, .amount = -3});
+    Choice *hunters = add_choice(e, "Hire hunters");
+    add_effect(hunters, (Effect){.kind = EF_CREDITS, .amount = -150});
+    add_effect(hunters, (Effect){.kind = EF_WEAVE, .amount = -3});
+    add_effect(add_choice(e, "Let it fall"), (Effect){.kind = EF_DESTROY, .who = (int16_t)e->subject});
+}
+
+static void make_blight(Game *g, PendingEvent *e) {
+    int stock[RES_COUNT];
+    total_stock(g, g->player, stock);
+    snprintf(e->title, sizeof e->title, "Blight in the vats");
+    snprintf(e->text, sizeof e->text, "Grey threads are spreading through the hydroponic racks. The spores got in.");
+    add_effect(add_choice(e, "Burn the infected stock"), (Effect){.kind = EF_GOODS, .what = RES_FOOD, .amount = -(int)js_round(stock[RES_FOOD] / 2.0)});
+    Choice *buy = add_choice(e, "Buy fungicide");
+    add_effect(buy, (Effect){.kind = EF_CREDITS, .amount = -80});
+    add_effect(buy, (Effect){.kind = EF_WEAVE, .amount = -2});
+}
+
+static void make_weave_gift(Game *g, PendingEvent *e) {
+    (void)g;
+    snprintf(e->title, sizeof e->title, "Gifts at the forest edge");
+    snprintf(e->text, sizeof e->text, "At dawn the harvest crews find bundles of soft, glowing flesh laid out in rows where the forest meets your land.");
+    add_effect(add_choice(e, "Take them"), (Effect){.kind = EF_GOODS, .what = RES_BIOMASS, .amount = 12});
+    add_effect(add_choice(e, "Leave them where they lie"), (Effect){.kind = EF_WEAVE, .amount = 4});
+}
+
+static void make_healing_spores(Game *g, PendingEvent *e) {
+    (void)g;
+    snprintf(e->title, sizeof e->title, "A gentle bloom");
+    snprintf(e->text, sizeof e->text, "A warm wind carries a sweet-smelling dust over the colony. Old aches fade; people sleep well.");
+    add_effect(add_choice(e, "Breathe deep"), (Effect){.kind = EF_MOOD, .amount = 6});
+}
+
+static void make_forest_recedes(Game *g, PendingEvent *e) {
+    (void)g;
+    snprintf(e->title, sizeof e->title, "The forest draws back");
+    snprintf(e->text, sizeof e->text, "Overnight, the stalks beside your buildings have withered back into the soil, leaving clean ground. An offering?");
+    add_effect(add_choice(e, "Build on it"), (Effect){.kind = EF_CLEAR, .who = (int16_t)e->subject, .amount = 0});
+    add_effect(add_choice(e, "Let it grow back"), (Effect){.kind = EF_WEAVE, .amount = 3});
+}
+
+static void make_touched_vision(Game *g, PendingEvent *e) {
+    const Person *c = &g->people[e->subject];
+    char name[48];
+    full_name(g, c, name, sizeof name);
+    snprintf(e->title, sizeof e->title, "%s walks into the forest", c->name);
+    snprintf(e->text, sizeof e->text, "%s was found at dawn among the glowing stalks, eyes open, humming. \"It wants to show me something,\" %s says.", name,
+             c->sex == SEX_F ? "she" : "he");
+    Choice *listen = add_choice(e, "Let them listen");
+    add_effect(listen, (Effect){.kind = EF_WEAVE, .amount = 4});
+    add_effect(listen, (Effect){.kind = EF_SKILL, .who = (int16_t)e->subject, .what = SK_SCIENCE, .amount = 1});
+    Choice *keep = add_choice(e, "Keep them from the forest");
+    add_effect(keep, (Effect){.kind = EF_CREDITS, .amount = -40});
+    add_effect(keep, (Effect){.kind = EF_WEAVE, .amount = -2});
+}
+
 /* --- Who a random card is about: -1 if it can't happen now, -2 if about no one --------- */
 
 #define ANYONE (-2)
@@ -467,6 +567,57 @@ static int pick_clan_teacher(Game *g) {
 
 static int pick_clan_healers(Game *g) { return player(g)->mood < 70 ? pick_clan(g, CLAN_FRIENDLY_AT, false) : CANNOT; }
 
+static double your_regard(const Game *g) { return weave_regard(g, g->player); }
+static int pick_spore_storm(Game *g) { return your_regard(g) <= WEAVE_HOSTILE_AT ? ANYONE : CANNOT; }
+
+static int pick_edge(Game *g, double at_most) {
+    if (your_regard(g) > at_most) return CANNOT;
+    static int list[MAP_MAX_TILES];
+    int n = edge_buildings(g, g->player, list), ok = 0;
+    for (int k = 0; k < n; k++)
+        if (forest_beside(g, list[k]) >= 0) list[ok++] = list[k];
+    return pick_from(g, list, ok);
+}
+static int pick_toxic_bloom(Game *g) { return pick_edge(g, WEAVE_HOSTILE_AT); }
+static int pick_creatures(Game *g) { return pick_edge(g, WEAVE_DANGEROUS_AT); }
+
+static int pick_blight(Game *g) {
+    if (your_regard(g) > WEAVE_HOSTILE_AT || !count_buildings(g, B_HYDROPONICS)) return CANNOT;
+    int stock[RES_COUNT];
+    total_stock(g, g->player, stock);
+    return stock[RES_FOOD] >= 10 ? ANYONE : CANNOT;
+}
+
+static int pick_friendly(Game *g) { return your_regard(g) >= WEAVE_FRIENDLY_AT ? ANYONE : CANNOT; }
+
+/* Forest beside any of your buildings. */
+static int pick_forest_recedes(Game *g) {
+    if (your_regard(g) < WEAVE_FRIENDLY_AT) return CANNOT;
+    static int list[MAP_MAX_TILES];
+    static uint8_t taken[MAP_MAX_TILES];
+    int n = 0;
+    memset(taken, 0, sizeof taken);
+    for (int i = 0; i < world_size(&g->world); i++) {
+        const Tile *t = &g->world.tiles[i];
+        if (!t->building || t->owner != g->player) continue;
+        int nb[6], m = hex_neighbors(i, g->world.width, g->world.height, nb);
+        for (int k = 0; k < m; k++) {
+            int x = nb[k];
+            if (taken[x] || g->world.tiles[x].terrain != TERRAIN_FOREST || g->world.tiles[x].building || clan_at(g, x) >= 0) continue;
+            taken[x] = 1;
+            list[n++] = x;
+        }
+    }
+    return pick_from(g, list, n);
+}
+
+static int pick_touched_vision(Game *g) {
+    int list[PEOPLE_MAX], n = 0;
+    for (int k = 0; k < g->people_count; k++)
+        if (family_member(g, k) && g->people[k].fate == FATE_NONE && has_trait(&g->people[k], TR_TOUCHED)) list[n++] = k;
+    return pick_from(g, list, n);
+}
+
 static const struct {
     int weight;
     int (*pick)(Game *);
@@ -491,6 +642,15 @@ static const struct {
     [EV_CLAN_BEASTS] = {2, pick_clan_beasts, make_clan_beasts},
     [EV_CLAN_TEACHER] = {2, pick_clan_teacher, make_clan_teacher},
     [EV_CLAN_HEALERS] = {2, pick_clan_healers, make_clan_healers},
+    [EV_COMMUNE] = {0, NULL, NULL},
+    [EV_SPORE_STORM] = {3, pick_spore_storm, make_spore_storm},
+    [EV_TOXIC_BLOOM] = {2, pick_toxic_bloom, make_toxic_bloom},
+    [EV_CREATURES] = {2, pick_creatures, make_creatures},
+    [EV_BLIGHT] = {2, pick_blight, make_blight},
+    [EV_WEAVE_GIFT] = {2, pick_friendly, make_weave_gift},
+    [EV_HEALING_SPORES] = {2, pick_friendly, make_healing_spores},
+    [EV_FOREST_RECEDES] = {1, pick_forest_recedes, make_forest_recedes},
+    [EV_TOUCHED_VISION] = {2, pick_touched_vision, make_touched_vision},
 };
 
 PendingEvent *queue_event(Game *g, int def, int subject) {
@@ -606,6 +766,17 @@ void describe_effect(const Game *g, const PendingEvent *e, const Effect *x, char
     case EF_PROOF: snprintf(out, n, "A claim on %s, and the other houses think better of you", g->factions[x->who].name); break;
     case EF_CLAN: snprintf(out, n, "%s opinion %s", x->who >= 0 && x->who < g->clan_count ? clan_title(g, x->who) : "The clan", s); break;
     case EF_TROOPS: snprintf(out, n, "%s troops", s); break;
+    case EF_WEAVE: snprintf(out, n, "The Weave %s toward you (%s)", x->amount > 0 ? "warms" : "cools", s); break;
+    case EF_CLEAR: snprintf(out, n, "%s", x->amount ? "A forest hex burns (the Weave remembers)" : "A forest hex opens to plains"); break;
+    case EF_DESTROY:
+        if (x->who >= 0 && x->who < world_size(&g->world) && g->world.tiles[x->who].building) {
+            char name[32];
+            building_lower(g, x->who, name, sizeof name);
+            snprintf(out, n, "Lose the %s", name);
+        }
+        break;
+    case EF_PACT: snprintf(out, n, "A pact for %d seasons", x->amount); break;
+    case EF_SPORES: snprintf(out, n, "Spore exposure %s", s); break;
     case EF_LAW: {
         char option[32];
         snprintf(option, sizeof option, "%s", LAWS[x->what].options[x->amount].name);
@@ -645,6 +816,7 @@ const char *choice_blocked(const Game *g, int choice) {
     static char why[96];
     if (!g->event_count || choice < 0 || choice >= g->events[0].choice_count) return "That choice is no longer open";
     const Choice *c = &g->events[0].choices[choice];
+    if (c->locked[0]) return c->locked;
     int cost = 0, influence = 0, troops = 0;
     bool upload = false;
     for (int k = 0; k < c->effect_count; k++) {
@@ -813,6 +985,35 @@ static void apply(Game *g, PendingEvent *e, const Choice *ch) {
             if (clan_alive(g, x->who)) shift_clan(g, x->who, g->player, x->amount);
             break;
         case EF_TROOPS: me->army.troops = imax(0, me->army.troops + x->amount); break;
+        case EF_WEAVE: shift_weave(g, g->player, x->amount); break;
+        case EF_CLEAR: {
+            if (x->who < 0 || x->who >= world_size(&g->world)) break;
+            Tile *t = &g->world.tiles[x->who];
+            if (t->terrain != TERRAIN_FOREST) break;
+            if (x->amount) break_pact(g, g->player);
+            t->terrain = TERRAIN_PLAINS;
+            if (is_organ(t->building)) t->building = B_NONE;
+            shift_weave(g, g->player, -x->amount);
+            break;
+        }
+        case EF_DESTROY:
+            if (x->who >= 0 && x->who < world_size(&g->world) && g->world.tiles[x->who].building && g->world.tiles[x->who].owner == g->player) {
+                char what[32];
+                building_lower(g, x->who, what, sizeof what);
+                add_chronicle(g, "Your %s was lost.", what);
+                raze(g, x->who);
+            }
+            break;
+        case EF_PACT:
+            g->weave.pact_until[g->player] = (int16_t)(g->turn + x->amount);
+            add_chronicle(g, "Your house swore the pact of the green with the Weave.");
+            break;
+        case EF_SPORES:
+            g->weave.exposure = fmax(0, fmin(100, g->weave.exposure + x->amount));
+            if (!g->weave.family_masks)
+                for (int k = 0; k < g->people_count; k++)
+                    if (family_member(g, k)) g->people[k].exposure = (float)fmin(100, g->people[k].exposure + x->amount / 2.0);
+            break;
         case EF_LAW: {
             g->laws[x->what] = (int8_t)x->amount;
             char law[32], option[32];

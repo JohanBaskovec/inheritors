@@ -40,6 +40,7 @@ add_library(inh_core STATIC
   src/core/court.c
   src/core/schemes.c
   src/core/clans.c
+  src/core/weave.c
 )
 target_include_directories(inh_core PUBLIC src/core)
 target_compile_options(inh_core PRIVATE ${INH_WARNINGS})
@@ -49,7 +50,7 @@ endif()
 
 if(INH_BUILD_TESTS)
   enable_testing()
-  add_executable(test_core tests/test_core.c tests/test_economy.c tests/test_dynasty.c tests/test_rivals.c tests/test_council.c tests/test_war.c tests/test_diplomacy.c tests/test_court.c tests/test_schemes.c tests/test_clans.c)
+  add_executable(test_core tests/test_core.c tests/test_economy.c tests/test_dynasty.c tests/test_rivals.c tests/test_council.c tests/test_war.c tests/test_diplomacy.c tests/test_court.c tests/test_schemes.c tests/test_clans.c tests/test_weave.c)
   target_link_libraries(test_core PRIVATE inh_core)
   target_compile_options(test_core PRIVATE ${INH_WARNINGS})
   add_test(NAME core COMMAND test_core)
@@ -88,6 +89,8 @@ if(EMSCRIPTEN)
   set_target_properties(${APP} PROPERTIES SUFFIX ".html" OUTPUT_NAME "index")
   target_link_options(${APP} PRIVATE
     -sALLOW_MEMORY_GROWTH=1
+    # Screens keep people lists on the stack: the 64 KB default is too little.
+    -sSTACK_SIZE=1048576
     -lidbfs.js
     -sEXPORTED_RUNTIME_METHODS=UTF8ToString
     "--preload-file=${CMAKE_CURRENT_SOURCE_DIR}/assets@/assets"

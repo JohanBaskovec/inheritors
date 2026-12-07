@@ -223,6 +223,11 @@ void produce(const Game *g, int f, Production *p) {
             p->state[i] = ST_PAUSED;
             continue;
         }
+        const char *withheld = harvest_blocked(g, i);
+        if (withheld) {
+            stop(p, g, i, withheld);
+            continue;
+        }
         const BuildingDef *def = &BUILDINGS[t->building];
         Recipe rc;
         recipe_at(g, i, &rc);
@@ -590,6 +595,11 @@ static void finish_season(Game *g, Production *p, SeasonReport *rep) {
         target -= COL_MOOD_IDLE;
         reason(rep, "not enough work " MINUS "%d", COL_MOOD_IDLE);
     }
+    int fear = f == g->player ? touched_mood(g) : 0;
+    if (fear) {
+        target -= fear;
+        reason(rep, "fear of the Touched " MINUS "%d", fear);
+    }
     HouseEffects fx;
     house_effects(g, f, &fx);
     if (fx.mood) {
@@ -621,6 +631,7 @@ static void finish_season(Game *g, Production *p, SeasonReport *rep) {
     rep->colonists.striking = p->striking;
     rep->colonists.mood = h->mood;
     h->pollution += rep->pollution;
+    h->last_pollution = rep->pollution;
 }
 
 /* Every house's season on the one market: buy orders are filled (the houses
@@ -730,6 +741,7 @@ void end_turn(Game *g) {
     court_season(g, rep);
     diplomacy_season(g, rep);
     if (!g->over) war_season(g, rep);
+    weave_season(g, rep);
     clan_season(g, rep);
     if (!g->over) roll_random_event(g);
     rep->credits_after = player(g)->credits;

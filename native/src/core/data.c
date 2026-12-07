@@ -62,6 +62,12 @@ const BuildingDef BUILDINGS[B_COUNT] = {
                      .description = "Works a surveyed rare deposit: crystal, helium-3 or rare earths, 2 a season."},
     [B_HALL] = {.name = "Hall", .cost = 300, .terrain = T(PLAINS), .housing = 4,
                 .description = "The seat of a founding house. Houses 4 colonists. Taken, not built."},
+    [B_SPORE_TOWER] = {.name = "Spore tower", .cost = 70, .terrain = T(FOREST),
+                       .description = "One of the Weave's organs: +2 spores a year. Colonists within 3 hexes breathe its spores, and the houses' people grow Touched."},
+    [B_DIGESTER] = {.name = "Digesting stalks", .cost = 40, .terrain = T(FOREST),
+                    .description = "One of the Weave's organs: +6 biomass a year for it."},
+    [B_DEN] = {.name = "Creature den", .cost = 80, .terrain = T(FOREST),
+               .description = "One of the Weave's organs: grows creatures that overgrow holdings and guard the forest within 2 hexes. Clearing forest next to it costs troops."},
 };
 
 const TierDef TIERS[TIER_COUNT] = {

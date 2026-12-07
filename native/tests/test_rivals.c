@@ -120,7 +120,7 @@ static void test_ai_grows(void) {
     /* Every road and building of a house joins its land. */
     for (int i = 0; i < world_size(&g.world); i++) {
         const Tile *t = &g.world.tiles[i];
-        if (t->building || t->road) CHECK(t->owner != NO_OWNER, "hex %d is held", i);
+        if ((t->building && !is_organ(t->building)) || t->road) CHECK(t->owner != NO_OWNER, "hex %d is held", i);
     }
 }
 

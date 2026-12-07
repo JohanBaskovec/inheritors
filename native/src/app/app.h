@@ -66,6 +66,11 @@ enum {
     A_CLAN,          /* arg: a clan whose card to open */
     A_CLAN_CLOSE,
     A_CLAN_ACT,      /* arg: clan * 16 + one of CLAN_ACTS */
+    A_WEAVE,         /* opens the Weave's card */
+    A_WEAVE_CLOSE,
+    A_CLEAR,         /* the selected forest hex; arg 1 to burn it */
+    A_MASKS,         /* arg: 2 for the family's (else the colony's), plus 1 to put them on */
+    A_COMMUNE,
 };
 
 /* What you can do with a clan, from its card. */
@@ -107,6 +112,8 @@ typedef struct {
     int post_for;
     /* A Vael clan's card open, or -1. */
     int clan;
+    /* The Weave's card open. */
+    bool show_weave;
     int market_open;
     char toast[320];
 

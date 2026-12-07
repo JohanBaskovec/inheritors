@@ -240,6 +240,11 @@ static void building_card(App *a, int i) {
     if (def->housing) text(ui, ui_str(ui, "Homes for %d colonists", def->housing), FONT_BODY, COLOR_TEXT);
     if (rc.trade_capacity) text(ui, ui_str(ui, "Trades up to %d goods per season by your market orders", rc.trade_capacity), FONT_BODY, COLOR_TEXT);
     if (rc.pollution) text(ui, ui_str(ui, "Pollution %d per season", rc.pollution), FONT_SMALL, COLOR_MUTED);
+    if (is_organ(t->building)) text(ui, ui_str(ui, "%s", def->description), FONT_BODY, COLOR_WEAVE);
+    else if (t->owner == g->player && at_forest_edge(g, i) && t->building != B_HARVESTER && t->building != B_BIOLAB)
+        text(ui, CLAY_STRING("Stands at the forest's edge: it troubles the Weave every season."), FONT_SMALL, COLOR_WEAVE);
+    if (t->owner == g->player && (t->building == B_HARVESTER || (rc.crew && at_forest_edge(g, i))))
+        text(ui, CLAY_STRING("Its crew breathes the Weave's spores."), FONT_SMALL, COLOR_WEAVE);
     int director = director_at(g, i);
     if (director >= 0)
         text(ui, ui_str(ui, "Run by %s, its director: more output, one hand fewer", person_name(a, &g->people[director])), FONT_SMALL, COLOR_TEAL);
@@ -444,6 +449,22 @@ static void hex_sheet(App *a, float max_h) {
             if (t->owner != me && t->owner == NO_OWNER) {
                 const char *why = can_claim(g, i, me);
                 if (why && strcmp(why, "Must touch your land") == 0) text(ui, CLAY_STRING("Too far: land you claim must touch your own."), FONT_SMALL, COLOR_MUTED);
+            }
+            /* Cutting the forest down. */
+            if (t->terrain == TERRAIN_FOREST && clan_at(g, i) < 0 && (t->owner == me || t->owner == NO_OWNER) && (!t->building || is_organ(t->building))) {
+                const char *why_clear = can_clear(g, i, false), *why_burn = can_clear(g, i, true);
+                bool organ = is_organ(t->building);
+                divider(ui);
+                heading(ui, "The Weave's forest");
+                CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
+                    button(a, ui_str(ui, "Clear: %d", WEAVE_CLEAR_COST), A_CLEAR, 0, !why_clear, BTN_NORMAL);
+                    button(a, ui_str(ui, "Burn: %d", WEAVE_BURN_COST), A_CLEAR, 1, !why_burn, BTN_DANGER);
+                }
+                text(ui, ui_str(ui, "Leaves open plains. Clearing hurts the Weave by %d, burning by %d and pollutes%s. Every Vael clan hears of it%s.",
+                                WEAVE_CLEAR_HARM * (organ ? 2 : 1), WEAVE_BURN_HARM * (organ ? 2 : 1), organ ? "; one of its organs, twice over" : "",
+                                weave_pact(g, me) ? ", and it breaks your pact" : ""),
+                     FONT_SMALL, COLOR_MUTED);
+                if (why_clear && strncmp(why_clear, "Costs", 5)) text(ui, ui_str(ui, "%s.", why_clear), FONT_SMALL, COLOR_MUTED);
             }
             /* What could be built here. */
             if (!t->building && (t->owner == me || t->owner == NO_OWNER)) {
@@ -696,6 +717,17 @@ static void report(App *a, float max_h) {
             heading(ui, "The council and the houses");
             for (int k = 0; k < r->politics_count; k++) text(ui, ui_str(ui, "%s", r->politics[k]), FONT_BODY, COLOR_TEXT);
             if (r->influence) row2(ui, CLAY_STRING("Influence"), ui_str(ui, "%s, now %d", signed_num(ui, r->influence), g->factions[g->player].influence), COLOR_TEXT);
+        }
+        double change = g->weave.last_change;
+        /* Calm alone warms it a little each season: worth a line only when something more moved it. */
+        bool moved = change >= 1.5 || change <= -0.5;
+        if (r->weave_count || moved) {
+            divider(ui);
+            heading(ui, "The Weave");
+            for (int k = 0; k < r->weave_count; k++) text(ui, ui_str(ui, "%s", r->weave[k]), FONT_BODY, COLOR_TEXT);
+            if (moved)
+                text(ui, ui_str(ui, "It is %s, %s.", weave_mood(weave_regard(g, g->player)), change > 0 ? "warming to you" : "turning against you"), FONT_BODY,
+                     change > 0 ? COLOR_GOOD : COLOR_BAD);
         }
         if (r->clans_count) {
             divider(ui);
@@ -1123,6 +1155,9 @@ static void character(App *a, float max_h) {
                 if (mine) button(a, in_family(g, id, g->player) ? CLAY_STRING("Step down") : CLAY_STRING("Dismiss"), A_DISMISS, id, true, BTN_NORMAL);
             }
         }
+        if (alive(c) && c->household == g->player && c->fate == FATE_NONE && !has_trait(c, TR_TOUCHED) && c->exposure >= 1)
+            text(ui, ui_str(ui, "Spores breathed: %d of %d. At %d the Weave speaks through them.", (int)c->exposure, SPORES_PERSON_TOUCHED_AT, SPORES_PERSON_TOUCHED_AT),
+                 FONT_SMALL, COLOR_WEAVE);
         heading(ui, "Traits");
         int traits = 0;
         for (int t = 0; t < TRAIT_COUNT; t++) {
@@ -1194,7 +1229,7 @@ static void choice_button(App *a, int k) {
 
 static bool about_a_person(int def) {
     return def == EV_FATE || def == EV_EDUCATION || def == EV_ILLNESS || def == EV_PROPOSAL || def == EV_PRODIGY || def == EV_ANCESTOR || def == EV_WAR || def == EV_DEAL ||
-           def == EV_CALL;
+           def == EV_CALL || def == EV_COMMUNE || def == EV_TOUCHED_VISION;
 }
 
 static void portrait_with_name(App *a, const Person *c, float size, bool bold) {
@@ -1512,6 +1547,140 @@ static const char *clan_tags(App *a, int c) {
     return ui_str(&a->ui, "%s", out).chars;
 }
 
+static bool hears_weave(const Game *g) { return voices(g) > 0 || g->weave.touched_colonists > 0; }
+
+static const char *weave_trend(const Game *g) {
+    double d = g->weave.last_change;
+    return d > 0.3 ? "warming to you" : d < -0.3 ? "turning against you" : "unchanged";
+}
+
+/* The Weave on the Houses tab: a line that opens its card. */
+static void weave_row(App *a) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    double r = weave_regard(g, g->player);
+    divider(ui);
+    Clay_ElementId bid = ui_add_button(ui, A_WEAVE, 0, true);
+    CLAY({.id = bid,
+          .layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .padding = CLAY_PADDING_ALL(ui_px(ui, 8)), .childGap = ui_px(ui, 10), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}},
+          .backgroundColor = cc(COLOR_BUTTON_HOVER, Clay_PointerOver(bid) ? 0.6f : 0),
+          .cornerRadius = CLAY_CORNER_RADIUS(10 * ui->scale),
+          .border = {.color = cc(COLOR_WEAVE, 0.8f), .width = {3, 0, 0, 0, 0}}}) {
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 2)}}) {
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
+                CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) { text(ui, CLAY_STRING("The Weave"), FONT_TITLE, COLOR_WEAVE); }
+                if (hears_weave(g)) text(ui, ui_str(ui, "%s %s", weave_mood(r), signed_num(ui, (int)SDL_round(r))), FONT_SMALL, r >= 10 ? COLOR_GOOD : r <= -10 ? COLOR_BAD : COLOR_MUTED);
+                else text(ui, ui_str(ui, "%s", weave_mood(r)), FONT_SMALL, r >= 10 ? COLOR_GOOD : r <= -10 ? COLOR_BAD : COLOR_MUTED);
+            }
+            text(ui, ui_str(ui, "The planet's one mind" DOT "%s" DOT "forest %d%%" DOT "spores %d%%", weave_trend(g), weave_health(g), (int)g->weave.exposure), FONT_SMALL,
+                 COLOR_MUTED);
+            if (weave_pact(g, g->player)) text(ui, CLAY_STRING("Bound by the pact of the green"), FONT_SMALL, COLOR_TEAL);
+        }
+    }
+}
+
+/* The Weave's card: its mood, its year, the spores and communion. */
+static void weave_card(App *a, float max_h) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    int you = g->player;
+    const Weave *w = &g->weave;
+    double r = weave_regard(g, you);
+    bool hears = hears_weave(g);
+    SHEET_BEGIN(a, "Weave", max_h) {
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
+                text(ui, CLAY_STRING("The Weave"), FONT_TITLE, COLOR_WEAVE);
+                text(ui, CLAY_STRING("The planet's one living mind"), FONT_SMALL, COLOR_MUTED);
+            }
+            button(a, CLAY_STRING("Close"), A_WEAVE_CLOSE, 0, true, BTN_NORMAL);
+        }
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
+            stat(a, weave_mood(r), hears ? ui_str(ui, "%s" DOT "%s", signed_num(ui, (int)SDL_round(r)), weave_trend(g)).chars : weave_trend(g));
+            stat(a, ui_str(ui, "%d%%", weave_health(g)).chars, ui_str(ui, "health" DOT "%d forest hexes", forest_count(g)).chars);
+        }
+        int edge = edge_buildings(g, you, NULL), harvesters = 0;
+        for (int i = 0; i < world_size(&g->world); i++) harvesters += g->world.tiles[i].building == B_HARVESTER && g->world.tiles[i].owner == you;
+        text(ui, ui_str(ui, "Pollution last season: %d. Automation pollutes; the Weave feels it.", player_c(g)->last_pollution), FONT_BODY, COLOR_TEXT);
+        if (edge) text(ui, ui_str(ui, "%s of yours stand at the forest's edge, a constant irritation. Harvesters and bio-labs don't count.", plural(a, edge, "building")), FONT_BODY, COLOR_TEXT);
+        else text(ui, CLAY_STRING("None of your buildings stand at the forest's edge. Harvesters and bio-labs don't count."), FONT_BODY, COLOR_TEXT);
+        text(ui, ui_str(ui, "Left alone, it calms a little each season, up to %s. Clearing a hex costs %d credits and hurts it; burning costs %d and hurts it more.",
+                        weave_mood(WEAVE_CALM_CAP), WEAVE_CLEAR_COST, WEAVE_BURN_COST),
+             FONT_BODY, COLOR_TEXT);
+        if (harvesters)
+            text(ui, r < WEAVE_HARVEST_MIN ? CLAY_STRING("Your harvesters stand idle: the Weave withholds its growth.")
+                                           : ui_str(ui, "Your %s gather while it tolerates you.", plural(a, harvesters, "harvester")),
+                 FONT_BODY, r < WEAVE_HARVEST_MIN ? COLOR_BAD : COLOR_TEXT);
+        if (hears) text(ui, ui_str(ui, "It is one mind, and it never forgets. Through the Touched you hear it plainly: it holds %d harms against your house.", (int)SDL_round(w->memory[you])), FONT_SMALL, COLOR_MUTED);
+        else text(ui, CLAY_STRING("It is one mind, and it never forgets what your house has done. Without the Touched, you read its mood only from the outside."), FONT_SMALL, COLOR_MUTED);
+
+        heading(ui, "Its year");
+        text(ui, ui_str(ui, "Each spring the Weave takes its turn, as a house does. It grows forest and organs with biomass, and spends spores on storms and whispers. A house it hates (%d or worse) gets spore storms. Below %d its creatures overgrow that house's works at the forest's edge, never its seat or what keeps its people alive, the most automated first. Houses it likes (+%d or better) hear its whispers and receive its gifts.",
+                        WEAVE_STORM_AT, WEAVE_OVERGROW_AT, WEAVE_WHISPER_AT),
+             FONT_SMALL, COLOR_MUTED);
+        int seen[3] = {0};
+        for (int i = 0; i < world_size(&g->world); i++) {
+            const Tile *t = &g->world.tiles[i];
+            if (is_organ(t->building) && t->owner == NO_OWNER && (t->explored >> you & 1)) seen[t->building - B_SPORE_TOWER]++;
+        }
+        if (seen[0] + seen[1] + seen[2])
+            text(ui, ui_str(ui, "Organs you have seen: %s, %s, %s.", plural(a, seen[0], "spore tower"), plural(a, seen[1], "digester"), plural(a, seen[2], "creature den")), FONT_BODY,
+                 COLOR_TEXT);
+        else text(ui, CLAY_STRING("You have seen none of its organs yet."), FONT_BODY, COLOR_MUTED);
+        char others[320] = "", bound[160] = "";
+        for (int f = 0; f < g->faction_count; f++) {
+            if (f == you || !g->factions[f].used || g->factions[f].gone) continue;
+            snprintf(others + strlen(others), sizeof others - strlen(others), "%s%s toward %s", others[0] ? ", " : "", weave_mood(weave_regard(g, f)), g->factions[f].name);
+            if (weave_pact(g, f)) snprintf(bound + strlen(bound), sizeof bound - strlen(bound), "%s%s", bound[0] ? ", " : "", g->factions[f].name);
+        }
+        if (bound[0]) text(ui, ui_str(ui, "Bound by pacts with it: %s.", bound), FONT_BODY, COLOR_TEXT);
+        if (hears && others[0]) text(ui, ui_str(ui, "The Touched say it is %s.", others), FONT_BODY, COLOR_TEXT);
+        else text(ui, CLAY_STRING("Without the Touched, you can only guess how it regards the other houses."), FONT_SMALL, COLOR_MUTED);
+
+        heading(ui, "Spores");
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
+            stat(a, ui_str(ui, "%d%%", (int)w->exposure).chars, spore_stage(w->exposure));
+            stat(a, ui_str(ui, "%d", w->touched_colonists).chars, "Touched colonists");
+        }
+        CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
+            button(a, w->masks ? CLAY_STRING("Colony masks: on") : CLAY_STRING("Colony masks: off"), A_MASKS, w->masks ? 0 : 1, true, w->masks ? BTN_PRIMARY : BTN_NORMAL);
+            button(a, w->family_masks ? CLAY_STRING("Family masks: on") : CLAY_STRING("Family masks: off"), A_MASKS, 2 + (w->family_masks ? 0 : 1), true,
+                   w->family_masks ? BTN_PRIMARY : BTN_NORMAL);
+        }
+        int cost = mask_cost(g);
+        text(ui, ui_str(ui, "Harvesters and crews at the forest's edge breathe the most: %.1f this season. Colony masks cut it to a fifth for %d cr a season; family masks cost %d. A family member who breathes enough becomes Touched, and only the Touched can speak with the Weave.%s",
+                        exposure_gain(g), (int)SDL_ceil(player_c(g)->population * SPORES_MASK_COST), SPORES_FAMILY_MASK_COST,
+                        cost ? ui_str(ui, " You pay %d cr a season.", cost).chars : ""),
+             FONT_SMALL, COLOR_MUTED);
+        if (w->touched_colonists) text(ui, ui_str(ui, "The other colonists fear the Touched: mood " MINUS "%d.", touched_mood(g)), FONT_SMALL, COLOR_BAD);
+        char breathing[320] = "";
+        for (int k = 0; k < g->people_count; k++) {
+            const Person *c = &g->people[k];
+            if (c->household != you || !alive(c) || c->fate != FATE_NONE || has_trait(c, TR_TOUCHED)) continue;
+            snprintf(breathing + strlen(breathing), sizeof breathing - strlen(breathing), "%s%s %d%%", breathing[0] ? ", " : "", c->name, (int)c->exposure);
+        }
+        if (breathing[0]) text(ui, ui_str(ui, "Family exposure: %s.", breathing), FONT_SMALL, COLOR_MUTED);
+
+        heading(ui, "Communion");
+        char voices_list[200] = "";
+        int nv = 0;
+        for (int k = 0; k < g->people_count; k++) {
+            const Person *c = &g->people[k];
+            if (c->household != you || !alive(c) || c->fate != FATE_NONE || !has_trait(c, TR_TOUCHED)) continue;
+            snprintf(voices_list + strlen(voices_list), sizeof voices_list - strlen(voices_list), "%s%s", nv++ ? ", " : "", c->name);
+        }
+        if (nv) text(ui, ui_str(ui, "%s %s the Weave.", voices_list, nv > 1 ? "hear" : "hears"), FONT_BODY, COLOR_TEXT);
+        else text(ui, CLAY_STRING("No one in the family hears it yet."), FONT_BODY, COLOR_MUTED);
+        if (weave_pact(g, you))
+            text(ui, ui_str(ui, "The pact of the green holds until %s of year %d. Clearing or burning forest breaks it.", season_name(w->pact_until[you]), year_of(w->pact_until[you])),
+                 FONT_BODY, COLOR_TEAL);
+        const char *why = can_commune(g);
+        CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Commune with the Weave"), A_COMMUNE, 0, !why, BTN_PRIMARY); }
+        if (why) text(ui, ui_str(ui, "%s.", why), FONT_SMALL, COLOR_MUTED);
+        else text(ui, CLAY_STRING("Through a Touched voice it answers: pacts, offerings and requests, each with its cost."), FONT_SMALL, COLOR_MUTED);
+    }
+}
+
 /* The Vael villages you have seen, on the Houses tab. */
 static void clans_section(App *a) {
     Ui *ui = &a->ui;
@@ -1597,6 +1766,7 @@ static void houses(App *a, float max_h) {
                 }
             }
         }
+        weave_row(a);
         clans_section(a);
     }
 }
@@ -2018,6 +2188,7 @@ void app_layout(App *a) {
             else if (a->person >= 0 && a->person < a->game->people_count) character(a, room);
             else if (a->house >= 0 && a->house < a->game->faction_count) house_card(a, room);
             else if (clan_alive(a->game, a->clan)) clan_card(a, room);
+            else if (a->show_weave) weave_card(a, room);
             else if (a->tab == TAB_FAMILY) family(a, room);
             else if (a->tab == TAB_HOUSES) houses(a, room);
             else if (a->tab == TAB_INDUSTRY) industry(a, room);
@@ -2095,7 +2266,7 @@ void app_press(App *a, int action, int arg) {
     switch (action) {
     case A_TAB:
         a->tab = arg;
-        a->show_report = a->show_menu = a->show_events = false;
+        a->show_report = a->show_menu = a->show_events = a->show_weave = false;
         a->person = a->house = a->post_for = a->clan = -1;
         break;
     case A_END_TURN:
@@ -2156,6 +2327,36 @@ void app_press(App *a, int action, int arg) {
         a->show_events = false;
         break;
     case A_CLAN_CLOSE: a->clan = -1; break;
+    case A_WEAVE:
+        a->show_weave = true;
+        a->person = a->house = a->clan = -1;
+        a->show_events = false;
+        break;
+    case A_WEAVE_CLOSE: a->show_weave = false; break;
+    case A_MASKS:
+        push_undo(a);
+        do_masks(g, arg >= 2, arg % 2 == 1);
+        app_refresh(a);
+        app_save(a);
+        break;
+    case A_CLEAR:
+    case A_COMMUNE: {
+        push_undo(a);
+        const char *e = action == A_CLEAR ? do_clear(g, i, arg == 1) : do_commune(g);
+        if (e) {
+            a->undo_count--;
+            snprintf(a->toast, sizeof a->toast, "%s", e);
+            break;
+        }
+        a->toast[0] = 0;
+        if (action == A_COMMUNE) {
+            a->show_weave = false;
+            a->show_events = true;
+        }
+        app_refresh(a);
+        app_save(a);
+        break;
+    }
     case A_POST_PICK:
         a->post_for = arg;
         a->show_events = false;
@@ -2321,6 +2522,7 @@ void app_press(App *a, int action, int arg) {
     case A_GOTO:
         a->tab = TAB_WORLD;
         a->person = a->house = a->clan = -1;
+        a->show_weave = false;
         a->selected = arg;
         app_focus(a, arg);
         break;

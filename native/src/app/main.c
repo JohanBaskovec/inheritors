@@ -90,6 +90,7 @@ static void start(App *a) {
     a->house = -1;
     a->post_for = -1;
     a->clan = -1;
+    a->show_weave = false;
     a->toast[0] = 0;
     memcpy(a->turn_start, a->game, sizeof(Game));
     mapview_center_on(&a->map, &a->game->world, a->game->factions[a->game->player].capital);
@@ -263,7 +264,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
 
     uint32_t seed = 0;
     int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, war = -1, deal = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1, post = -1, clan = -1;
-    bool want_demo = false, want_report = false, want_menu = false, want_court = false;
+    bool want_demo = false, want_report = false, want_menu = false, want_court = false, want_weave = false, want_commune = false;
     for (int k = 1; k < argc; k++) {
         const char *next = k + 1 < argc ? argv[k + 1] : "";
         if (SDL_strcmp(argv[k], "--seed") == 0) seed = (uint32_t)SDL_strtoul(next, NULL, 10);
@@ -283,6 +284,8 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         else if (SDL_strcmp(argv[k], "--deal") == 0) deal = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--court") == 0) want_court = true;
         else if (SDL_strcmp(argv[k], "--clan") == 0) clan = SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--weave") == 0) want_weave = true;
+        else if (SDL_strcmp(argv[k], "--commune") == 0) want_commune = true;
         else if (SDL_strcmp(argv[k], "--post") == 0) post = SDL_strcmp(next, "seeker") == 0 ? -2 : SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--years") == 0) years = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--event") == 0) sscanf(next, "%d:%d", &event_def, &event_subject);
@@ -346,6 +349,15 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         handle_death(a->game, kill, NULL);
         start(a);
     }
+    if (want_commune) {
+        /* The head hears the Weave, and communes with it. */
+        Game *g = a->game;
+        if (player(g)->head >= 0) g->people[player(g)->head].traits |= 1u << TR_TOUCHED;
+        g->weave.communed_turn = -99;
+        g->event_count = 0;
+        do_commune(g);
+        start(a);
+    }
     if (event_def > EV_FATE && event_def < EV_COUNT) {
         queue_event(a->game, event_def, event_subject);
         start(a);
@@ -377,7 +389,8 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
             if (hex_distance_i(i, g->clans[clan].village, g->world.width) <= 1) g->world.tiles[i].explored |= (uint8_t)(1u << g->player);
         a->clan = clan;
     }
-    if (a->person >= 0 || a->house >= 0 || a->post_for >= 0 || a->clan >= 0 || a->show_report || tab != TAB_WORLD || select >= 0) a->show_events = false;
+    a->show_weave = want_weave;
+    if (a->person >= 0 || a->house >= 0 || a->post_for >= 0 || a->clan >= 0 || a->show_weave || a->show_report || tab != TAB_WORLD || select >= 0) a->show_events = false;
     a->last_ticks = SDL_GetTicks();
     return SDL_APP_CONTINUE;
 }
@@ -404,6 +417,7 @@ static bool back(App *a) {
     else if (a->person >= 0) a->person = -1;
     else if (a->house >= 0) a->house = -1;
     else if (a->clan >= 0) a->clan = -1;
+    else if (a->show_weave) a->show_weave = false;
     else if (a->tab != TAB_WORLD) a->tab = TAB_WORLD;
     else if (a->selected >= 0) a->selected = -1;
     else return false;

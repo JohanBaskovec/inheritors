@@ -404,4 +404,117 @@
 #define CLAN_PEOPLE_CAP 30
 #define CLAN_MATCH_CHANCE 0.08
 
+#define CLAN_WEAVE_SHARE 0.04        /* a season's opinion of a house, per point of the Weave's regard for it */
+#define CLAN_CLEAR_NEAR 10           /* opinion lost when a house clears forest near the village... */
+#define CLAN_CLEAR_ANYWHERE 2        /* ...or anywhere (your clearing only: the clans hear of it) */
+#define CLAN_ALLY_WEAVE 0.2          /* the Weave's regard a season, for each clan allied to you */
+#define CLAN_PROTECT_WEAVE 0.1       /* ...and for each village you protect */
+#define CLAN_DISPLACE_WEAVE 20
+#define CLAN_SPORES_PER_HIRED 1      /* hired Vael take the forest jobs: exposure they spare your colony */
+
+/* The Weave: the planet's single living mind (src/data/weave.ts). It regards
+ * every house apart, from -100 to 100. */
+#define WEAVE_CALM 0.8               /* regard a season when left alone... */
+#define WEAVE_CALM_CAP 40            /* ...up to this, or 100 under a pact */
+#define WEAVE_HARM_PER_POLLUTION 0.15
+#define WEAVE_HARM_PER_NEIGHBOUR 0.25 /* per building at its forest's edge */
+#define WEAVE_MAX_POLLUTION_HARM 2
+#define WEAVE_MAX_EDGE_HARM 1.5
+#define WEAVE_DESPERATE_HEALTH 30    /* below this share of its forest left, it lashes out */
+#define WEAVE_DESPERATE_HARM 0.5
+#define WEAVE_CLEAR_COST 40
+#define WEAVE_CLEAR_HARM 8
+#define WEAVE_BURN_COST 5
+#define WEAVE_BURN_HARM 15
+#define WEAVE_BURN_POLLUTION 3
+#define WEAVE_HARVEST_MIN (-20)      /* harvesters stop below this regard */
+#define WEAVE_SPREAD_HEALTH 40
+#define WEAVE_SPREAD_CHANCE 0.006
+#define WEAVE_SPREAD_MAX 1
+#define WEAVE_HOSTILE_AT (-25)
+#define WEAVE_DANGEROUS_AT (-50)
+#define WEAVE_FRIENDLY_AT 25
+
+/* Spores (src/data/weave.ts SPORES). */
+#define SPORES_PER_EDGE_CREW 0.5
+#define SPORES_PER_HARVESTER_CREW 1.5
+#define SPORES_DECAY 1
+#define SPORES_MASK_SHARE 0.2
+#define SPORES_MASK_COST 0.5         /* credits a season per colonist */
+#define SPORES_FAMILY_SHARE 0.6
+#define SPORES_FAMILY_MASK_COST 10
+#define SPORES_DREAMS_AT 25
+#define SPORES_WHISPERS_AT 50
+#define SPORES_TOUCHED_AT 75
+#define SPORES_TOUCH_CHANCE 0.35
+#define SPORES_TOUCHED_SHARE_MAX 0.34
+#define SPORES_REGARD_PER_TOUCHED 0.1
+#define SPORES_MOOD_PER_TOUCHED 0.2
+#define SPORES_STORM_EXPOSURE 12
+#define SPORES_PERSON_TOUCHED_AT 100
+#define SPORES_COMMUNE_EVERY 4
+#define SPORES_PACT_SEASONS 8
+#define SPORES_PACT_GAIN 15
+#define SPORES_PACT_BREAK 30
+#define SPORES_OFFERING_BIOMASS 10
+#define SPORES_OFFERING_GAIN 8
+#define SPORES_GIFTS_MIN 10
+#define SPORES_GIFTS_COST 5
+#define SPORES_MOVE_GAIN 12
+
+/* The Weave's own turn, once a year (src/data/weave.ts WEAVE_AI). */
+#define WEAVE_BIOMASS_PER_FOREST 0.25
+#define WEAVE_BIOMASS_PER_DIGESTER 6
+#define WEAVE_SPORES_BASE 1
+#define WEAVE_SPORES_PER_TOWER 2
+#define WEAVE_SPORES_PER_CLAN 1
+#define WEAVE_SPORES_CAP 40
+#define WEAVE_RESERVE 20
+#define WEAVE_GROW_COST 20
+#define WEAVE_GROW_MAX 1
+#define WEAVE_ORGANS_BASE 2
+#define WEAVE_ORGANS_EVERY 2         /* years */
+#define WEAVE_ORGANS_MAX 10
+#define WEAVE_TOWER_RADIUS 3
+#define WEAVE_TOWERS_PER_HOUSE 3
+#define WEAVE_TOWER_EXPOSURE 0.5
+#define WEAVE_TOWER_TOUCHED 3
+#define WEAVE_TOUCHED_DECAY 2
+#define WEAVE_TOUCHED_GENTLE 50
+#define WEAVE_REGARD_PER_TOUCHED 0.03
+#define WEAVE_SECOND_OVERGROW 300
+#define WEAVE_SECOND_STORM 20
+#define WEAVE_OVERGROW_AT (-50)
+#define WEAVE_OVERGROW_COST 30
+#define WEAVE_OVERGROW_BASE 3
+#define WEAVE_DEN_STRENGTH 6
+#define WEAVE_DEN_RADIUS 2
+#define WEAVE_HOLDING_DEFENCE 0.25
+#define WEAVE_MIN_DEFENCE 2
+#define WEAVE_OVERGROW_WEALTH 100
+#define WEAVE_STORM_AT (-25)
+#define WEAVE_STORM_COST 6
+#define WEAVE_STORM_WEALTH 150
+#define WEAVE_STORM_TROOPS 0.15
+#define WEAVE_WHISPER_AT 25
+#define WEAVE_WHISPER_COST 4
+#define WEAVE_WHISPER_GIFT 40
+#define WEAVE_WHISPER_TOUCHED 5
+#define WEAVE_WHISPER_EXPOSURE 3
+#define WEAVE_PACT_AT 50
+#define WEAVE_PACT_COST 10
+#define WEAVE_PACT_YEARS 4
+#define WEAVE_PACT_GIFT 60
+#define WEAVE_STEWARD_START 10
+#define WEAVE_CLEAR_CHANCE 0.03      /* a season, for a house short of land or at war with the forest... */
+#define WEAVE_CLEAR_PER_AGGRESSION 0.08 /* ...plus its head's aggression times this */
+#define WEAVE_AI_CLEAR_COST 60
+#define WEAVE_CLEAR_ABOVE 300
+#define WEAVE_DEN_LOSSES 2
+#define WEAVE_OFFERING_COST 100
+#define WEAVE_OFFERING_ABOVE 400
+#define WEAVE_OFFERING_GAIN 10
+#define WEAVE_OFFERING_AGGRESSION 0.35
+#define WEAVE_CALL_EVERY 4
+
 #endif

@@ -242,7 +242,7 @@ static void test_years(void) {
             }
             for (int i = 0; i < world_size(&g.world); i++) {
                 int o = g.world.tiles[i].owner;
-                if (g.world.tiles[i].building) CHECK(o >= 0 && !g.factions[o].gone, "seed %u: hex %d is held", seed, i);
+                if (g.world.tiles[i].building && !is_organ(g.world.tiles[i].building)) CHECK(o >= 0 && !g.factions[o].gone, "seed %u: hex %d is held", seed, i);
             }
         }
     }
