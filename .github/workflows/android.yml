@@ -60,8 +60,8 @@ jobs:
             adb shell input tap 540 1300
             sleep 2
             adb exec-out screencap -p > android-tap.png
-            adb logcat -d -s SDL SDL/APP AndroidRuntime DEBUG libc > logcat.txt || true
-            cat logcat.txt
+            adb logcat -d > logcat.txt || true
+            grep -E "SDL|AndroidRuntime|DEBUG|ActivityTaskManager|ActivityManager|inheritors|FATAL|crash" logcat.txt | grep -v "Access denied" | tail -150
             adb shell pidof org.inheritors.game
       - uses: actions/upload-artifact@v4
         if: always()
