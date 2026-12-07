@@ -48,7 +48,7 @@ describe('native clans', () => {
     for (let seed = 1; seed <= 12; seed++) {
       const s = newGame(seed);
       expect(s.clans.length).toBeGreaterThan(0);
-      expect(s.clans.length).toBeLessThanOrEqual(CLANS.count);
+      expect(s.clans.length).toBeLessThanOrEqual(CLANS.count[1]);
       const land = toCoord(player(s).capital, s.width);
       for (const c of s.clans) {
         expect(s.tiles[c.village].terrain).toBe('forest');

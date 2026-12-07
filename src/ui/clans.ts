@@ -1,4 +1,6 @@
-import { CLANS, NATIVES } from '../data/clans';
+import { CLANS, NATIVES, VAEL_WAY_BY_ID } from '../data/clans';
+import { ageOf, livingFamily } from '../sim/family';
+import { portrait } from './portrait';
 import type { ActionResult } from '../sim/actions';
 import {
   ally,
@@ -11,8 +13,12 @@ import {
   displace,
   gift,
   hire,
+  clanAggression,
+  clanOpinion,
   livingClans,
   maxHire,
+  warriors,
+  wayOf,
   setProtected,
   setTrade,
   tradeCost,
@@ -39,8 +45,15 @@ function standing(c: Clan): string {
 }
 
 /** A native clan: who they are, how they see you, and what you can do. */
-export function clanCard(state: GameState, c: Clan, apply: (r: ActionResult) => void, onShowOnMap?: (index: number) => void): HTMLElement {
+export function clanCard(state: GameState, c: Clan, apply: (r: ActionResult) => void, onShowOnMap?: (index: number) => void, onOpenCharacter?: (id: number) => void): HTMLElement {
   const id = c.id;
+  const way = wayOf(state, c);
+  const family = livingFamily(state, c.id).sort((a, b) => a.born - b.born);
+  const feelings = Object.values(state.factions)
+    .filter((f) => f.id !== state.playerId && f.kind === 'house' && !f.gone)
+    .map((f) => ({ f, o: clanOpinion(c, state, f.id) }))
+    .filter((x) => Math.abs(x.o) >= 15)
+    .map((x) => `${x.o > 0 ? 'friendly with' : 'hostile to'} ${x.f.name}`);
   return h(
     'div',
     { class: onShowOnMap ? 'clan-card' : 'clan-card bare' },
@@ -48,8 +61,23 @@ export function clanCard(state: GameState, c: Clan, apply: (r: ActionResult) => 
     h(
       'p',
       { class: 'muted' },
-      `${c.people} ${NATIVES.plural}, led by ${c.leader}.${onShowOnMap ? '' : ` Opinion of you: ${opinionWord(c.opinion)} (${signed(Math.round(c.opinion))}).`} ${standing(c)[0].toUpperCase()}${standing(c).slice(1)}.`,
+      `${c.people} ${NATIVES.plural}, ${warriors(c)} of them warriors, led by ${c.leader}.${onShowOnMap ? '' : ` Opinion of you: ${opinionWord(c.opinion)} (${signed(Math.round(c.opinion))}).`} ${standing(c)[0].toUpperCase()}${standing(c).slice(1)}.`,
     ),
+    h('p', null, h('b', null, `${way.name}. `), h('span', { class: 'muted' }, `${way.text} Under ${c.leader} the clan is ${clanAggression(state, c) >= 0.5 ? 'quick to fight' : clanAggression(state, c) >= 0.25 ? 'ready to defend itself' : 'peaceable'}.${feelings.length ? ` It is ${feelings.join(', ')}.` : ''}`)),
+    onOpenCharacter && family.length
+      ? h(
+          'div',
+          { class: 'people' },
+          ...family.map((p) =>
+            h(
+              'button',
+              { class: 'person', onclick: () => onOpenCharacter(p.id) },
+              portrait(state, p, 40),
+              h('span', { class: 'who' }, h('b', null, p.name), h('small', { class: 'muted' }, `${p.id === c.headId ? 'Leader' : 'Kin'} · ${ageOf(p, state.turn)} · ${VAEL_WAY_BY_ID[p.belief ?? '']?.name.toLowerCase() ?? ''}`)),
+            ),
+          ),
+        )
+      : null,
     h(
       'div',
       { class: 'options' },
@@ -102,7 +130,7 @@ export function clanCard(state: GameState, c: Clan, apply: (r: ActionResult) => 
   );
 }
 
-export function clansPanel(state: GameState, apply: (r: ActionResult) => void, onShowOnMap: (index: number) => void): HTMLElement | null {
+export function clansPanel(state: GameState, apply: (r: ActionResult) => void, onShowOnMap: (index: number) => void, onOpenCharacter?: (id: number) => void): HTMLElement | null {
   const clans = livingClans(state);
   const gone = state.clans.filter((c) => c.gone);
   if (!clans.length && !gone.length) return null;
@@ -110,8 +138,8 @@ export function clansPanel(state: GameState, apply: (r: ActionResult) => void, o
     'section',
     { class: 'panel' },
     h('h2', null, 'Native clans'),
-    h('p', { class: 'muted' }, `The ${NATIVES.plural} are ${NATIVES.look}. They have lived with the spores for millennia, and every one of them is Touched. They revere the Weave: what you do to its forest, they feel.`),
-    ...clans.map((c) => clanCard(state, c, apply, onShowOnMap)),
+    h('p', { class: 'muted' }, `The ${NATIVES.plural} are ${NATIVES.look}. They have lived with the spores for millennia, and every one of them is Touched. They revere the Weave: what you do to its forest, they feel. Each clan lives as its leader believes: reverent, traders, wary or raiders; raiders and any clan that hates a house raid its stores.`),
+    ...clans.map((c) => clanCard(state, c, apply, onShowOnMap, onOpenCharacter)),
     gone.length ? h('p', { class: 'muted' }, `Driven out: ${gone.map((c) => c.name).join(', ')}.`) : null,
   );
 }

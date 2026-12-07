@@ -118,12 +118,23 @@ export function familySeason(state: GameState, rand: () => number): string[] {
     }
   }
   births(state, state.playerId, rand, news);
-  for (const c of birthdays(state, state.playerId, rand)) queueEvent(state, 'education', { subjectId: c.id }, rand);
+  const ai = player(state).ai;
+  for (const c of birthdays(state, state.playerId, rand)) {
+    if (!ai) {
+      queueEvent(state, 'education', { subjectId: c.id }, rand);
+      continue;
+    }
+    // Played by the computer, your house schools and marries its children as the others do.
+    c.educated = true;
+    const sk = SKILLS[Math.floor(rand() * SKILLS.length)].id;
+    c.skills[sk] = Math.min(DYNASTY.maxSkill, c.skills[sk] + DYNASTY.rivalSchooling);
+  }
+  if (ai) matches(state, state.playerId, rand);
   return news;
 }
 
 /** Couples of a household where the younger partner is of fertile age may have a child. */
-function births(state: GameState, fid: string, rand: () => number, news: string[]) {
+export function births(state: GameState, fid: string, rand: () => number, news: string[]) {
   for (const c of livingFamily(state, fid)) {
     const spouse = charById(state, c.spouse);
     if (!spouse || spouse.died !== null || (spouse.household === fid && spouse.id < c.id)) continue; // each couple once
@@ -144,7 +155,7 @@ function births(state: GameState, fid: string, rand: () => number, news: string[
 }
 
 /** Birthdays: skills grow; returns those who came of age without schooling. */
-function birthdays(state: GameState, fid: string, rand: () => number): Character[] {
+export function birthdays(state: GameState, fid: string, rand: () => number): Character[] {
   const grown: Character[] = [];
   for (const c of livingFamily(state, fid)) {
     if (state.turn <= c.born || (state.turn - c.born) % 4 !== 0) continue;
@@ -179,22 +190,7 @@ export function rivalFamilySeason(state: GameState, fid: string, rand: () => num
     const s = SKILLS[Math.floor(rand() * SKILLS.length)].id;
     c.skills[s] = Math.min(DYNASTY.maxSkill, c.skills[s] + DYNASTY.rivalSchooling);
   }
-  // Grown children of the blood marry, mostly into the colony's notable families.
-  for (const c of livingFamily(state, fid)) {
-    const age = ageOf(c, state.turn);
-    if (c.house !== fid || age < DYNASTY.adultAge + 2 || age > 45 || (c.spouse !== null && charById(state, c.spouse)?.died === null)) continue;
-    if (rand() >= DYNASTY.rivalMatchChance) continue;
-    // Now and then a match with a friendly house's family, binding the houses.
-    const match = houseMatch(state, fid, c, rand);
-    if (match) {
-      makeDeal(state, fid, match.household!, { kind: 'marriage', who: c.id, spouse: match.id });
-      continue;
-    }
-    const spouse: Character = { ...makeSuitor(state, c, 'colony', rand), id: state.nextCharId++, household: fid, spouse: c.id };
-    spouse.sex = c.sex === 'f' ? 'm' : 'f';
-    state.characters.push(spouse);
-    c.spouse = spouse.id;
-  }
+  matches(state, fid, rand);
   return news;
 }
 
@@ -227,4 +223,23 @@ export function succeed(state: GameState, fid: string, dead: Character, rand: ()
   const line = `${fullName(state, dead)} of ${f.name} died at ${ageOf(dead, state.turn)}. ${fullName(state, heir)} leads the house now: ${turn}, ${temper}.`;
   chronicle(state, line);
   return line;
+}
+
+/** Grown children of the blood marry, mostly into the colony's notable families, now and then into a friendly house's. */
+function matches(state: GameState, fid: string, rand: () => number) {
+  for (const c of livingFamily(state, fid)) {
+    const age = ageOf(c, state.turn);
+    if (c.house !== fid || age < DYNASTY.adultAge + 2 || age > 45 || (c.spouse !== null && charById(state, c.spouse)?.died === null)) continue;
+    if (rand() >= DYNASTY.rivalMatchChance) continue;
+    // Now and then a match with a friendly house's family, binding the houses.
+    const match = houseMatch(state, fid, c, rand);
+    if (match) {
+      makeDeal(state, fid, match.household!, { kind: 'marriage', who: c.id, spouse: match.id });
+      continue;
+    }
+    const spouse: Character = { ...makeSuitor(state, c, 'colony', rand), id: state.nextCharId++, household: fid, spouse: c.id };
+    spouse.sex = c.sex === 'f' ? 'm' : 'f';
+    state.characters.push(spouse);
+    c.spouse = spouse.id;
+  }
 }

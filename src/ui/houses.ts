@@ -270,7 +270,7 @@ export function housesView(state: GameState, actions: HouseActions): HTMLElement
       }),
     ),
   );
-  return h('div', { class: 'page' }, warsPanel(state, actions), weavePanel(state, actions), clansPanel(state, actions.onClan, actions.onShowOnMap), armyPanel(state, actions), federation, council, houses, planetsPanel(state));
+  return h('div', { class: 'page' }, warsPanel(state, actions), weavePanel(state, actions), clansPanel(state, actions.onClan, actions.onShowOnMap, actions.onOpenCharacter), armyPanel(state, actions), federation, council, houses, planetsPanel(state));
 }
 
 /** The worlds of the game: one for now, more once rockets fly. */

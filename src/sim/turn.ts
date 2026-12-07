@@ -80,7 +80,7 @@ export function endTurn(state: GameState): GameState {
   if (!next.gameOver) report.war = warSeason(next, rand);
   relationsSeason(next);
   report.weave = [...weaveSeason(next, report.pollution, rand), ...sporeSeason(next, rand)];
-  report.clans = clanSeason(next);
+  report.clans = clanSeason(next, rand);
   if (!next.gameOver) report.weave.push(...mysterySeason(next, rand));
   report.creditsAfter = player(next).credits;
   if (!next.gameOver) rollRandomEvent(next, rand);

@@ -10,7 +10,7 @@ import type { TierId } from '../data/tiers';
 import type { Seen } from './fog';
 import type { HouseDef } from '../data/houses';
 
-export const SAVE_VERSION = 25;
+export const SAVE_VERSION = 26;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -284,6 +284,12 @@ export interface Clan {
   /** Driven out: the village is gone. */
   gone: boolean;
   giftTurn: number;
+  /** The clan's leader, a character of its household (the clan's id); `leader` keeps their name. */
+  headId: number | null;
+  /** How the clan feels about each house other than yours (−100 to 100). */
+  relations: Record<string, number>;
+  /** The last season it raided. */
+  raidTurn?: number;
 }
 
 /** The mystery of the Weave. */

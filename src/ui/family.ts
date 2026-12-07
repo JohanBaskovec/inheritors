@@ -4,6 +4,7 @@ import { player } from '../sim/factions';
 import { ROBOTS } from '../data/undying';
 import { DYNASTY } from '../data/dynasty';
 import { EDUCATION } from '../data/events';
+import { NATIVES, VAEL_WAY_BY_ID } from '../data/clans';
 
 import { SKILLS, TRAITS } from '../data/traits';
 import { canSeekMatch, MATCHMAKER_FEE } from '../sim/events';
@@ -52,7 +53,7 @@ function subtitle(state: GameState, c: Character): string {
   const age = ageOf(c, c.died ?? state.turn);
   if (c.died !== null) return `${c.fate === 'uploaded' ? 'Uploaded mind' : 'Died'} at ${age}`;
   const bits = [c.fate === 'robot' ? `${age}, in a robot body` : `${age}`];
-  bits.push(beliefOf(c).name.toLowerCase());
+  bits.push((VAEL_WAY_BY_ID[c.belief ?? '']?.name ?? beliefOf(c).name).toLowerCase());
   if (c.id === player(state).headId) bits.push('head of the house');
   if (c.post && c.employer) bits.push(`${postName(state, c.post).toLowerCase()}${c.employer !== state.playerId ? ` for ${state.factions[c.employer]?.name}` : ''}`);
   const spouse = charById(state, c.spouse);
@@ -166,7 +167,8 @@ export function characterCard(
   const parents = c.parents.map((p) => charById(state, p)).filter((x): x is Character => !!x);
   const spouse = charById(state, c.spouse);
   const kids = childrenOf(state, c.id);
-  const house = c.house === playerHouseId(state) ? null : houseDef(state, c.house)?.name ?? (c.house === 'colony' ? 'the colony' : c.house);
+  const clan = state.clans.find((x) => x.id === c.house);
+  const house = c.house === playerHouseId(state) ? null : houseDef(state, c.house)?.name ?? (clan ? `${clan.name}, a ${NATIVES.name} clan` : c.house === 'colony' ? 'the colony' : c.house);
   const matchError = c.died === null ? canSeekMatch(state, c.id) : 'gone';
   const showMatch = c.died === null && c.household === state.playerId && matchError !== 'Already married' && matchError !== 'Too young to marry' && matchError !== 'Past the age of matches';
   return h(
@@ -182,7 +184,9 @@ export function characterCard(
         h('div', null, h('h1', null, fullName(state, c)), h('p', { class: 'muted' }, subtitle(state, c)), house ? h('p', { class: 'muted' }, `Born to ${house}`) : null),
       ),
       h('h3', null, 'Beliefs'),
-      h('p', null, h('b', null, beliefOf(c).name), h('span', { class: 'muted' }, ` · ${beliefOf(c).text}${c.id === state.factions[c.household ?? '']?.headId ? ' The house follows this belief while they lead it.' : ''}`)),
+      VAEL_WAY_BY_ID[c.belief ?? '']
+        ? h('p', null, h('b', null, VAEL_WAY_BY_ID[c.belief!].name), h('span', { class: 'muted' }, ` · ${VAEL_WAY_BY_ID[c.belief!].text}`))
+        : h('p', null, h('b', null, beliefOf(c).name), h('span', { class: 'muted' }, ` · ${beliefOf(c).text}${c.id === state.factions[c.household ?? '']?.headId ? ' The house follows this belief while they lead it.' : ''}`)),
       h('h3', null, 'Traits'),
       c.traits.length
         ? h('ul', { class: 'plain' }, ...c.traits.map((t) => h('li', null, h('b', null, TRAITS[t].name), h('span', { class: 'muted' }, ` · ${TRAITS[t].description}`))))

@@ -1,3 +1,4 @@
+import { VAEL_WAY_BY_ID, VAEL_WAYS } from '../data/clans';
 import { DYNASTY } from '../data/dynasty';
 import { AGENDAS, TEMPER } from '../data/houses';
 import { NAMES } from '../data/names';
@@ -42,6 +43,12 @@ export function randomBelief(rand: () => number): string {
 
 /** A child's belief: mostly the parent of the blood's, sometimes the other's, now and then their own. */
 export function inheritBelief(blood: Character, other: Character | undefined, rand: () => number): string {
+  // The Vael keep to their own ways.
+  if (VAEL_WAY_BY_ID[blood.belief ?? '']) {
+    const r = rand();
+    if (r < TEMPER.fromBlood + TEMPER.fromOther && other?.belief && VAEL_WAY_BY_ID[other.belief] && r >= TEMPER.fromBlood) return other.belief;
+    return r < TEMPER.fromBlood ? blood.belief! : VAEL_WAYS[int(VAEL_WAYS.length, rand)].id;
+  }
   const r = rand();
   if (r < TEMPER.fromBlood && blood.belief) return blood.belief;
   if (r < TEMPER.fromBlood + TEMPER.fromOther && other?.belief) return other.belief;
