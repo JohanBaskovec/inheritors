@@ -672,7 +672,7 @@ static void report(App *a, float max_h) {
         }
         if (r->politics_count || r->influence) {
             divider(ui);
-            heading(ui, "The council");
+            heading(ui, "The council and the houses");
             for (int k = 0; k < r->politics_count; k++) text(ui, ui_str(ui, "%s", r->politics[k]), FONT_BODY, COLOR_TEXT);
             if (r->influence) row2(ui, CLAY_STRING("Influence"), ui_str(ui, "%s, now %d", signed_num(ui, r->influence), g->factions[g->player].influence), COLOR_TEXT);
         }
@@ -988,7 +988,10 @@ static void choice_button(App *a, int k) {
     }
 }
 
-static bool about_a_person(int def) { return def == EV_FATE || def == EV_EDUCATION || def == EV_ILLNESS || def == EV_PROPOSAL || def == EV_PRODIGY || def == EV_ANCESTOR || def == EV_WAR; }
+static bool about_a_person(int def) {
+    return def == EV_FATE || def == EV_EDUCATION || def == EV_ILLNESS || def == EV_PROPOSAL || def == EV_PRODIGY || def == EV_ANCESTOR || def == EV_WAR || def == EV_DEAL ||
+           def == EV_CALL;
+}
 
 static void portrait_with_name(App *a, const Person *c, float size, bool bold) {
     Ui *ui = &a->ui;
@@ -1318,6 +1321,9 @@ static void houses(App *a, float max_h) {
                     CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
                         CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) { text(ui, ui_str(ui, "%s", h->name), FONT_BOLD, h->color); }
                         if (war_between_c(g, g->player, f)) text(ui, CLAY_STRING("at war"), FONT_BOLD, COLOR_BAD);
+                        else if (deal_between(g, g->player, f, DEAL_ALLIANCE)) text(ui, CLAY_STRING("ally"), FONT_BOLD, COLOR_TEAL);
+                        else if (deal_between(g, g->player, f, DEAL_PROTECTION)) text(ui, CLAY_STRING("pact"), FONT_BOLD, COLOR_TEAL);
+                        else if (deal_between(g, g->player, f, DEAL_TRADE)) text(ui, CLAY_STRING("trading"), FONT_SMALL, COLOR_TEAL);
                         text(ui, ui_str(ui, "%s %s", opinion_word(o), signed_num(ui, o)), FONT_SMALL, o >= 10 ? COLOR_GOOD : o <= -10 ? COLOR_BAD : COLOR_MUTED);
                     }
                     if (lead) {
@@ -1331,6 +1337,129 @@ static void houses(App *a, float max_h) {
                          FONT_SMALL, COLOR_MUTED);
                 }
             }
+        }
+    }
+}
+
+/* The offers on a house card, in order: A_OFFER's arg is house * 16 + index. */
+static const struct {
+    Offer offer;
+    const char *name;
+} OFFERS[] = {
+    {{.kind = OFFER_GIFT, .credits = GIFT_SMALL}, "Send a gift of 100"},
+    {{.kind = OFFER_GIFT, .credits = GIFT_LARGE}, "Send a gift of 300"},
+    {{.kind = OFFER_TRADE}, "Trade agreement"},
+    {{.kind = OFFER_WORKERS, .give = true}, "Lend 4 workers"},
+    {{.kind = OFFER_WORKERS, .give = false}, "Borrow 4 workers"},
+    {{.kind = OFFER_ALLIANCE}, "Alliance"},
+    {{.kind = OFFER_PROTECTION, .give = true}, "Offer protection"},
+    {{.kind = OFFER_PROTECTION, .give = false}, "Ask for protection"},
+};
+#define OFFER_COUNT ((int)(sizeof OFFERS / sizeof OFFERS[0]))
+
+static void offer_detail(const Offer *o, char *cost, int nc, char *detail, int nd) {
+    switch (o->kind) {
+    case OFFER_GIFT:
+        snprintf(cost, nc, "%d cr", o->credits);
+        snprintf(detail, nd, "Their opinion of you rises by %d.", (o->credits / 10 * GIFT_PER_10 < GIFT_CAP ? o->credits / 10 * GIFT_PER_10 : GIFT_CAP));
+        break;
+    case OFFER_TRADE:
+        snprintf(cost, nc, "%d years", TRADE_SEASONS / 4);
+        snprintf(detail, nd, "Both houses earn %d credits a season.", TRADE_INCOME);
+        break;
+    case OFFER_WORKERS:
+        if (o->give) snprintf(cost, nc, "%d seasons", LENT_SEASONS), snprintf(detail, nd, "They pay %d credits a season for each.", WORKER_PAY);
+        else snprintf(cost, nc, "%d cr a season", LENT_WORKERS * WORKER_PAY), snprintf(detail, nd, "For %d seasons.", LENT_SEASONS);
+        break;
+    case OFFER_ALLIANCE:
+        snprintf(cost, nc, "until broken");
+        snprintf(detail, nd, "Each defends the other when attacked; either may call the other to its wars. Breaking it by war is remembered.");
+        break;
+    default:
+        if (o->give) snprintf(cost, nc, "+%d cr a season", PROTECTION_TRIBUTE), snprintf(detail, nd, "They pay you tribute; you defend them when attacked.");
+        else snprintf(cost, nc, "%d cr a season", PROTECTION_TRIBUTE), snprintf(detail, nd, "You pay tribute; they defend you when attacked.");
+        break;
+    }
+}
+
+/* A button with a name, a cost, what it does and why it can't be done. */
+static void option_button(App *a, int action, int arg, const char *name, const char *cost, const char *detail, const char *why) {
+    Ui *ui = &a->ui;
+    Clay_ElementId id = ui_add_button(ui, action, arg, !why);
+    float alpha = why ? 0.5f : 1;
+    CLAY({.id = id,
+          .layout = {.sizing = {.width = CLAY_SIZING_GROW(0)},
+                     .layoutDirection = CLAY_TOP_TO_BOTTOM,
+                     .padding = {ui_px(ui, 14), ui_px(ui, 14), ui_px(ui, 10), ui_px(ui, 10)},
+                     .childGap = ui_px(ui, 3)},
+          .backgroundColor = cc(!why && Clay_PointerOver(id) ? COLOR_BUTTON_HOVER : COLOR_BUTTON, alpha),
+          .cornerRadius = CLAY_CORNER_RADIUS(10 * ui->scale),
+          .border = {.color = cc(COLOR_PANEL_EDGE, alpha), .width = {1, 1, 1, 1, 0}}}) {
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8)}}) {
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) {
+                CLAY_TEXT(ui_str(ui, "%s", name), CLAY_TEXT_CONFIG({.fontId = FONT_BOLD, .textColor = cc(COLOR_TEXT, alpha)}));
+            }
+            if (cost && cost[0]) CLAY_TEXT(ui_str(ui, "%s", cost), CLAY_TEXT_CONFIG({.fontId = FONT_SMALL, .textColor = cc(COLOR_AMBER, alpha)}));
+        }
+        if (detail && detail[0]) CLAY_TEXT(ui_str(ui, "%s", detail), CLAY_TEXT_CONFIG({.fontId = FONT_SMALL, .textColor = cc(COLOR_MUTED, alpha)}));
+        if (why) text(ui, ui_str(ui, "%s", why), FONT_SMALL, COLOR_BAD);
+    }
+}
+
+static bool free_to_wed(const Game *g, const Person *c) {
+    int age = age_of(c, g->turn);
+    return alive(c) && c->fate == FATE_NONE && !(c->spouse >= 0 && alive(&g->people[c->spouse])) && age >= ADULT_AGE + 2 && age <= 50;
+}
+
+/* Offers you can put to a house, roughly how it would answer, matches, and your agreements with it. */
+static void diplomacy_section(App *a, int f) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    heading(ui, "Diplomacy");
+    if (g->offered[f] == g->turn + 1) text(ui, ui_str(ui, "%s", g->offer_answer[f]), FONT_BODY, COLOR_AMBER);
+    for (int k = 0; k < DEAL_MAX; k++) {
+        const Deal *d = &g->deals[k];
+        if (!d->on || !((d->a == g->player && d->b == f) || (d->b == g->player && d->a == f))) continue;
+        char line[160];
+        deal_line(g, d, g->player, line, sizeof line);
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) { text(ui, ui_str(ui, "%s", line), FONT_BODY, COLOR_TEAL); }
+            button(a, CLAY_STRING("End"), A_END_DEAL, d->id, true, BTN_QUIET);
+        }
+    }
+    if (kin(g, g->player, f)) text(ui, CLAY_STRING("Your houses are joined by marriage: kin warm to each other, and are slow to fight."), FONT_SMALL, COLOR_GOOD);
+    if (g->offered[f] == g->turn + 1) {
+        text(ui, CLAY_STRING("One offer to a house a season: put the next to them next season."), FONT_SMALL, COLOR_MUTED);
+        return;
+    }
+    for (int k = 0; k < OFFER_COUNT; k++) {
+        char cost[32], detail[200], hint[48];
+        offer_detail(&OFFERS[k].offer, cost, sizeof cost, detail, sizeof detail);
+        const char *why = can_offer(g, f, &OFFERS[k].offer);
+        if (!why && OFFERS[k].offer.kind != OFFER_GIFT) {
+            answer_hint(g, f, &OFFERS[k].offer, hint, sizeof hint);
+            snprintf(detail + strlen(detail), sizeof detail - strlen(detail), " %s.", hint);
+        }
+        option_button(a, A_OFFER, f * 16 + k, OFFERS[k].name, cost, detail, why);
+    }
+    /* Matches: your unmarried grown family with theirs; theirs joins your house. */
+    int shown = 0;
+    for (int x = 0; x < g->people_count && shown < 6; x++) {
+        const Person *mine = &g->people[x];
+        if (mine->household != g->player || !free_to_wed(g, mine)) continue;
+        for (int y = 0; y < g->people_count && shown < 6; y++) {
+            const Person *theirs = &g->people[y];
+            if (theirs->household != f || theirs->sex == mine->sex || !free_to_wed(g, theirs)) continue;
+            if (!shown) text(ui, CLAY_STRING("Matches: the spouse joins your house. Kin warm to each other and are slow to fight."), FONT_SMALL, COLOR_MUTED);
+            Offer o = {.kind = OFFER_MARRIAGE, .who = (int16_t)x, .spouse = (int16_t)y};
+            const char *why = can_offer(g, f, &o);
+            char name[48], hint[48] = "", detail[96];
+            full_name(g, theirs, name, sizeof name);
+            if (!why) answer_hint(g, f, &o, hint, sizeof hint);
+            snprintf(detail, sizeof detail, "%s, %d, with %s, %d.%s%s", mine->name, age_of(mine, g->turn), name, age_of(theirs, g->turn), hint[0] ? " " : "", hint);
+            if (hint[0]) snprintf(detail + strlen(detail), sizeof detail - strlen(detail), ".");
+            option_button(a, A_OFFER_MATCH, f * 1000000 + x * 1000 + y, ui_str(ui, "Propose: %s & %s", mine->name, theirs->name).chars, "", detail, why);
+            shown++;
         }
     }
 }
@@ -1386,12 +1515,16 @@ static void house_card(App *a, float max_h) {
             const char *why = can_declare_war(g, f);
             CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Declare war"), A_DECLARE, f, !why, BTN_DANGER); }
             if (why) text(ui, ui_str(ui, "%s.", why), FONT_SMALL, COLOR_MUTED);
+            else if (pledged(g, g->player, f))
+                text(ui, ui_str(ui, "War breaks your pact with them: they would think %d less of you, and every other house %d less.", -BETRAYAL_OPINION, -BETRAYAL_OTHERS),
+                     FONT_SMALL, COLOR_BAD);
             else if (!(g->claims >> f & 1) && player_c(g)->member)
                 text(ui, ui_str(ui, "Without a claim this costs %d influence, and every other house thinks %d less of you.", NO_CLAIM_INFLUENCE, -NO_CLAIM_OPINION), FONT_SMALL, COLOR_MUTED);
         }
         if ((g->world.tiles[h->capital].explored >> g->player) & 1)
             CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Show on map"), A_GOTO, h->capital, true, BTN_NORMAL); }
         else text(ui, CLAY_STRING("Nobody from your house has seen its seat yet."), FONT_SMALL, COLOR_MUTED);
+        if (!w) diplomacy_section(a, f);
         heading(ui, "Family");
         int heir = lead ? find_heir(g, h->head) : -1;
         if (lead) person_row(a, h->head, ui_str(ui, "Head of the house" DOT "%d" DOT "%s", age_of(lead, g->turn), agenda_lower(a, lead->belief)).chars);
@@ -1593,7 +1726,10 @@ void app_press(App *a, int action, int arg) {
     case A_DECLARE:
     case A_PEACE:
     case A_LEAVE_FEDERATION:
-    case A_REJOIN: {
+    case A_REJOIN:
+    case A_OFFER:
+    case A_OFFER_MATCH:
+    case A_END_DEAL: {
         push_undo(a);
         const char *e = NULL;
         switch (action) {
@@ -1607,6 +1743,13 @@ void app_press(App *a, int action, int arg) {
         case A_PEACE: e = do_make_peace(g, arg / 4, arg % 4); break;
         case A_LEAVE_FEDERATION: e = do_leave_federation(g); break;
         case A_REJOIN: e = do_ask_rejoin(g); break;
+        case A_OFFER: e = arg % 16 < OFFER_COUNT ? do_offer(g, arg / 16, &OFFERS[arg % 16].offer) : "No such offer"; break;
+        case A_OFFER_MATCH: {
+            Offer o = {.kind = OFFER_MARRIAGE, .who = (int16_t)(arg / 1000 % 1000), .spouse = (int16_t)(arg % 1000)};
+            e = do_offer(g, arg / 1000000, &o);
+            break;
+        }
+        case A_END_DEAL: e = do_cancel_deal(g, arg); break;
         }
         if (e) {
             a->undo_count--;

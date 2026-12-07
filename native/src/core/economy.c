@@ -680,6 +680,11 @@ static void house_seasons(Game *g, SeasonReport *reports) {
             used[r] += work[k].consumed[r];
         }
         finish_season(g, &work[k], &reports[k]);
+        /* What the other houses know of its hands, for deals. */
+        Faction *h = &g->factions[fids[k]];
+        h->idle = imax(0, work[k].workers - work[k].employed);
+        h->short_handed = false;
+        for (int s = 0; s < work[k].stop_count; s++) h->short_handed |= strstr(work[k].stops[s].reason, "crew") != NULL;
     }
     settle_prices(&g->market, made, used);
     free(buying);
@@ -721,6 +726,7 @@ void end_turn(Game *g) {
     for (int f = 0; f < g->faction_count; f++)
         if (f != g->player) rival_family_season(g, f);
     politics_season(g, rep);
+    diplomacy_season(g, rep);
     if (!g->over) war_season(g, rep);
     if (!g->over) roll_random_event(g);
     rep->credits_after = player(g)->credits;

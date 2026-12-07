@@ -251,4 +251,49 @@
 #define RIVAL_TROOP_UPKEEP 2
 #define RIVAL_RECRUIT_ABOVE 1200
 
+/* Diplomacy between houses. */
+#define GIFT_PER_10 1              /* opinion per 10 credits given */
+#define GIFT_CAP 30
+#define GIFT_SMALL 100
+#define GIFT_LARGE 300
+#define TRADE_SEASONS 16
+#define TRADE_INCOME 12            /* to each house, a season */
+#define AI_MAX_TRADE 2             /* trade partners a computer house keeps; merchants one more */
+#define TRADE_WANT 10              /* opinion a computer house needs to want trade */
+#define LENT_WORKERS 4
+#define LENT_SEASONS 8
+#define WORKER_PAY 6               /* a season, for each lent worker */
+#define PACT_OPINION 1             /* warmth a season of an alliance or protection */
+#define PROTECTION_TRIBUTE 25
+#define PROTECTOR_STRENGTH 1.5     /* times the protected's strength */
+#define WEDDING_OPINION 20
+#define KIN_OPINION 1
+#define KIN_WAR 0.5                /* kin go to war with each other this much less readily */
+#define DEAL_OPINION 3             /* both sides warm on any agreement */
+#define BETRAYAL_OPINION (-40)
+#define BETRAYAL_OTHERS (-10)
+#define REFUSED_CALL (-25)
+#define CANCEL_PACT_OPINION (-15)
+/* How houses weigh offers, added to their opinion of the one asking. */
+#define ANSWER_TRADE 10
+#define ANSWER_MERCHANTS 15
+#define ANSWER_ALLIANCE (-35)
+#define ANSWER_SHARED_FOE 25
+#define ANSWER_PROTECT_ASK (-10)
+#define ANSWER_PROTECT_THREAT 30
+#define ANSWER_PROTECT_OFFER 15
+#define ANSWER_WORKERS_NEEDED 30
+#define ANSWER_WORKERS_NOT_NEEDED (-40)
+#define ANSWER_WORKERS_SPARE 20
+#define ANSWER_MARRIAGE 5
+/* The computer's offers. */
+#define AI_DEAL_CHANCE 0.25
+#define AI_DEAL_TO_PLAYER 0.4
+#define AI_MAX_ALLIANCES 2
+#define AI_ALLIANCE_OPINION 35
+#define AI_THREATENED 2            /* asks for protection when the worst foe fields this times its strength */
+#define AI_GIFT_ABOVE 1500
+#define HOUSE_MATCH_CHANCE 0.4     /* of rival matches made with a friendly house's family */
+#define HOSTILE_AT (-30)           /* opinion that makes a house a foe */
+
 #endif

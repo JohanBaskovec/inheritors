@@ -202,18 +202,6 @@ const char *do_set_commander(Game *g, int who) {
 
 /* --- Going to war ---------------------------------------------------------------------------- */
 
-static void join_war(Game *g, War *w, int f, bool attackers) {
-    if (in_war(w, f)) return;
-    if (attackers) w->attackers |= BIT(f);
-    else w->defenders |= BIT(f);
-    int leader = attackers ? w->attacker : w->defender;
-    shift_opinion(g, leader, f, ANSWERED_OPINION);
-    uint8_t other = attackers ? w->defenders : w->attackers;
-    for (int x = 0; x < g->faction_count; x++)
-        if (other >> x & 1) shift_opinion(g, x, f, WAR_OPINION / 2);
-    add_chronicle(g, "%s joined the war against %s.", name_of(g, f, true), g->factions[attackers ? w->defender : w->attacker].name);
-}
-
 void federation_joins(Game *g, int war_id, SeasonReport *rep) {
     War *w = war_by_id(g, war_id);
     if (!w) return;
@@ -221,7 +209,7 @@ void federation_joins(Game *g, int war_id, SeasonReport *rep) {
         if (in_play(g, f) && g->factions[f].member && (w->attackers >> f & 1)) return;
     for (int f = 0; f < g->faction_count; f++) {
         if (!in_play(g, f) || !g->factions[f].member || in_war(w, f)) continue;
-        join_war(g, w, f, false);
+        join_war_side(g, war_id, f, false);
         if (f != g->player) news(rep, "%s goes to war for %s, as the council voted.", g->factions[f].name, name_of(g, w->defender, false));
     }
 }
@@ -244,7 +232,10 @@ static War *start_war(Game *g, int attacker, int defender, SeasonReport *rep) {
         int id = w->id;
         if (put_to_council(g, &m, rep)) federation_joins(g, id, rep);
     }
-    return w;
+    /* Pacts between the two break; allies and protectors come in. */
+    int id = w->id;
+    pacts_at_war(g, w, rep);
+    return war_by_id(g, id);
 }
 
 bool seat_like(const Game *g, int index) {
@@ -822,12 +813,13 @@ static void ai_war(Game *g, int f, SeasonReport *rep) {
         if (x != f && opinion_of(g, f, x) <= AI_HATRED) candidates |= BIT(x);
     if (g->grievances >> f & 1) candidates |= BIT(g->player);
     for (int target = 0; target < g->faction_count; target++) {
-        if (target == f || !(candidates >> target & 1) || !in_play(g, target) || in_truce(g, f, target)) continue;
+        if (target == f || !(candidates >> target & 1) || !in_play(g, target) || in_truce(g, f, target) || pledged(g, f, target)) continue;
         char reasons[160];
         int n = reasons_for_war(g, f, target, reasons, sizeof reasons);
         if (!n) continue;
-        if (field_strength(g, f) < fmax(2, home_strength(g, target)) * AI_WAR_STRENGTH) continue;
-        if (game_rand(g) >= AI_DECLARE_CHANCE * temper * n) continue;
+        /* Its allies' armies count for it and the target's against it; a marriage between the houses stays its hand. */
+        if (field_strength(g, f) + aid_for(g, f) * 0.5 < fmax(2, home_strength(g, target) + aid_for(g, target)) * AI_WAR_STRENGTH) continue;
+        if (game_rand(g) >= AI_DECLARE_CHANCE * temper * n * (kin(g, f, target) ? KIN_WAR : 1)) continue;
         if (h->member && g->factions[target].member) {
             char why[96];
             snprintf(why, sizeof why, "to make war on %s", name_of(g, target, false));

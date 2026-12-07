@@ -317,6 +317,29 @@ void describe_effect(const Game *g, const PendingEvent *e, const Effect *x, char
         break;
     case EF_READMIT: snprintf(out, n, "%s rejoins the federation", g->factions[x->who].name); break;
     case EF_JOIN_WAR: snprintf(out, n, "Every member goes to war"); break;
+    case EF_DEAL: {
+        const char *h = g->factions[x->who].name;
+        switch (x->what) {
+        case OFFER_TRADE: snprintf(out, n, "Trade with %s: +%d credits a season for %d years", h, TRADE_INCOME, TRADE_SEASONS / 4); break;
+        case OFFER_ALLIANCE: snprintf(out, n, "Allied with %s", h); break;
+        case OFFER_PROTECTION:
+            if (x->amount) snprintf(out, n, "Protected by %s: " MINUS "%d credits a season", h, PROTECTION_TRIBUTE);
+            else snprintf(out, n, "You protect %s: +%d credits a season", h, PROTECTION_TRIBUTE);
+            break;
+        case OFFER_WORKERS:
+            if (x->amount) snprintf(out, n, "+%d workers for %d seasons, " MINUS "%d credits a season", LENT_WORKERS, LENT_SEASONS, LENT_WORKERS * WORKER_PAY);
+            else snprintf(out, n, MINUS "%d colonists for %d seasons, +%d credits a season", LENT_WORKERS, LENT_SEASONS, LENT_WORKERS * WORKER_PAY);
+            break;
+        default: break;
+        }
+        break;
+    }
+    case EF_END_DEAL: {
+        const Deal *d = deal_by_id(g, x->amount);
+        if (d) snprintf(out, n, "Your %s ends", deal_name(d->kind));
+        break;
+    }
+    case EF_JOIN_SIDE: snprintf(out, n, "You join the war"); break;
     case EF_LAW: {
         char option[32];
         snprintf(option, sizeof option, "%s", LAWS[x->what].options[x->amount].name);
@@ -373,6 +396,20 @@ const char *choice_blocked(const Game *g, int choice) {
         return why;
     }
     if (upload && g->laws[LAW_AI] == AI_BANNED) return "The council has banned uploads";
+    for (int k = 0; k < c->effect_count; k++) {
+        const Effect *x = &c->effects[k];
+        if (x->kind != EF_DEAL) continue;
+        /* The offer is theirs: you are the other side. */
+        Offer o = {.kind = (uint8_t)x->what, .give = x->amount != 0};
+        const char *e = offer_block(g, x->who, g->player, &o);
+        if (e) {
+            snprintf(why, sizeof why, "%s", strcmp(e, "You have too few colonists") == 0 ? "They have too few colonists"
+                                          : strcmp(e, "They have too few colonists") == 0 ? "You have too few colonists"
+                                          : strcmp(e, "You cannot pay") == 0 ? "They cannot pay"
+                                          : strcmp(e, "They cannot pay") == 0 ? "You cannot pay" : e);
+            return why;
+        }
+    }
     return NULL;
 }
 
@@ -442,6 +479,13 @@ static void apply(Game *g, PendingEvent *e, const Choice *ch) {
         case EF_PEACE: end_war_with(g, x->who, x->amount); break;
         case EF_READMIT: rejoin_federation(g, x->who, NULL); break;
         case EF_JOIN_WAR: federation_joins(g, x->amount, NULL); break;
+        case EF_DEAL: {
+            Offer o = {.kind = (uint8_t)x->what, .give = x->amount != 0};
+            if (!offer_block(g, x->who, g->player, &o)) make_deal(g, x->who, g->player, &o, NULL, 0);
+            break;
+        }
+        case EF_END_DEAL: end_deal(g, x->amount); break;
+        case EF_JOIN_SIDE: join_war_side(g, x->amount, g->player, x->what != 0); break;
         case EF_INFLUENCE: me->influence = imax(0, me->influence + x->amount); break;
         case EF_OPINION: shift_opinion(g, x->who, g->player, x->amount); break;
         case EF_LAW: {

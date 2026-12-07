@@ -260,7 +260,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     update_size(a);
 
     uint32_t seed = 0;
-    int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, war = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1;
+    int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, war = -1, deal = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1;
     bool want_demo = false, want_report = false, want_menu = false;
     for (int k = 1; k < argc; k++) {
         const char *next = k + 1 < argc ? argv[k + 1] : "";
@@ -278,6 +278,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         else if (SDL_strcmp(argv[k], "--house") == 0) house = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--kill") == 0) kill = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--war") == 0) war = SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--deal") == 0) deal = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--years") == 0) years = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--event") == 0) sscanf(next, "%d:%d", &event_def, &event_subject);
     }
@@ -310,6 +311,12 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
             if (hex_distance_i(i, g->factions[war].capital, g->world.width) <= 2) g->world.tiles[i].explored |= (uint8_t)(1u << g->player);
         do_declare_war(g, war);
         g->event_count = 0;
+    }
+    if (deal > 0 && deal < a->game->faction_count) {
+        /* House F proposes an alliance on a card. */
+        a->game->event_count = 0;
+        offer_card(a->game, deal, &(Offer){.kind = OFFER_ALLIANCE});
+        start(a);
     }
     if (kill >= 0 && kill < a->game->people_count && alive(&a->game->people[kill])) {
         a->game->people[kill].died = (int16_t)a->game->turn;

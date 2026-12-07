@@ -12,7 +12,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 5
+#define SAVE_VERSION 6
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -129,6 +129,9 @@ typedef struct {
     Army army;
     /* When it last left the federation, or was turned away. */
     int left_turn;
+    /* Last season: colonists with no work, and whether buildings stood idle for want of crews. */
+    int idle;
+    bool short_handed;
 } Faction;
 
 /* --- People ------------------------------------------------------------------- */
@@ -186,6 +189,9 @@ enum {
     EF_PEACE,      /* who (a faction): your war with it ends; amount: credits it pays you (negative: you pay) */
     EF_READMIT,    /* who (a faction) is let back into the federation */
     EF_JOIN_WAR,   /* amount: the war every member joins */
+    EF_DEAL,       /* who (a faction) and you agree: what (an OfferKind), amount (1: they give) */
+    EF_END_DEAL,   /* amount: the deal's id */
+    EF_JOIN_SIDE,  /* amount: a war's id; what: 1 to join the attackers, 0 the defenders */
 };
 
 /* Effects can depend on the choice's roll. */
@@ -214,7 +220,7 @@ typedef struct {
     char note[96];
 } Choice;
 
-enum { EV_FATE, EV_EDUCATION, EV_ILLNESS, EV_PROPOSAL, EV_STRIKE, EV_FESTIVAL, EV_PRODIGY, EV_INVENTOR, EV_ANCESTOR, EV_COUNCIL, EV_WAR, EV_COUNT };
+enum { EV_FATE, EV_EDUCATION, EV_ILLNESS, EV_PROPOSAL, EV_STRIKE, EV_FESTIVAL, EV_PRODIGY, EV_INVENTOR, EV_ANCESTOR, EV_COUNCIL, EV_WAR, EV_DEAL, EV_CALL, EV_COUNT };
 
 /* A motion before the council and how every member will vote: a change of law,
  * letting a house back into the federation, or going to war as one. */
@@ -265,6 +271,32 @@ typedef struct {
     /* How the war goes for the attackers, -100 to 100. */
     int score;
 } War;
+
+/* An agreement between two houses. */
+enum { DEAL_TRADE, DEAL_WORKERS, DEAL_ALLIANCE, DEAL_PROTECTION };
+#define DEAL_MAX 24
+typedef struct {
+    bool on;
+    uint8_t kind;
+    /* Trade and alliance: the two houses. Workers: a lends to b. Protection: a protects b. */
+    int8_t a, b;
+    int8_t workers;
+    int id;
+    int16_t since;
+    /* The turn it runs out, or -1: until broken. */
+    int16_t until;
+} Deal;
+
+/* What one house puts to another. */
+enum { OFFER_GIFT, OFFER_TRADE, OFFER_WORKERS, OFFER_ALLIANCE, OFFER_PROTECTION, OFFER_MARRIAGE };
+typedef struct {
+    uint8_t kind;
+    /* Workers: the one asking lends (else it borrows). Protection: the one asking protects (else it asks to be protected). */
+    bool give;
+    int credits;
+    /* Marriage: `who` of the house asking weds `spouse` of the other, who joins the asking house. */
+    int16_t who, spouse;
+} Offer;
 
 #define EVENT_QUEUE 6
 #define CHRONICLE_MAX 160
@@ -326,6 +358,12 @@ typedef struct {
     int16_t truce[FACTION_MAX][FACTION_MAX];
     /* Houses (bit per faction) you hold a claim on, and that hold one on you. */
     uint8_t claims, grievances;
+
+    Deal deals[DEAL_MAX];
+    int next_deal_id;
+    /* Your last offer to each house: the turn plus one (0: never), and how it was answered. */
+    int16_t offered[FACTION_MAX];
+    char offer_answer[FACTION_MAX][NEWS_LEN];
 } Game;
 
 /* --- Setting up ----------------------------------------------------------- */
@@ -658,6 +696,51 @@ void rejoin_federation(Game *g, int f, SeasonReport *rep);
 void war_season(Game *g, SeasonReport *rep);
 /* Why a house wants war with another, as a sentence part; empty for none. Returns how many reasons. */
 int reasons_for_war(Game *g, int f, int target, char *out, int n);
+
+/* --- Diplomacy (diplomacy.c) ------------------------------------------------------------ */
+
+/* Whether a faction deals with others: houses still in play do. */
+bool deals_with(const Game *g, int f);
+const Deal *deal_between(const Game *g, int a, int b, int kind);
+const Deal *deal_by_id(const Game *g, int id);
+/* Allies, or one protecting the other: they stand together in war. */
+bool pledged(const Game *g, int a, int b);
+/* Who stands by f when attacked (its allies and protector), and whom f must defend (its allies and wards). */
+uint8_t defenders_of(const Game *g, int f);
+uint8_t defended_by(const Game *g, int f);
+/* Houses joined by a living married couple. */
+bool kin(const Game *g, int a, int b);
+/* Why `from` can't put this offer to `to` at all, or NULL. */
+const char *offer_block(const Game *g, int from, int to, const Offer *o);
+/* How `to` weighs it: it agrees at 0 or more. Its reasons go into why. */
+int offer_answer(const Game *g, int from, int to, const Offer *o, char *why, int n);
+/* What you know of how a house would answer. */
+void answer_hint(const Game *g, int to, const Offer *o, char *out, int n);
+/* Puts an agreed offer into effect; the line says what happened. */
+void make_deal(Game *g, int from, int to, const Offer *o, char *line, int n);
+void end_deal(Game *g, int id);
+/* You put an offer to a house, one a season; it answers at once. */
+const char *can_offer(const Game *g, int to, const Offer *o);
+const char *do_offer(Game *g, int to, const Offer *o);
+/* You end an agreement; ending a pact angers the other side. */
+const char *do_cancel_deal(Game *g, int id);
+const char *deal_name(int kind);
+/* One agreement from f's side: "Trading with House Okafor: +12 credits a season, 6 seasons left". */
+void deal_line(const Game *g, const Deal *d, int f, char *out, int n);
+/* A war has begun: pacts between the two sides break; allies and protectors join. */
+void pacts_at_war(Game *g, War *w, SeasonReport *rep);
+/* Strength that would come to a house's aid: its allies' and protector's armies, at half weight. */
+double aid_for(const Game *g, int f);
+/* Payments, warmth and expiry of agreements, kin, and the computer's offers. News goes into the report. */
+void diplomacy_season(Game *g, SeasonReport *rep);
+/* House `from` puts an offer to you on a card. */
+void offer_card(Game *g, int from, const Offer *o);
+/* A match for a computer house's child with a willing friendly house's member, or -1. */
+int house_match(Game *g, int f, int who);
+/* Marries two people of different houses: the spouse joins the household of the first. */
+void wed(Game *g, int a, int b);
+/* Joins a war on one side; used by cards and by pacts. */
+void join_war_side(Game *g, int war_id, int f, bool attackers);
 
 /* --- Event cards (events.c) -------------------------------------------------------- */
 

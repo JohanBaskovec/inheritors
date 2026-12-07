@@ -565,7 +565,7 @@ static void succeed(Game *g, int f, int dead) {
     add_chronicle(g, "%s of %s died at %d. %s leads the house now: %s, %s.", dname, house->name, age_of(d, g->turn), hname, turn, temper);
 }
 
-/* Grown children of the blood marry into the colony's notable families. */
+/* Grown children of the blood marry, mostly into the colony's notable families, now and then into a friendly house's. */
 static void matches(Game *g, int f) {
     int count = g->people_count;
     for (int k = 0; k < count; k++) {
@@ -574,6 +574,12 @@ static void matches(Game *g, int f) {
         if (!in_household(c, f) || c->house != f || age < ADULT_AGE + 2 || age > 45) continue;
         if (c->spouse >= 0 && alive(&g->people[c->spouse])) continue;
         if (game_rand(g) >= RIVAL_MATCH_CHANCE) continue;
+        int match = house_match(g, f, k);
+        if (match >= 0) {
+            Offer o = {.kind = OFFER_MARRIAGE, .who = (int16_t)k, .spouse = (int16_t)match};
+            make_deal(g, f, g->people[match].household, &o, NULL, 0);
+            continue;
+        }
         Person spouse;
         make_suitor(g, c, &spouse);
         spouse.household = (int8_t)f;

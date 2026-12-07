@@ -55,6 +55,9 @@ enum {
     A_PEACE,     /* arg: faction * 4 + terms */
     A_LEAVE_FEDERATION,
     A_REJOIN,
+    A_OFFER,         /* arg: house * 16 + one of the offers on its card */
+    A_OFFER_MATCH,   /* arg: house * 1000000 + your member * 1000 + theirs */
+    A_END_DEAL,      /* arg: the deal's id */
 };
 
 /* Market order buttons pack the good, side, field and step into one number. */
