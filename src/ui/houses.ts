@@ -1,3 +1,4 @@
+import { explored } from '../sim/fog';
 import { holdings, player } from '../sim/factions';
 import { RESOURCES } from '../data/resources';
 import type { Faction } from '../sim/state';
@@ -216,7 +217,27 @@ export function housesView(state: GameState, actions: HouseActions): HTMLElement
       }),
     ),
   );
-  return h('div', { class: 'page' }, warsPanel(state, actions), weavePanel(state, actions), clansPanel(state, actions.onClan, actions.onShowOnMap), armyPanel(state, actions), council, houses);
+  return h('div', { class: 'page' }, warsPanel(state, actions), weavePanel(state, actions), clansPanel(state, actions.onClan, actions.onShowOnMap), armyPanel(state, actions), council, houses, planetsPanel(state));
+}
+
+/** The worlds of the game: one for now, more once rockets fly. */
+function planetsPanel(state: GameState): HTMLElement {
+  return h(
+    'section',
+    { class: 'panel' },
+    h('h2', null, 'Planets'),
+    ...state.planets.map((p, k) => {
+      let seen = 0;
+      for (let i = 0; i < p.width * p.height; i++) if (explored(state, i, state.playerId)) seen++;
+      const share = Math.round((seen / (p.width * p.height)) * 100);
+      return h(
+        'div',
+        { class: 'law' },
+        h('h3', null, `${p.name}${k === 0 ? ' · you are here' : ''}`),
+        h('p', { class: 'muted' }, `${p.width} × ${p.height} hexes, ${share}% explored. Other worlds turn in the sky above it, out of reach until rockets fly.`),
+      );
+    }),
+  );
 }
 
 const plural = (n: number, w: string) => `${n} ${n === 1 ? w : `${w}s`}`;

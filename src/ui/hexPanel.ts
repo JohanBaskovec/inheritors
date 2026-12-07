@@ -53,7 +53,8 @@ import { clanAt } from '../sim/clans';
 import { LAND } from '../data/land';
 import { DEPOSITS, type Richness } from '../data/deposits';
 import { knows, rareGood } from '../sim/deposits';
-import { centreDistance, claimCost, claimPrice, claimsLand } from '../sim/land';
+import { fogged, sightOf } from '../sim/fog';
+import { centreDistance, claimCost, claimPrice, claimsLand, holderName } from '../sim/land';
 
 /** One line on what a building type needs and makes, at the manual tier. */
 export function buildingSummary(def: BuildingDef): string {
@@ -451,8 +452,39 @@ function siege(ctx: Ctx, index: number): Node {
   );
 }
 
+/** A hex nobody of yours has seen. */
+function unknownView(close: HTMLElement): Node[] {
+  return [
+    h('header', null, h('h2', null, 'Unexplored'), close),
+    h('p', { class: 'muted' }, `No one of your house has seen this ground. You see ${LAND.sight} hexes past your land, and ${LAND.centreSight} from your capital and outposts: claim land or build an outpost toward it.`),
+  ];
+}
+
+/** A hex you have seen but can't see now: as it was when last seen. */
+function rememberedView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
+  const state = ctx.state();
+  const tile = fogged(state).tiles[index];
+  const terrain = TERRAIN[tile.terrain];
+  const what = tile.building ? BUILDINGS[tile.building].name : tile.road ? ROADS[tile.road].name : null;
+  const holder = tile.owner ? holderName(state, tile.owner) : null;
+  const seen = holder ? `${holder}${what ? `: ${what.toLowerCase()}` : "'s land"}` : what ?? 'Nothing anyone holds';
+  const parts: (Node | null)[] = [
+    h('header', null, h('h2', null, terrain.name), close),
+    h('p', { class: 'muted' }, terrain.description),
+    h('h3', null, 'Out of sight'),
+    h('p', null, `When you last saw it: ${seen}.`),
+  ];
+  if (knows(state, index, state.playerId)) {
+    parts.push(h('p', null, richnessLine(tile.rich)));
+    if (tile.rare) parts.push(h('p', { class: 'amber' }, `${DEPOSITS.rare[tile.rare].name}: ${DEPOSITS.rare[tile.rare].description}`));
+  }
+  return parts.filter((p): p is Node => p !== null);
+}
+
 export function hexPanel(ctx: Ctx, index: number, onClose: () => void): HTMLElement {
   const close = h('button', { class: 'close', 'aria-label': 'Close', onclick: onClose }, '×');
+  const sight = sightOf(ctx.state(), index, ctx.state().playerId);
+  if (sight !== 'visible') return h('div', { class: 'sheet' }, ...(sight === 'unknown' ? unknownView(close) : rememberedView(ctx, index, close)));
   const tile = ctx.state().tiles[index];
   const view = tile.owner && tile.owner !== ctx.state().playerId && HOUSE_BY_ID[tile.owner] ? rivalView : clanAt(ctx.state(), index) ? villageView : tile.building ? buildingView : emptyView;
   return h('div', { class: 'sheet' }, ...view(ctx, index, close));

@@ -1,5 +1,6 @@
 import { player } from '../src/sim/factions';
 import { describe, expect, test } from 'vitest';
+import { sees } from '../src/sim/fog';
 import { newGame } from '../src/sim/mapgen';
 import { diffCues } from '../src/ui/feedback';
 
@@ -17,7 +18,7 @@ describe('action feedback', () => {
   test('a building rises with a thud and shows what it cost', () => {
     const prev = game();
     const next = structuredClone(prev);
-    const i = next.tiles.findIndex((t) => t.terrain === 'rock' && !t.building);
+    const i = next.tiles.findIndex((t, k) => t.terrain === 'rock' && !t.building && sees(prev, k, prev.playerId));
     next.tiles[i].building = 'mine';
     player(next).credits -= 60;
     const cues = diffCues(prev, next, i);
@@ -29,7 +30,8 @@ describe('action feedback', () => {
 
   test('burning the forest is heavy; cutting it is not', () => {
     const prev = game();
-    const i = prev.tiles.findIndex((t) => t.terrain === 'forest');
+    const i = prev.tiles.findIndex((t, k) => t.terrain === 'forest' && sees(prev, k, prev.playerId));
+    expect(i).toBeGreaterThanOrEqual(0);
     const cut = structuredClone(prev);
     cut.tiles[i].terrain = 'plains';
     expect(diffCues(prev, cut, i)).toMatchObject({ sounds: ['chop'], heavy: false });
@@ -39,6 +41,14 @@ describe('action feedback', () => {
     expect(cues.sounds).toContain('burn');
     expect(cues.bursts[0].kind).toBe('burn');
     expect(cues.heavy).toBe(true);
+  });
+
+  test('what happens out of sight goes unseen', () => {
+    const prev = game();
+    const next = structuredClone(prev);
+    const i = next.tiles.findIndex((t, k) => t.terrain === 'rock' && !sees(prev, k, prev.playerId));
+    next.tiles[i].building = 'mine';
+    expect(diffCues(prev, next, null).bursts).toEqual([]);
   });
 
   test('a death tolls and shakes', () => {
@@ -56,7 +66,7 @@ describe('action feedback', () => {
     next.characters[0].died = next.turn;
     next.laws = { ...next.laws, zz: 'x' };
     player(next).army.troops += 5;
-    const i = next.tiles.findIndex((t) => t.terrain === 'rock' && !t.building);
+    const i = next.tiles.findIndex((t, k) => t.terrain === 'rock' && !t.building && sees(prev, k, prev.playerId));
     next.tiles[i].building = 'mine';
     expect(diffCues(prev, next, null).sounds.length).toBe(2);
   });

@@ -1,3 +1,5 @@
+import { PLANET_NAMES } from '../data/planets';
+import { lookAll } from './fog';
 import { WEAVE_PLAY } from '../data/weavePlay';
 import { claimStart } from './land';
 import { placeDeposits } from './deposits';
@@ -11,7 +13,7 @@ import { newClans } from './clans';
 import { newMystery } from './mystery';
 import { newFamily } from './dynasty';
 import { chronicle, fullName, head } from './family';
-import { stateRand } from './rng';
+import { rngNext, stateRand } from './rng';
 import { CONFIG } from '../data/config';
 import { MAP } from '../data/map';
 import { FACTIONS } from '../data/factions';
@@ -141,6 +143,17 @@ export function prepareLanding(terrain: TerrainId[], at: number, width: number, 
   }
 }
 
+/** A name for the planet, from the seed alone so the rest of the map is untouched. */
+export function planetName(seed: number): string {
+  let r = (seed ^ 0x9a1e) >>> 0;
+  const pick = <T>(list: T[]): T => {
+    const [v, next] = rngNext(r);
+    r = next;
+    return list[Math.floor(v * list.length)];
+  };
+  return pick(PLANET_NAMES.first) + pick(PLANET_NAMES.middle) + pick(PLANET_NAMES.last);
+}
+
 export function newGame(seed: number, factionId = 'house'): GameState {
   const faction = FACTIONS[factionId];
   const { mapWidth: width, mapHeight: height } = CONFIG;
@@ -174,6 +187,7 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     playerId,
     factions: { [playerId]: you },
     turn: 0,
+    planets: [{ id: 'home', name: planetName(seed), width, height }],
     market: newMarket(),
     houses: newHouses(),
     contracts: [],
@@ -212,6 +226,7 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     newClans(state, rand);
     placeDeposits(state, Object.values(state.factions).map((f) => f.capital));
     setupWeave(state);
+    lookAll(state);
     chronicle(state, 'Ships came down out of the sky, and strangers began to cut the forest.');
     return state;
   }
@@ -221,6 +236,7 @@ export function newGame(seed: number, factionId = 'house'): GameState {
   newRivals(state, rand);
   newClans(state, rand);
   placeDeposits(state, Object.values(state.factions).map((f) => f.capital));
-  chronicle(state, `${fullName(state, head(state)!)} brought the house down to the surface.`);
+  lookAll(state);
+  chronicle(state, `${fullName(state, head(state)!)} brought the house down to the surface of ${state.planets[0].name}.`);
   return state;
 }

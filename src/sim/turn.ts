@@ -1,3 +1,4 @@
+import { lookAll } from './fog';
 import { player } from './factions';
 import { CONFIG } from '../data/config';
 import { RESOURCES, TRADE_IDS } from '../data/resources';
@@ -30,6 +31,8 @@ import type { GameState, Stock } from './state';
 export function endTurn(state: GameState): GameState {
   if (state.gameOver) return state;
   const next = structuredClone(state);
+  // What everyone saw before the season moved: kept for hexes that drop out of sight.
+  lookAll(next);
   // The computer's houses make their moves for the season, as you just did.
   for (const f of Object.values(next.factions)) if (f.ai && f.kind === 'house') aiMoves(next, f.id);
   const rand = () => {
@@ -90,5 +93,6 @@ export function endTurn(state: GameState): GameState {
     report.goalReachedThisSeason = true;
   }
   player(next).lastReport = report;
+  lookAll(next);
   return next;
 }

@@ -1,3 +1,4 @@
+import { sees } from './fog';
 import { claimBlock, claimCost, claimPrice, claimsLand, holderName, releaseIfEmpty, takeLand } from './land';
 import { houseEffects } from './family';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
@@ -233,6 +234,7 @@ export function demolish(state: GameState, index: number, fid: string = state.pl
 /** Why a faction can't survey a hex, or null if it can. */
 export function canSurvey(state: GameState, index: number, fid: string = state.playerId): string | null {
   if (!claimsLand(state, fid)) return 'Your faction does not survey';
+  if (!sees(state, index, fid)) return 'Out of sight';
   if (surveyArea(state, index).every((i) => knows(state, i, fid))) return 'Already surveyed';
   if (state.factions[fid].credits < DEPOSITS.surveyCost) return `Costs ${DEPOSITS.surveyCost} credits, you have ${state.factions[fid].credits}`;
   return null;

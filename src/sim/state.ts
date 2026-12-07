@@ -6,10 +6,22 @@ import type { RoadId } from '../data/transport';
 import type { SkillId } from '../data/traits';
 import type { Effect } from './effects';
 import type { TierId } from '../data/tiers';
+import type { Seen } from './fog';
 
-export const SAVE_VERSION = 17;
+export const SAVE_VERSION = 18;
 
 export type Stock = Partial<Record<ResourceId, number>>;
+
+/**
+ * A world in the game. There is one for now; from Phase 9 there are more,
+ * each with its own map, and the tiles move in here.
+ */
+export interface Planet {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+}
 
 export interface Tile {
   terrain: TerrainId;
@@ -302,6 +314,10 @@ export interface Faction {
   scandal: number;
   /** Wrecks salvaged, to tell their stories in turn. */
   salvaged?: number;
+  /** Hexes this house has seen, one bit each (32 to a number). */
+  explored?: number[];
+  /** The player's memory of other factions' hexes, as last seen; read by the map for hexes out of sight. */
+  memory?: Record<number, Seen>;
   /** Playing the Weave: how Touched its colonists are (0–100), how much it fears and trusts the Weave, and how it ended. */
   touched?: number;
   fear?: number;
@@ -368,6 +384,8 @@ export interface GameState {
   factions: Record<string, Faction>;
   /** Seasons played so far; 0 is spring of year 1. */
   turn: number;
+  /** The worlds of the game, the one played on first. */
+  planets: Planet[];
   market: MarketState;
   /** Other founding houses' opinion of you, from −100 to 100. */
   houses: Record<string, { opinion: number }>;

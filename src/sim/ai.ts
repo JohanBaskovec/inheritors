@@ -1,3 +1,4 @@
+import { sees, visible } from './fog';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { COLONISTS } from '../data/colonists';
 import { FACTIONS } from '../data/factions';
@@ -164,6 +165,8 @@ export function place(
   const from = new Set(opts.from ?? net!.tiles);
   const budget = opts.budget ?? f.credits - reserveOf(s, fid);
   const maxRoad = opts.maxRoad ?? AI.maxRoad;
+  // It plans only on ground it can see.
+  const sight = visible(s, fid);
   const fits = (n: number) => def.terrain.includes(s.tiles[n].terrain) && (!def.deposit || (rareGood(s, n) !== null && knows(s, n, fid)));
   const prev = new Map<number, number>();
   const roads = new Map<number, number>();
@@ -179,7 +182,7 @@ export function place(
     if (here + 1 > Math.min(maxRoad, nearest + AI.richWorth)) break;
     for (const n of neighbors(i, s.width, s.height)) {
       const t = s.tiles[n];
-      if (seen.has(n) || t.building || t.road || (t.owner && t.owner !== fid) || t.terrain === 'forest' || villageBlock(s, n)) continue;
+      if (seen.has(n) || (sight && !sight.has(n)) || t.building || t.road || (t.owner && t.owner !== fid) || t.terrain === 'forest' || villageBlock(s, n)) continue;
       seen.add(n);
       prev.set(n, i);
       roads.set(n, here + 1);
@@ -376,7 +379,7 @@ function nearLand(s: GameState, fid: string, reach: number): number[] {
 function surveyStep(s: GameState, fid: string): GameState {
   if (s.factions[fid].credits < reserveOf(s, fid) + DEPOSITS.surveyCost + AI.surveyMargin) return s;
   const from = centres(s, fid);
-  const d = new Map(nearLand(s, fid, AI.surveyReach).filter((i) => s.tiles[i].terrain !== 'forest' && !knows(s, i, fid)).map((i) => [i, centreDistance(s, i, fid, from)]));
+  const d = new Map(nearLand(s, fid, AI.surveyReach).filter((i) => s.tiles[i].terrain !== 'forest' && !knows(s, i, fid) && sees(s, i, fid)).map((i) => [i, centreDistance(s, i, fid, from)]));
   const target = [...d.keys()].sort((a, b) => d.get(a)! - d.get(b)! || a - b)[0];
   return target === undefined ? s : ok(s, survey(s, target, fid));
 }

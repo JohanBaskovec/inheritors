@@ -9,4 +9,8 @@ export const LAND = {
   claimPerHex: 3,
   /** Weave attitude lost when you claim a hex of its forest. */
   forestHarm: 3,
+  /** How far a house sees from any hex of its land... */
+  sight: 3,
+  /** ...and from its capital and its outposts. */
+  centreSight: 5,
 };

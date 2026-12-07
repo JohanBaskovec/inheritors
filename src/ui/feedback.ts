@@ -1,3 +1,4 @@
+import { sees } from '../sim/fog';
 import { player, rivalHouses } from '../sim/factions';
 import { BUILDINGS } from '../data/buildings';
 import type { GameState } from '../sim/state';
@@ -43,6 +44,8 @@ export function diffCues(prev: GameState, next: GameState, focus: number | null)
       const a = prev.tiles[i];
       const b = next.tiles[i];
       if (a === b) continue;
+      // What happens out of sight goes unseen and unheard.
+      if (!sees(next, i, next.playerId)) continue;
       const had = bursts.length;
       if (a.building !== b.building) {
         if (b.building && ORGANS.has(b.building)) {

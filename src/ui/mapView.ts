@@ -5,6 +5,7 @@ import { hexAt, hexCenter, inBounds, neighbors, toCoord, toIndex } from '../sim/
 import { forecast } from '../sim/forecast';
 import { claimsLand } from '../sim/land';
 import { knows } from '../sim/deposits';
+import { fogged, sightOf, type Sight } from '../sim/fog';
 import type { RareId } from '../data/deposits';
 import type { BuildingStatus, GameState } from '../sim/state';
 
@@ -21,6 +22,8 @@ const RARE_COLORS: Record<RareId, string> = {
 };
 
 const COLORS = {
+  fog: '#0b0e14',
+  fogEdge: '#151a24',
   bg: '#06090d',
   plains: ['#161d24', '#26313b'],
   highlands: ['#1d1f27', '#363a49'],
@@ -703,7 +706,10 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
     ctx.fillStyle = COLORS.bg;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     if (!state) return;
-    const s = state;
+    // The world as the player knows it: out of sight is as last seen, never seen is blank.
+    const real = state;
+    const s = fogged(real);
+    const sight = (i: number): Sight => sightOf(real, i, real.playerId);
     ctx.setTransform(
       dpr * cam.scale,
       0,
@@ -724,7 +730,7 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
 
     for (let i = 0; i < s.tiles.length; i++) {
       const { x, y } = center(i);
-      if (onScreen(x, y)) drawTerrain(i, x, y);
+      if (onScreen(x, y) && sight(i) !== 'unknown') drawTerrain(i, x, y);
     }
 
     // Land: each house's claims, tinted and outlined in its colour.
@@ -862,7 +868,7 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
     }
 
     // Problems show as soon as they exist: the forecast of the coming season.
-    const live = player(s).kind === 'weave' ? null : forecast(s).status;
+    const live = player(s).kind === 'weave' ? null : forecast(real).status;
     for (let i = 0; i < s.tiles.length; i++) {
       const b = s.tiles[i].building;
       if (!b || s.tiles[i].owner !== s.playerId) continue;
@@ -941,6 +947,22 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
         ctx.stroke();
       }
       ctx.restore();
+    }
+
+    // Fog: what you remember is dimmed, what you have never seen is dark.
+    for (let i = 0; i < s.tiles.length; i++) {
+      const v = sight(i);
+      if (v === 'visible') continue;
+      const { x, y } = center(i);
+      if (!onScreen(x, y)) continue;
+      hexPath(x, y, R - 0.8);
+      ctx.fillStyle = v === 'remembered' ? 'rgba(6, 9, 13, 0.5)' : COLORS.fog;
+      ctx.fill();
+      if (v === 'unknown') {
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = COLORS.fogEdge;
+        ctx.stroke();
+      }
     }
 
     // Your army at its siege: crossed swords over the hex.

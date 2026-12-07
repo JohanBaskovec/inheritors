@@ -37,6 +37,7 @@ export function blankState(
     playerId: 'varga',
     factions: { varga: you },
     turn: 0,
+    planets: [{ id: 'home', name: 'Testworld', width, height }],
     market: newMarket(),
     houses: newHouses(),
     contracts: [],
