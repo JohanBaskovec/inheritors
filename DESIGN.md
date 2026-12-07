@@ -87,6 +87,24 @@ The family is the player's real character: individuals come and go, the house en
 | Uploaded AI | Moderate | Advisor with their personality and grudges; gives bonuses, demands, advice |
 | Robot body | Very high | Keeps acting: can hold titles, lead armies, sit on the council, marry and have heirs |
 
+**The court:** around the family stands a court of nobles and the colony's elite: named characters with skills, traits, ambitions and loyalty, hired for jobs.
+
+| Job | What they do | Skill |
+| --- | --- | --- |
+| Minister | Runs one area for the house: treasury, industry, diplomacy, war, intelligence, science | The area's skill |
+| Director | Manages a factory or a site: more output, smaller crews or less pollution | Industry |
+| Governor | Runs an outpost and the land around it | Diplomacy or industry |
+| Commander | Leads a unit in the field (Phase 8) | War |
+| Envoy | Lives at another faction's court: better relations, news of its plans | Diplomacy |
+| Spy | Planted in another faction: sees through the fog of war around it, helps schemes, can be caught | Intrigue |
+
+- **Who they are:** minor nobles, notable colonists who rise (engineers, captains, scientists) and newcomers who arrive by event. Family members can take jobs too: no wage, but their life and reputation are on the line.
+- **Wages and loyalty:** courtiers draw a wage and have an opinion of the head of house. Unhappy or ambitious courtiers scheme, demand more or leave.
+- **Every house has a court:** the rival houses hire from the same people, so courtiers can be lured away, and a spy in your court may be someone else's.
+- **Marriage:** courtiers can marry into the family, and family members into theirs.
+- **The head of house** keeps a personal effect from their skills and traits, but each area is run by its minister, so a weak heir with a strong court still holds the house together.
+- **A sixth skill, intrigue,** joins industry, trade, diplomacy, war and science, for spies and schemes.
+
 **The undying problem:** robot-bodied ancestors may refuse to hand over power. Heirs resent them, and rival houses push laws restricting the rights of "the undying." Uploaded minds can degrade, glitch or diverge from who they were. Robot-bodied ancestors can still marry and have heirs, which tangles inheritance further. Laws can regulate robotics: limit robot bodies, reduce the rights of AIs, or ban them outright. Succession crises emerge from these rules without scripting.
 
 ## Politics
@@ -238,7 +256,7 @@ The Weave is a second playable faction: the same world and the same systems, wit
 
 **Two sides of one world:** every event has two points of view. A fire your human family sets in one campaign is a wound you suffer when playing the Weave. The native tribes could later become a third playable side.
 
-**The Weave in the new model:** the Weave keeps its own systems and its different feel (biomass, organs, lobes, communion, thinking in years); that difference is the point. In Phase 7 it becomes a full player in the house campaign too, pursuing its goals every turn, and its side of the world meets the new map, land and war. If Phase 6's rewrite can't carry its campaign along, the campaign is switched off until then.
+**The Weave in the new model:** the Weave keeps its own systems and its different feel (biomass, organs, lobes, communion, thinking in years); that difference is the point. Its campaign stays playable throughout: from Phase 6 its newcomers are the real rival houses, playing the house game against it. In Phase 7 it also becomes a full player in the house campaign, pursuing its goals every turn, and its side of the world meets the new map, land and war.
 
 ## Combat
 
@@ -336,8 +354,8 @@ Start with the smallest playable version and add one system per phase, playing t
 | 4. Living world | The Weave, spore exposure, native clans; robot bodies, the undying laws, the mystery arc |
 | 5. Play the Weave | The Weave as a second playable faction |
 | 6. The houses play for real | The rival houses as full players of the house game; claims, outposts, terrain and richness, rare resources, surveying, fog of war, a bigger map; random houses and families; the new market; AI that builds and expands; open-ended play |
-| 7. Diplomacy and the living factions | Diplomacy between factions; the federation council; the Vael as an active faction with their own way of life; the Weave as a full player in the house campaign |
-| 8. War on the map | Civilization-style units, one per hex; razing; peace terms as the only conquest |
+| 7. Diplomacy, the court and the living factions | Diplomacy between factions; the federation council; the court (ministers, directors, governors, envoys, spies); the Vael as an active faction with their own way of life; the Weave as a full player in the house campaign |
+| 8. War on the map | Civilization-style units, one per hex, led by commanders from the court; razing; peace terms as the only conquest |
 | 9. Space | Rockets, planets, the other expeditions |
 | Later | Sleeping machines, the blight, orbital visitors, music |
 
@@ -502,7 +520,7 @@ Start with the smallest playable version and add one system per phase, playing t
 - **The market** as in Trade and market: buy and sell orders with price limits, unit limits and stock levels; buying before production and selling after; price moved unit by unit, round-robin between factions; recovery toward a balance point from real production and consumption.
 - **The AI:** each AI faction plans with the same actions and the same forecast the player sees, weighted by its agenda (the Industrialists favour mines and smelters, the Stewards spare the forest, and so on).
 - **Open-ended:** the credits goal and its progress bar go; the campaign runs as long as the dynasty lives.
-- **Meanwhile:** schemes, the council and wars keep working between the new factions in their current form until Phases 7 and 8. The Vael keep their current rules until Phase 7. The Weave campaign is switched off until Phase 7.
+- **Meanwhile:** schemes, the council and wars keep working between the new factions in their current form until Phases 7 and 8. The Vael keep their current rules until Phase 7. The Weave campaign stays playable: its newcomers become the real rival houses, and their reactions to the Weave (fear, trust, the Touched, marching on the heart) become part of their AI.
 - **Balance checks:** AI-only games over 100 seasons on 12 maps: no faction collapses below its starting colonists without a war, prices stay within sane bounds, land gets claimed. A bot playing your house with the AI's planner should keep pace with the rival houses.
 
 **Open question, orbital port:** the Trade section has an orbital port shipping goods "to the homeworld", but the backstory says the expedition lost contact with its home galaxy. Options: drop the port, make it trade with the orbiting expedition ships instead, or keep it for the orbital visitors who arrive mid-campaign. Not built until decided.
@@ -547,3 +565,5 @@ Decided:
 - Open-ended play like Crusader Kings; no win condition for now.
 - Rockets come early; other planets work like this one, with their own factions.
 - Old saves needn't keep working until release.
+- The Weave campaign stays playable through the redesign.
+- A court of nobles and elite, hired for jobs (minister, director, governor, commander, envoy, spy); every house has one.
