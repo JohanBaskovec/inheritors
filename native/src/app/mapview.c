@@ -471,6 +471,20 @@ void mapview_draw(MapView *m, SDL_Renderer *r, const Game *g, const uint8_t *vis
         rect(&p, -0.65f, 0.0f, 0.65f, 0.75f, RGB(COLOR_VAEL));
         rect(&p, -0.18f, 0.25f, 0.18f, 0.75f, RGB(0x0b1612));
     }
+    /* The heart of the Weave, once the Touched have found it: a slow glow under the forest. */
+    int heart = g->mystery.heart;
+    if (heart >= 0 && on_screen[heart] && !weave_dead(g)) {
+        float x, y;
+        tile_screen(m, w, heart, width, height, &x, &y);
+        Pen p = {&b, x, y, (float)R * 0.36f * s};
+        ring(&b, x, y, (float)R * 0.36f * s * 2.1f, (float)R * 0.36f * s * 1.85f, RGBA(COLOR_WEAVE, 0.85f));
+        disc(&p, 0, 0, 1.6f, RGBA(COLOR_WEAVE, 0.35f));
+        if (detail) {
+            disc(&p, -0.42f, -0.25f, 0.55f, RGB(COLOR_WEAVE));
+            disc(&p, 0.42f, -0.25f, 0.55f, RGB(COLOR_WEAVE));
+            tri(&p, -0.95f, -0.05f, 0.95f, -0.05f, 0, 0.95f, RGB(COLOR_WEAVE));
+        }
+    }
     /* Sieges you lay, and sieges laid to you: a red ring on the holding. */
     for (int f = 0; f < g->faction_count; f++) {
         int t = g->factions[f].army.target;

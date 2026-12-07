@@ -263,7 +263,8 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     update_size(a);
 
     uint32_t seed = 0;
-    int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, war = -1, deal = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1, post = -1, clan = -1;
+    int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, war = -1, deal = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1, post = -1, clan = -1, mystery = 0, ending = 0;
+    bool want_robot = false;
     bool want_demo = false, want_report = false, want_menu = false, want_court = false, want_weave = false, want_commune = false;
     for (int k = 1; k < argc; k++) {
         const char *next = k + 1 < argc ? argv[k + 1] : "";
@@ -286,6 +287,9 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         else if (SDL_strcmp(argv[k], "--clan") == 0) clan = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--weave") == 0) want_weave = true;
         else if (SDL_strcmp(argv[k], "--commune") == 0) want_commune = true;
+        else if (SDL_strcmp(argv[k], "--robot") == 0) want_robot = true;
+        else if (SDL_strcmp(argv[k], "--mystery") == 0) mystery = SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--ending") == 0) ending = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--post") == 0) post = SDL_strcmp(next, "seeker") == 0 ? -2 : SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--years") == 0) years = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--event") == 0) sscanf(next, "%d:%d", &event_def, &event_subject);
@@ -356,6 +360,47 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         g->weave.communed_turn = -99;
         g->event_count = 0;
         do_commune(g);
+        start(a);
+    }
+    if (want_robot) {
+        /* The head dies and comes back in a robot body that keeps the house. */
+        Game *g = a->game;
+        int h = player(g)->head;
+        player(g)->credits += robot_cost(g);
+        g->world.tiles[player(g)->capital].stock[RES_PARTS] += ROBOT_PARTS + 8;
+        g->people[h].died = (int16_t)g->turn;
+        g->event_count = 0;
+        handle_death(g, h, NULL);
+        resolve_event(g, 2);
+        start(a);
+    }
+    if (mystery >= 1 && mystery <= 4) {
+        /* The mystery jumps to a chapter, its card waiting; from the heart on, the heart is found. */
+        Game *g = a->game;
+        g->event_count = 0;
+        g->mystery.chapter = (int8_t)(mystery - 1);
+        g->mystery.since = (int16_t)(g->turn - 40);
+        if (mystery >= 3) g->turn = SDL_max(g->turn, MYSTERY_HEART_TURN);
+        if (mystery == 2) g->weave.communed_turn = (int16_t)g->turn;
+        if (mystery == 4) {
+            g->mystery.heart = -1;
+            g->mystery.chapter = 2;
+            mystery_season(g, NULL);
+            g->event_count = 0;
+            g->mystery.since = (int16_t)(g->turn - 40);
+        }
+        mystery_season(g, NULL);
+        start(a);
+    }
+    if (ending >= 1 && ending < ENDING_COUNT) {
+        Game *g = a->game;
+        g->event_count = 0;
+        g->turn = SDL_max(g->turn, MYSTERY_HEART_TURN);
+        g->mystery.chapter = 2;
+        g->mystery.since = (int16_t)(g->turn - 40);
+        mystery_season(g, NULL);
+        g->event_count = 0;
+        apply_ending(g, ending);
         start(a);
     }
     if (event_def > EV_FATE && event_def < EV_COUNT) {

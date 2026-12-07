@@ -161,7 +161,8 @@ int add_person(Game *g, const Person *c) {
 static void make_suitor(Game *g, const Person *c, Person *out) {
     blank_person(out);
     out->sex = c->sex == SEX_F ? SEX_M : SEX_F;
-    int own = age_of(c, g->turn);
+    /* The undying court the young. */
+    int own = c->fate == FATE_ROBOT ? ROBOT_SUITOR_AGE : age_of(c, g->turn);
     int age = imax(ADULT_AGE, own - 4 + rand_int(g, 9));
     int picks = 1 + rand_int(g, 2);
     for (int k = 0; k < picks; k++) add_trait(&out->traits, rand_int(g, TRAIT_RANDOM));
@@ -319,7 +320,8 @@ void found_family(Game *g, int f, int belief) {
 
 static bool may_inherit(const Game *g, int k, int household) {
     const Person *c = &g->people[k];
-    return alive(c) && c->household == household;
+    /* The undying inherit only where the law gives them full rights. */
+    return alive(c) && c->household == household && (c->fate != FATE_ROBOT || g->laws[LAW_UNDYING] == UNDYING_FULL);
 }
 
 /* The first living heir down `id`'s line: eldest child first, an eldest who died passing the claim to their own. */
@@ -362,7 +364,7 @@ int find_heir(const Game *g, int dead_id) {
     return best;
 }
 
-/* The card asking what becomes of the dead: let go or uploaded. */
+/* The card asking what becomes of the dead: let go, uploaded, or a robot body. */
 static void fate_event(Game *g, int who, int heir) {
     PendingEvent *e = queue_event(g, EV_FATE, who);
     if (!e) return;
@@ -391,10 +393,25 @@ static void fate_event(Game *g, int who, int heir) {
     up->effects[up->effect_count++] = (Effect){.kind = EF_CREDITS, .amount = -UPLOAD_COST};
     up->effects[up->effect_count++] = (Effect){.kind = EF_FATE, .who = (int16_t)who, .what = FATE_UPLOADED};
     snprintf(up->note, sizeof up->note, "Advises the house with half of %s skills", hers);
+    /* A robot body: alive again. A head may keep the house while the undying may lead. */
+    int cost = robot_cost(g);
+    const char *locked = robot_blocked(g);
+    for (int lead = heir >= 0 && undying_may_lead(g) ? 1 : 0; lead >= 0; lead--) {
+        Choice *r = &e->choices[e->choice_count++];
+        snprintf(r->label, sizeof r->label, "%s", lead ? "A robot body, and keep the house" : heir >= 0 ? "A robot body; the heir leads" : "A robot body");
+        r->effects[r->effect_count++] = (Effect){.kind = EF_CREDITS, .amount = -cost};
+        r->effects[r->effect_count++] = (Effect){.kind = EF_GOODS, .what = RES_PARTS, .amount = -ROBOT_PARTS};
+        r->effects[r->effect_count++] = (Effect){.kind = EF_FATE, .who = (int16_t)who, .what = FATE_ROBOT, .amount = lead};
+        if (lead) snprintf(r->note, sizeof r->note, "The heir must wait. Heirs resent the undying");
+        else snprintf(r->note, sizeof r->note, "Needs %d machine part a season, or the body wears out", ROBOT_PARTS_PER_SEASON);
+        if (locked) snprintf(r->locked, sizeof r->locked, "%s", locked);
+    }
 }
 
 void handle_death(Game *g, int who, SeasonReport *rep) {
     Person *c = &g->people[who];
+    /* A robot body that fails or is shut down: the fate card comes again. */
+    if (c->fate == FATE_ROBOT) c->fate = FATE_NONE, c->wear = 0;
     char name[48], line[NEWS_LEN];
     full_name(g, c, name, sizeof name);
     int age = age_of(c, g->turn);
@@ -485,10 +502,13 @@ void give_trait(uint32_t *traits, int t) { add_trait(traits, t); }
 void family_season(Game *g, SeasonReport *rep) {
     int f = g->player;
     if (g->factions[f].head < 0) return;
+    /* Robot bodies wear out; the undying do not die of age. */
+    robot_season(g, rep);
+    if (g->over) return;
     int count = g->people_count;
     for (int k = 0; k < count; k++) {
         Person *c = &g->people[k];
-        if (!in_household(c, f)) continue;
+        if (!in_household(c, f) || is_robot(c)) continue;
         if (game_rand(g) < yearly_death_chance(c, age_of(c, g->turn)) / 4) {
             c->died = (int16_t)g->turn;
             handle_death(g, k, rep);

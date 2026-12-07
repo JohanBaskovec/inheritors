@@ -455,12 +455,14 @@ static void hex_sheet(App *a, float max_h) {
                 const char *why_clear = can_clear(g, i, false), *why_burn = can_clear(g, i, true);
                 bool organ = is_organ(t->building);
                 divider(ui);
-                heading(ui, "The Weave's forest");
-                CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
+                bool heart = i == g->mystery.heart && !g->mystery.ending;
+                heading(ui, heart ? "The heart of the Weave" : "The Weave's forest");
+                if (heart) text(ui, CLAY_STRING("Under this forest lies the Weave's heart, a root mass the size of a mountain, glowing with slow thought."), FONT_BODY, COLOR_WEAVE);
+                if (!heart) CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
                     button(a, ui_str(ui, "Clear: %d", WEAVE_CLEAR_COST), A_CLEAR, 0, !why_clear, BTN_NORMAL);
                     button(a, ui_str(ui, "Burn: %d", WEAVE_BURN_COST), A_CLEAR, 1, !why_burn, BTN_DANGER);
                 }
-                text(ui, ui_str(ui, "Leaves open plains. Clearing hurts the Weave by %d, burning by %d and pollutes%s. Every Vael clan hears of it%s.",
+                if (!heart) text(ui, ui_str(ui, "Leaves open plains. Clearing hurts the Weave by %d, burning by %d and pollutes%s. Every Vael clan hears of it%s.",
                                 WEAVE_CLEAR_HARM * (organ ? 2 : 1), WEAVE_BURN_HARM * (organ ? 2 : 1), organ ? "; one of its organs, twice over" : "",
                                 weave_pact(g, me) ? ", and it breaks your pact" : ""),
                      FONT_SMALL, COLOR_MUTED);
@@ -795,6 +797,7 @@ static void portrait_of(App *a, const Person *c, float size) {
     up->p.gone = !alive(c) && !up->p.holo;
     up->p.own_house = c->house == a->game->player;
     up->p.vael = clan_of(c) >= 0;
+    up->p.metal = is_robot(c);
     CLAY({.layout = {.sizing = sz}, .custom = {.customData = up}}) {}
 }
 
@@ -812,6 +815,7 @@ static const char *subtitle(App *a, int id) {
     if (!alive(c)) return ui_str(&a->ui, "%s at %d", c->fate == FATE_UPLOADED ? "Uploaded mind" : "Died", age).chars;
     char out[192];
     snprintf(out, sizeof out, "%d", age);
+    if (is_robot(c)) snprintf(out + strlen(out), sizeof out - strlen(out), DOT "robot body, worn %d%%", c->wear);
     if (c->household >= 0 && id == g->factions[c->household].head) snprintf(out + strlen(out), sizeof out - strlen(out), DOT "head of the house");
     int clan = clan_of(c);
     if (clan >= 0 && clan_alive(g, clan) && id == g->clans[clan].head) snprintf(out + strlen(out), sizeof out - strlen(out), DOT "leader of the clan");
@@ -1158,6 +1162,10 @@ static void character(App *a, float max_h) {
         if (alive(c) && c->household == g->player && c->fate == FATE_NONE && !has_trait(c, TR_TOUCHED) && c->exposure >= 1)
             text(ui, ui_str(ui, "Spores breathed: %d of %d. At %d the Weave speaks through them.", (int)c->exposure, SPORES_PERSON_TOUCHED_AT, SPORES_PERSON_TOUCHED_AT),
                  FONT_SMALL, COLOR_WEAVE);
+        if (is_robot(c))
+            text(ui, ui_str(ui, "In a robot body, worn %d%%. It takes %d machine part a season (%d in store); without one it wears %d%% a season, and at %d%% it fails.", c->wear,
+                            ROBOT_PARTS_PER_SEASON, parts_in_store(g), ROBOT_WEAR_UNFED, ROBOT_FAIL_AT),
+                 FONT_SMALL, COLOR_AMBER);
         heading(ui, "Traits");
         int traits = 0;
         for (int t = 0; t < TRAIT_COUNT; t++) {
@@ -1569,14 +1577,61 @@ static void weave_row(App *a) {
         CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 2)}}) {
             CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
                 CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) { text(ui, CLAY_STRING("The Weave"), FONT_TITLE, COLOR_WEAVE); }
-                if (hears_weave(g)) text(ui, ui_str(ui, "%s %s", weave_mood(r), signed_num(ui, (int)SDL_round(r))), FONT_SMALL, r >= 10 ? COLOR_GOOD : r <= -10 ? COLOR_BAD : COLOR_MUTED);
+                if (weave_dead(g)) text(ui, CLAY_STRING("dead"), FONT_SMALL, COLOR_MUTED);
+                else if (hears_weave(g)) text(ui, ui_str(ui, "%s %s", weave_mood(r), signed_num(ui, (int)SDL_round(r))), FONT_SMALL, r >= 10 ? COLOR_GOOD : r <= -10 ? COLOR_BAD : COLOR_MUTED);
                 else text(ui, ui_str(ui, "%s", weave_mood(r)), FONT_SMALL, r >= 10 ? COLOR_GOOD : r <= -10 ? COLOR_BAD : COLOR_MUTED);
             }
-            text(ui, ui_str(ui, "The planet's one mind" DOT "%s" DOT "forest %d%%" DOT "spores %d%%", weave_trend(g), weave_health(g), (int)g->weave.exposure), FONT_SMALL,
+            if (weave_dead(g)) text(ui, ui_str(ui, "Dead since the last fire" DOT "forest %d%%", weave_health(g)), FONT_SMALL, COLOR_MUTED);
+            else text(ui, ui_str(ui, "The planet's one mind" DOT "%s" DOT "forest %d%%" DOT "spores %d%%", weave_trend(g), weave_health(g), (int)g->weave.exposure), FONT_SMALL,
                  COLOR_MUTED);
+            if (g->mystery.chapter && !g->mystery.ending) text(ui, ui_str(ui, "The mystery" DOT "chapter %d: %s", g->mystery.chapter, CHAPTERS[g->mystery.chapter]), FONT_SMALL, COLOR_WEAVE);
             if (weave_pact(g, g->player)) text(ui, CLAY_STRING("Bound by the pact of the green"), FONT_SMALL, COLOR_TEAL);
         }
     }
+}
+
+/* The mystery of the Weave on its card: the chapter, what it asks and, from the heart on, what each ending needs. */
+static void mystery_section(App *a) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    const Mystery *m = &g->mystery;
+    if (m->chapter == 0 && !m->ending) return;
+    heading(ui, "The mystery");
+    if (m->ending) {
+        text(ui, ui_str(ui, "%s, %s of year %d", ENDINGS[m->ending].name, season_name(m->ending_turn), year_of(m->ending_turn)), FONT_BODY, COLOR_WEAVE);
+        text(ui, ui_str(ui, "%s", ENDINGS[m->ending].text), FONT_BODY, COLOR_TEXT);
+        if (m->ending == ENDING_COVENANT) text(ui, CLAY_STRING("The covenant holds as a lasting pact; clearing or burning forest still breaks it."), FONT_SMALL, COLOR_MUTED);
+        return;
+    }
+    text(ui, ui_str(ui, "Chapter %d of 4: %s", m->chapter, CHAPTERS[m->chapter]), FONT_BODY, COLOR_WEAVE);
+    if (m->chapter == 1) {
+        text(ui, CLAY_STRING("Every colonist dreamed the same dream. Something vast has turned its attention toward your house."), FONT_BODY, COLOR_TEXT);
+        text(ui, ui_str(ui, "It will speak in words once it has a voice: a communion, or %d Touched colonists.", MYSTERY_VOICE_TOUCHED), FONT_SMALL, COLOR_MUTED);
+        return;
+    }
+    if (m->chapter == 2) {
+        text(ui, CLAY_STRING("Through the Touched, the Weave has spoken: one mind under the whole continent. It asked what your house is."), FONT_BODY, COLOR_TEXT);
+        int when = SDL_max(MYSTERY_HEART_TURN, m->since + MYSTERY_HEART_AFTER);
+        text(ui, ui_str(ui, "The Touched are searching for something under the forest. They expect to find it by %s of year %d.", season_name(when), year_of(when)), FONT_SMALL,
+             COLOR_MUTED);
+        return;
+    }
+    const char *wants = m->path == PATH_PARTNERSHIP ? "It wants a partner: a house that speaks with a Touched voice and keeps its trust."
+                        : m->path == PATH_ATONEMENT ? "It remembers every cut. It wants amends before it binds itself to you."
+                                                    : "It remembers your house as a fire that walks. It means to overgrow you, and each season its patience thins.";
+    text(ui, ui_str(ui, "%s", wants), FONT_BODY, COLOR_TEXT);
+    int when = m->since + (m->chapter == 3 ? MYSTERY_CHOICE_AFTER : MYSTERY_ASK_AGAIN);
+    text(ui, ui_str(ui, "It will ask for your answer in %s of year %d.", season_name(when), year_of(when)), FONT_SMALL, COLOR_MUTED);
+    if (m->heart >= 0) CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Show the heart"), A_GOTO, m->heart, true, BTN_NORMAL); }
+    const char *cov = covenant_blocked(g), *dream = dream_blocked(g);
+    int need = m->path == PATH_RECKONING ? MYSTERY_COVENANT_REGARD_RECKONING : MYSTERY_COVENANT_REGARD;
+    text(ui, ui_str(ui, "The covenant: its trust at %d or more and a Touched voice in the family. A lasting pact.%s", need, cov ? "" : " Within reach."), FONT_SMALL,
+         cov ? COLOR_MUTED : COLOR_GOOD);
+    text(ui, ui_str(ui, "The last fire: %d troops and %d credits to burn the heart. The Weave dies: no more spores or harvests, and its forest crumbles.",
+                    MYSTERY_FIRE_TROOPS, MYSTERY_FIRE_CREDITS),
+         FONT_SMALL, COLOR_MUTED);
+    text(ui, ui_str(ui, "The green dream: the colony breathing %d%% spores or more. The whole family becomes Touched.%s", MYSTERY_DREAM_SPORES, dream ? "" : " Within reach."),
+         FONT_SMALL, dream ? COLOR_MUTED : COLOR_GOOD);
 }
 
 /* The Weave's card: its mood, its year, the spores and communion. */
@@ -1595,6 +1650,12 @@ static void weave_card(App *a, float max_h) {
             }
             button(a, CLAY_STRING("Close"), A_WEAVE_CLOSE, 0, true, BTN_NORMAL);
         }
+        if (weave_dead(g)) {
+            text(ui, CLAY_STRING("The Weave is dead. Its spores have gone quiet, nothing grows for the harvesters, and the dead forest crumbles to grey plains, a little more each season."),
+                 FONT_BODY, COLOR_TEXT);
+            stat(a, ui_str(ui, "%d", forest_count(g)).chars, "forest hexes left");
+            mystery_section(a);
+        } else {
         CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
             stat(a, weave_mood(r), hears ? ui_str(ui, "%s" DOT "%s", signed_num(ui, (int)SDL_round(r)), weave_trend(g)).chars : weave_trend(g));
             stat(a, ui_str(ui, "%d%%", weave_health(g)).chars, ui_str(ui, "health" DOT "%d forest hexes", forest_count(g)).chars);
@@ -1613,6 +1674,7 @@ static void weave_card(App *a, float max_h) {
                  FONT_BODY, r < WEAVE_HARVEST_MIN ? COLOR_BAD : COLOR_TEXT);
         if (hears) text(ui, ui_str(ui, "It is one mind, and it never forgets. Through the Touched you hear it plainly: it holds %d harms against your house.", (int)SDL_round(w->memory[you])), FONT_SMALL, COLOR_MUTED);
         else text(ui, CLAY_STRING("It is one mind, and it never forgets what your house has done. Without the Touched, you read its mood only from the outside."), FONT_SMALL, COLOR_MUTED);
+        mystery_section(a);
 
         heading(ui, "Its year");
         text(ui, ui_str(ui, "Each spring the Weave takes its turn, as a house does. It grows forest and organs with biomass, and spends spores on storms and whispers. A house it hates (%d or worse) gets spore storms. Below %d its creatures overgrow that house's works at the forest's edge, never its seat or what keeps its people alive, the most automated first. Houses it likes (+%d or better) hear its whispers and receive its gifts.",
@@ -1678,6 +1740,7 @@ static void weave_card(App *a, float max_h) {
         CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Commune with the Weave"), A_COMMUNE, 0, !why, BTN_PRIMARY); }
         if (why) text(ui, ui_str(ui, "%s.", why), FONT_SMALL, COLOR_MUTED);
         else text(ui, CLAY_STRING("Through a Touched voice it answers: pacts, offerings and requests, each with its cost."), FONT_SMALL, COLOR_MUTED);
+        }
     }
 }
 
@@ -1838,7 +1901,7 @@ static void option_button(App *a, int action, int arg, const char *name, const c
 
 static bool free_to_wed(const Game *g, const Person *c) {
     int age = age_of(c, g->turn);
-    return alive(c) && c->fate == FATE_NONE && !(c->spouse >= 0 && alive(&g->people[c->spouse])) && age >= ADULT_AGE + 2 && age <= 50;
+    return alive(c) && !(c->spouse >= 0 && alive(&g->people[c->spouse])) && age >= ADULT_AGE + 2 && (age <= ROBOT_MATCH_AGE || is_robot(c));
 }
 
 /* Offers you can put to a house, roughly how it would answer, matches, and your agreements with it. */

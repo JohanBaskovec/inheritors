@@ -743,6 +743,7 @@ void end_turn(Game *g) {
     if (!g->over) war_season(g, rep);
     weave_season(g, rep);
     clan_season(g, rep);
+    mystery_season(g, rep);
     if (!g->over) roll_random_event(g);
     rep->credits_after = player(g)->credits;
     g->report = *rep;

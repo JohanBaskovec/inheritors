@@ -193,7 +193,7 @@ const char *do_disband(Game *g, bool drones, int n) {
 bool can_command(const Game *g, int who) {
     if (who < 0 || who >= g->people_count) return false;
     const Person *c = &g->people[who];
-    return alive(c) && c->household == g->player && age_of(c, g->turn) >= ADULT_AGE;
+    return alive(c) && c->household == g->player && age_of(c, g->turn) >= ADULT_AGE && (c->fate != FATE_ROBOT || g->laws[LAW_UNDYING] != UNDYING_NONE);
 }
 
 const char *do_set_commander(Game *g, int who) {

@@ -517,4 +517,45 @@
 #define WEAVE_OFFERING_AGGRESSION 0.35
 #define WEAVE_CALL_EVERY 4
 
+/* --- The undying (src/data/undying.ts) --- */
+#define ROBOT_CREDITS 1200
+#define ROBOT_LICENSED_FACTOR 1.5
+#define ROBOT_PARTS 12
+#define ROBOT_PARTS_PER_SEASON 1
+#define ROBOT_WEAR 1          /* a season, fed */
+#define ROBOT_WEAR_UNFED 8    /* a season, without parts */
+#define ROBOT_FAIL_AT 100
+#define ROBOT_IMPATIENT_AGE 30 /* heirs this old grow impatient with an undying head */
+#define ROBOT_PATIENCE_COST 150
+#define ROBOT_REFUSE_INFLUENCE 5
+#define ROBOT_REFUSE_OPINION 4
+#define ROBOT_RESTORE_COST 80
+#define ROBOT_RESTORE_WEAR 15
+#define ROBOT_SUITOR_AGE 28    /* the undying court the young */
+#define ROBOT_MATCH_AGE 50     /* past this, only the undying find matches */
+
+/* --- The mystery (src/data/mystery.ts) --- */
+#define MYSTERY_DREAMS_BY 24      /* turn: chapter 1 begins by year 6 at the latest */
+#define MYSTERY_VOICE_AFTER 4     /* seasons after the dreams */
+#define MYSTERY_VOICE_TOUCHED 3   /* Touched colonists, or a communion */
+#define MYSTERY_HEART_TURN 40
+#define MYSTERY_HEART_AFTER 8
+#define MYSTERY_ATONEMENT_AT 60   /* memory of harm: partnership below, atonement below the reckoning */
+#define MYSTERY_RECKONING_AT 150
+#define MYSTERY_RECKONING_HARM 0.5
+#define MYSTERY_CHOICE_AFTER 8
+#define MYSTERY_ASK_AGAIN 4
+#define MYSTERY_COVENANT_REGARD 40
+#define MYSTERY_COVENANT_REGARD_RECKONING 60
+#define MYSTERY_COVENANT_FLOOR 60
+#define MYSTERY_FIRE_TROOPS 12
+#define MYSTERY_FIRE_CREDITS 400
+#define MYSTERY_FIRE_MEMORY 200
+#define MYSTERY_FIRE_CLANS 50
+#define MYSTERY_FIRE_STEWARDS 30
+#define MYSTERY_WITHER 2          /* forest hexes a season after the last fire */
+#define MYSTERY_DREAM_SPORES 50
+#define MYSTERY_DREAM_REGARD 40
+#define MYSTERY_DREAM_OPINION 20
+
 #endif

@@ -131,6 +131,7 @@ double building_harm(const Game *g, int index) {
 const char *harvest_blocked(const Game *g, int index) {
     const Tile *t = &g->world.tiles[index];
     if (t->building != B_HARVESTER || !is_house(g, t->owner)) return NULL;
+    if (weave_dead(g)) return "the Weave is dead; nothing grows";
     return weave_regard(g, t->owner) < WEAVE_HARVEST_MIN ? "the Weave withholds its growth" : NULL;
 }
 
@@ -192,6 +193,7 @@ const char *can_clear(const Game *g, int index, bool burn) {
     if (!seen(g, index)) return "Unexplored";
     if (t->owner != NO_OWNER && t->owner != g->player) return say("Held by %s", g->factions[t->owner].name);
     if (t->building && !is_organ(t->building)) return "Remove the building first";
+    if (index == g->mystery.heart && !g->mystery.ending) return "The heart of the Weave is not cut down with axes";
     const char *village = village_block(g, index);
     if (village) return village;
     int cost = burn ? WEAVE_BURN_COST : WEAVE_CLEAR_COST;
@@ -231,6 +233,7 @@ void raze(Game *g, int index) {
 /* --- Spores ---------------------------------------------------------------------------------- */
 
 double exposure_gain(const Game *g) {
+    if (weave_dead(g)) return 0;
     double gain = 0;
     for (int i = 0; i < tiles(g); i++) {
         const Tile *t = &g->world.tiles[i];
@@ -262,8 +265,7 @@ static bool breathes(const Game *g, int k) {
     return c->household == g->player && alive(c) && c->fate == FATE_NONE;
 }
 
-/* The first Touched member of the family, or -1. */
-static int first_voice(const Game *g) {
+int touched_voice(const Game *g) {
     for (int k = 0; k < g->people_count; k++)
         if (breathes(g, k) && has_trait(&g->people[k], TR_TOUCHED)) return k;
     return -1;
@@ -313,7 +315,8 @@ static void spore_season(Game *g, SeasonReport *rep) {
 /* --- Communion ----------------------------------------------------------------------------- */
 
 const char *can_commune(const Game *g) {
-    if (first_voice(g) < 0) return "Needs a Touched member of the family";
+    if (weave_dead(g)) return "The Weave is silent";
+    if (touched_voice(g) < 0) return "Needs a Touched member of the family";
     if (g->turn - g->weave.communed_turn < SPORES_COMMUNE_EVERY) return "The Weave thinks slowly: once a year";
     for (int k = 0; k < g->event_count; k++)
         if (g->events[k].def == EV_COMMUNE) return "A communion is already under way";
@@ -334,7 +337,7 @@ static void add_effect(Choice *c, Effect x) {
 /* A Touched member of the family sinks into the spores and the Weave answers:
  * pacts, offerings and requests, each with its cost. `opening` when it called. */
 static void communion_card(Game *g, const char *opening) {
-    int voice = first_voice(g);
+    int voice = touched_voice(g);
     if (voice < 0) return;
     PendingEvent *e = queue_event(g, EV_COMMUNE, voice);
     if (!e) return;
@@ -414,7 +417,7 @@ static void house_cuts(Game *g, int f, SeasonReport *rep) {
     double top = -INFINITY;
     for (int i = 0; i < tiles(g); i++) {
         const Tile *t = &g->world.tiles[i];
-        if (!is_forest(g, i) || t->owner != NO_OWNER || clan_at(g, i) >= 0) continue;
+        if (!is_forest(g, i) || t->owner != NO_OWNER || clan_at(g, i) >= 0 || i == g->mystery.heart) continue;
         int nb[6], n = hex_neighbors(i, g->world.width, g->world.height, nb);
         bool edge = false;
         for (int k = 0; k < n && !edge; k++) edge = g->world.tiles[nb[k]].owner == f;
@@ -537,7 +540,7 @@ static int holding_defence(const Game *g, int index) {
 /* Forest an organ could grow on. */
 static bool organ_spot(const Game *g, int i) {
     const Tile *t = &g->world.tiles[i];
-    return is_forest(g, i) && !t->building && t->owner == NO_OWNER && clan_at(g, i) < 0;
+    return is_forest(g, i) && !t->building && t->owner == NO_OWNER && clan_at(g, i) < 0 && i != g->mystery.heart;
 }
 
 static void grow_organ(Game *g, int i, int kind) {
@@ -745,6 +748,7 @@ static void weave_year(Game *g, SeasonReport *rep) {
 /* --- The season -------------------------------------------------------------------------------- */
 
 void weave_season(Game *g, SeasonReport *rep) {
+    if (weave_dead(g)) return;
     Weave *w = &g->weave;
     int you = g->player;
     int health = weave_health(g);

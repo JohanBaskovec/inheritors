@@ -214,11 +214,12 @@ static void draw_into(const Pen *base, const Portrait *p) {
     bool holo = p->holo;
     int age = p->age;
     float grey_t = age >= 70 ? 0.85f : age >= 55 ? 0.45f : 0;
-    unsigned skin_hex = p->vael ? VAEL_SKIN[p->genes[0] % 6] : SKIN[p->genes[0] % 6];
-    unsigned hair_hex = mix(HAIR[p->genes[1] % 7], 0xcfcfcf, grey_t);
+    bool metal = p->metal && !holo;
+    unsigned skin_hex = metal ? 0x8794a1 : p->vael ? VAEL_SKIN[p->genes[0] % 6] : SKIN[p->genes[0] % 6];
+    unsigned hair_hex = metal ? 0x55606b : mix(HAIR[p->genes[1] % 7], 0xcfcfcf, grey_t);
     unsigned cloth_hex = p->own_house ? 0xa8732f : 0x5d6670;
-    SDL_FColor ink = holo ? color(&pen, TEAL, 1) : color(&pen, 0x1a1410, 1);
-    SDL_FColor eyes = p->vael && !holo ? color(&pen, 0xb8ffe0, 1) : ink;
+    SDL_FColor ink = holo ? color(&pen, TEAL, 1) : metal ? color(&pen, 0xffb347, 1) : color(&pen, 0x1a1410, 1);
+    SDL_FColor eyes = p->vael && !holo && !metal ? color(&pen, 0xb8ffe0, 1) : ink;
     if (p->vael) cloth_hex = 0x3f5a4a;
     SDL_FColor teal = color(&pen, TEAL, 1);
     /* Holograms: outlines only. */
@@ -263,7 +264,7 @@ static void draw_into(const Pen *base, const Portrait *p) {
     path(&pen, front, front_style);
 
     /* The Vael: lichen across the brow and cheeks. */
-    if (p->vael && !holo) {
+    if (p->vael && !holo && !metal) {
         SDL_FColor lichen = color(&pen, mix(skin_hex, 0xd9e8c8, 0.45f), 0.8f);
         disc(&pen, 36, 52, 3.2f, 2.2f, lichen);
         disc(&pen, 64, 53, 2.6f, 2.0f, lichen);
@@ -283,7 +284,10 @@ static void draw_into(const Pen *base, const Portrait *p) {
     default: path(&pen, "M37 45 Q41 41 45 45 Q41 47 37 45Z M55 45 Q59 41 63 45 Q59 47 55 45Z", (Style){.fill = eyes, .filled = true}); break;
     }
     path(&pen, "M44 60 Q50 63 56 60", (Style){.width = 1.6f, .stroke = ink});
-    if (age >= 45) {
+    if (metal) {
+        /* Seams in the plating. */
+        path(&pen, "M50 24 V44 M33 50 h6 M61 50 h6", (Style){.width = 1, .stroke = color(&pen, 0x5b6670, 1)});
+    } else if (age >= 45) {
         SDL_FColor line = holo ? teal : (SDL_FColor){0, 0, 0, 0.25f};
         path(&pen, age >= 65 ? "M36 52 q2 3 0 6 M64 52 q-2 3 0 6 M40 31 h20" : "M36 52 q2 3 0 6 M64 52 q-2 3 0 6", (Style){.width = 1, .stroke = line});
     }
@@ -318,7 +322,7 @@ void portrait_forget(void) {
 
 static bool same(const Portrait *a, const Portrait *b) {
     return memcmp(a->genes, b->genes, sizeof a->genes) == 0 && a->sex == b->sex && a->age == b->age && a->holo == b->holo && a->gone == b->gone &&
-           a->own_house == b->own_house && a->vael == b->vael;
+           a->own_house == b->own_house && a->vael == b->vael && a->metal == b->metal;
 }
 
 static SDL_Texture *texture_for(SDL_Renderer *r, const Portrait *p, int size) {
@@ -378,8 +382,8 @@ void portrait_draw(SDL_Renderer *r, SDL_FRect box, const Portrait *p) {
         }
         SDL_RenderGeometry(r, tex, v, N + 1, idx, N * 3);
     }
-    /* A thin ring: teal for minds. */
-    SDL_FColor ring = p->holo ? (SDL_FColor){0.25f, 0.82f, 0.79f, 1} : (SDL_FColor){0.14f, 0.17f, 0.21f, 1};
+    /* A thin ring: teal for minds, brass for the undying. */
+    SDL_FColor ring = p->holo ? (SDL_FColor){0.25f, 0.82f, 0.79f, 1} : p->metal ? (SDL_FColor){0.75f, 0.55f, 0.3f, 1} : (SDL_FColor){0.14f, 0.17f, 0.21f, 1};
     float w = SDL_max(1.0f, d / 48);
     SDL_Vertex v[N * 2];
     int idx[N * 6];

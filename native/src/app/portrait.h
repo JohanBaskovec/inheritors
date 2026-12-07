@@ -3,7 +3,8 @@
 
 /* Portraits drawn from a character's genes, as in the web game's
  * src/ui/portrait.ts: face, skin, hair and eyes in layers, hair greying and
- * lines with age, children smaller, uploaded minds as teal holograms. */
+ * lines with age, children smaller, uploaded minds as teal holograms and the
+ * undying in metal. */
 
 #include <SDL3/SDL.h>
 #include <stdbool.h>
@@ -17,6 +18,7 @@ typedef struct {
     bool gone;      /* dead: drawn grey and faded */
     bool own_house; /* clothes in the house's colour */
     bool vael;      /* lichen-patterned skin, eyes lit by the spores */
+    bool metal;     /* the undying: a metal version of their old face */
 } Portrait;
 
 /* Draws a round portrait filling `box`. Portraits are drawn once into a

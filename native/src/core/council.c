@@ -283,8 +283,8 @@ bool put_to_council(Game *g, const Motion *m, SeasonReport *rep) {
 static bool wish(const Game *g, int f, int *law_out, int *option_out) {
     int best = 0;
     for (int law = 0; law < LAW_COUNT; law++) {
-        /* The undying trouble the council only once someone has a robot body, which comes later. */
-        if (law == LAW_UNDYING) continue;
+        /* The undying trouble the council only once your family has a robot body. */
+        if (law == LAW_UNDYING && !robot_count(g)) continue;
         int current = law_preference(g, f, law, g->laws[law]);
         for (int o = 0; o < LAWS[law].option_count; o++) {
             int gain = law_preference(g, f, law, o) - current;

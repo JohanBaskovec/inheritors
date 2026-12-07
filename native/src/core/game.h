@@ -12,7 +12,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 10
+#define SAVE_VERSION 11
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -154,7 +154,8 @@ typedef struct {
 #define HOUSE_COLONY (-2)
 #define CLAN_HOUSE(c) (-3 - (c))
 
-enum { FATE_NONE, FATE_GONE, FATE_UPLOADED };
+/* After death: let go, uploaded as an AI advisor, or back in a robot body (alive again). */
+enum { FATE_NONE, FATE_GONE, FATE_UPLOADED, FATE_ROBOT };
 enum { SEX_F, SEX_M };
 
 /* A person, by index in Game.people; nobody is ever removed. */
@@ -162,6 +163,8 @@ typedef struct {
     char name[16];
     uint8_t sex;
     uint8_t fate;
+    /* Robot bodies only: 0 to 100, failing at 100. */
+    uint8_t wear;
     int8_t house;     /* faction of the blood, or HOUSE_COLONY */
     int8_t household; /* faction whose household they belong to, or -1 */
     int16_t born;     /* turn of birth, negative before landing */
@@ -202,7 +205,7 @@ enum {
     EF_SKILL,      /* who, skill, amount */
     EF_TRAIT,      /* who, trait */
     EF_EDUCATE,    /* who, path */
-    EF_FATE,       /* who, fate */
+    EF_FATE,       /* who, fate; amount 1: a robot body that keeps the house */
     EF_DIE,        /* who */
     EF_MARRY,      /* who: weds the card's suitor */
     EF_CHRONICLE,  /* the choice's note goes into the chronicle */
@@ -227,6 +230,9 @@ enum {
     EF_DESTROY,    /* who (a tile): its building is lost */
     EF_PACT,       /* amount: seasons of a pact with the Weave */
     EF_SPORES,     /* amount: the colony's spore exposure */
+    EF_WEAR,       /* who (a robot): wear on the body, by amount */
+    EF_HEAD,       /* who: now leads the house */
+    EF_ENDING,     /* what: an ending of the mystery */
 };
 enum { RIVAL_SCANDAL, RIVAL_WEALTH, RIVAL_TROOPS, RIVAL_KILL_HEAD };
 
@@ -264,7 +270,8 @@ typedef struct {
 } Choice;
 
 enum { EV_FATE, EV_EDUCATION, EV_ILLNESS, EV_PROPOSAL, EV_STRIKE, EV_FESTIVAL, EV_PRODIGY, EV_INVENTOR, EV_ANCESTOR, EV_COUNCIL, EV_WAR, EV_DEAL, EV_CALL, EV_RAISE, EV_SCHEME, EV_GIFT, EV_INSULT, EV_SMEAR, EV_ARSON, EV_CLAN_RAID, EV_CLAN_BEASTS, EV_CLAN_TEACHER, EV_CLAN_HEALERS,
-       EV_COMMUNE, EV_SPORE_STORM, EV_TOXIC_BLOOM, EV_CREATURES, EV_BLIGHT, EV_WEAVE_GIFT, EV_HEALING_SPORES, EV_FOREST_RECEDES, EV_TOUCHED_VISION, EV_COUNT };
+       EV_COMMUNE, EV_SPORE_STORM, EV_TOXIC_BLOOM, EV_CREATURES, EV_BLIGHT, EV_WEAVE_GIFT, EV_HEALING_SPORES, EV_FOREST_RECEDES, EV_TOUCHED_VISION,
+       EV_HEIR_IMPATIENT, EV_MIND_GLITCH, EV_DREAMS, EV_VOICE, EV_HEART, EV_CHOICE, EV_COUNT };
 
 /* A motion before the council and how every member will vote: a change of law,
  * letting a house back into the federation, or going to war as one. */
@@ -403,6 +410,21 @@ typedef struct {
     bool masks, family_masks;
 } Weave;
 
+/* The mystery of the Weave: chapters that unfold over the campaign, and the ending they lead to. */
+enum { PATH_NONE, PATH_PARTNERSHIP, PATH_ATONEMENT, PATH_RECKONING };
+enum { ENDING_NONE, ENDING_COVENANT, ENDING_LAST_FIRE, ENDING_GREEN_DREAM, ENDING_COUNT };
+typedef struct {
+    /* 0 before it begins, then 1 dreams, 2 the voice, 3 the heart, 4 the choice. */
+    int8_t chapter;
+    /* What it will ask, set when the heart is found. */
+    int8_t path;
+    int8_t ending;
+    /* The turn the chapter began; the turn of the ending. */
+    int16_t since, ending_turn;
+    /* The hex of its heart, or -1. */
+    int16_t heart;
+} Mystery;
+
 typedef struct {
     World world;
     uint32_t rng;
@@ -453,6 +475,7 @@ typedef struct {
     Clan clans[CLAN_MAX];
     int clan_count;
     Weave weave;
+    Mystery mystery;
 } Game;
 
 /* --- Setting up ----------------------------------------------------------- */
@@ -1032,6 +1055,44 @@ void clans_hear_clearing(Game *g, int index, int f, bool anywhere);
 /* The Weave's season: harm, calm and spreading forest; the computer's houses
  * cut into it; once a year its own turn; then the spores. */
 void weave_season(Game *g, SeasonReport *rep);
+
+/* The first Touched member of the family who still breathes (robots don't), or -1. */
+int touched_voice(const Game *g);
+
+/* --- The undying (undying.c) ------------------------------------------------------- */
+
+static inline bool is_robot(const Person *c) { return c->fate == FATE_ROBOT && c->died == NOT_DEAD; }
+/* Living members of your family in robot bodies. */
+int robot_count(const Game *g);
+/* What a robot body costs now: licensed robotics makes it dearer. */
+int robot_cost(const Game *g);
+/* Why no robot body can be made now, or NULL. */
+const char *robot_blocked(const Game *g);
+/* Whether the undying may lead a house. */
+bool undying_may_lead(const Game *g);
+int parts_in_store(const Game *g);
+/* Hands the house to the head's heir. Returns the new head, or -1. */
+int step_down(Game *g);
+/* After a law changes: the undying give up what they may no longer hold. */
+void enforce_undying(Game *g);
+/* One season for the robot bodies: fed machine parts, worn, and failing at 100. */
+void robot_season(Game *g, SeasonReport *rep);
+
+/* --- The mystery (mystery.c) -------------------------------------------------------- */
+
+extern const char *const CHAPTERS[5];
+extern const struct EndingDef {
+    const char *name, *text;
+} ENDINGS[ENDING_COUNT];
+void new_mystery(Game *g);
+static inline bool weave_dead(const Game *g) { return g->mystery.ending == ENDING_LAST_FIRE; }
+int path_for(double memory);
+/* Why an ending can't be chosen, or NULL. */
+const char *covenant_blocked(const Game *g);
+const char *dream_blocked(const Game *g);
+void apply_ending(Game *g, int ending);
+/* The next chapter, when its time has come; a reckoning hardens it; after the last fire the forest withers. */
+void mystery_season(Game *g, SeasonReport *rep);
 
 /* --- Event cards (events.c) -------------------------------------------------------- */
 

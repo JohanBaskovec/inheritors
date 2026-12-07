@@ -1,12 +1,12 @@
 /* Event cards (src/data/events.ts and src/sim/events.ts in the TypeScript
  * game). Each card says what happened and offers choices whose effects are
  * shown before the player picks; random outcomes are rolled when the card is
- * made, so a seed always plays out the same. Cards about robot bodies come
- * with them. */
+ * made, so a seed always plays out the same. */
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 
+#include "config.h"
 #include "game.h"
 #include "hex.h"
 #include "util.h"
@@ -437,6 +437,129 @@ static void make_touched_vision(Game *g, PendingEvent *e) {
     add_effect(keep, (Effect){.kind = EF_WEAVE, .amount = -2});
 }
 
+/* --- The undying ------------------------------------------------------------------------------ */
+
+/* The heir of an undying head asks for the house. */
+static void make_heir_impatient(Game *g, PendingEvent *e) {
+    const Person *heir = &g->people[e->subject];
+    const Person *lead = &g->people[player(g)->head];
+    bool again = has_trait(heir, TR_RESENTFUL);
+    int age = age_of(heir, g->turn);
+    snprintf(e->title, sizeof e->title, "The heir waits");
+    if (again)
+        snprintf(e->text, sizeof e->text, "%s is %d and no longer hides it: \"You died. The house is mine.\" The other houses are watching.", heir->name, age);
+    else
+        snprintf(e->text, sizeof e->text, "%s, %d, asks %s when the house will pass on. %s's metal face shows nothing.", heir->name, age, lead->name, lead->name);
+    char label[48];
+    snprintf(label, sizeof label, "%s steps down", lead->name);
+    add_effect(add_choice(e, label), (Effect){.kind = EF_HEAD, .who = (int16_t)e->subject});
+    add_effect(add_choice(e, "Buy their patience"), (Effect){.kind = EF_CREDITS, .amount = -ROBOT_PATIENCE_COST});
+    Choice *no = add_choice(e, "Refuse");
+    if (!again) {
+        add_effect(no, (Effect){.kind = EF_TRAIT, .who = (int16_t)e->subject, .what = TR_RESENTFUL});
+        return;
+    }
+    add_effect(no, (Effect){.kind = EF_INFLUENCE, .amount = -ROBOT_REFUSE_INFLUENCE});
+    for (int f = 0; f < g->faction_count; f++)
+        if (f != g->player && g->factions[f].used && !g->factions[f].gone) add_effect(no, (Effect){.kind = EF_OPINION, .who = (int16_t)f, .amount = -ROBOT_REFUSE_OPINION});
+}
+
+/* An uploaded mind or a robot body glitches. */
+static void make_mind_glitch(Game *g, PendingEvent *e) {
+    const Person *c = &g->people[e->subject];
+    bool robot = c->fate == FATE_ROBOT;
+    const char *she = c->sex == SEX_F ? "she" : "he";
+    snprintf(e->title, sizeof e->title, "%s glitches", c->name);
+    if (robot)
+        snprintf(e->text, sizeof e->text, "%s's body froze mid-sentence for an hour. When it moved again, %s called the servants by the names of people long dead.", c->name, she);
+    else
+        snprintf(e->text, sizeof e->text, "The uploaded mind of %s gave advice no one could follow, then insisted it was a different year.", c->name);
+    Choice *restore = add_choice(e, "Restore from a backup");
+    add_effect(restore, (Effect){.kind = EF_CREDITS, .amount = -ROBOT_RESTORE_COST});
+    if (robot) {
+        add_effect(restore, (Effect){.kind = EF_WEAR, .who = (int16_t)e->subject, .amount = -ROBOT_RESTORE_WEAR});
+        snprintf(restore->note, sizeof restore->note, "The body is serviced too: wear " MINUS "%d", ROBOT_RESTORE_WEAR);
+    } else {
+        snprintf(restore->note, sizeof restore->note, "Some recent memories are lost");
+    }
+    Choice *run = add_choice(e, "Let it run");
+    run->percent = 50;
+    run->roll = roll(g);
+    add_effect(run, (Effect){.kind = EF_TRAIT, .branch = BRANCH_FAILURE, .who = (int16_t)e->subject, .what = TR_DIVERGED});
+    snprintf(run->success, sizeof run->success, "it settles");
+    snprintf(run->failure, sizeof run->failure, "%s diverges from who %s was", c->name, she);
+    Choice *off = add_choice(e, "Shut it down");
+    if (robot) {
+        add_effect(off, (Effect){.kind = EF_DIE, .who = (int16_t)e->subject});
+    } else {
+        add_effect(off, (Effect){.kind = EF_FATE, .who = (int16_t)e->subject, .what = FATE_GONE});
+        snprintf(off->note, sizeof off->note, "The advisor falls silent for good");
+    }
+}
+
+/* --- The mystery of the Weave: each chapter opens with a card ------------------------------ */
+
+static void make_dreams(Game *g, PendingEvent *e) {
+    bool kind = g->weave.memory[g->player] < 30;
+    snprintf(e->title, sizeof e->title, "Dreams");
+    snprintf(e->text, sizeof e->text, "%s",
+             kind ? "Every colonist woke from the same dream: a forest singing in a language with no words, and a slow, enormous attention turning toward the landing site."
+                  : "Every colonist woke from the same dream: the forest burning, and something vast counting each stalk that fell. In the dream, it knew the name of your house.");
+    Choice *record = add_choice(e, "Record the dreams");
+    if (player(g)->head >= 0) add_effect(record, (Effect){.kind = EF_SKILL, .who = (int16_t)player(g)->head, .what = SK_SCIENCE, .amount = 1});
+    snprintf(record->note, sizeof record->note, "Your scholars begin a dream archive");
+    Choice *calm = add_choice(e, "Hand out sedatives");
+    add_effect(calm, (Effect){.kind = EF_CREDITS, .amount = -40});
+    add_effect(calm, (Effect){.kind = EF_MOOD, .amount = 3});
+}
+
+static void make_voice(Game *g, PendingEvent *e) {
+    int voice = touched_voice(g);
+    snprintf(e->title, sizeof e->title, "The voice");
+    snprintf(e->text, sizeof e->text,
+             "Through %s, the Weave speaks in words for the first time. It is one mind, under the whole continent. It remembers your ship coming down: "
+             "\"a burning seed\". It asks what your house is.",
+             voice >= 0 ? g->people[voice].name : "a Touched colonist");
+    add_effect(add_choice(e, "\"We are here to stay\""), (Effect){.kind = EF_WEAVE, .amount = -3});
+    add_effect(add_choice(e, "\"We came to learn\""), (Effect){.kind = EF_WEAVE, .amount = 3});
+    snprintf(add_choice(e, "Say nothing")->note, sizeof e->choices[0].note, "It waits");
+}
+
+static void make_heart(Game *g, PendingEvent *e) {
+    const Mystery *m = &g->mystery;
+    char wants[160];
+    if (m->path == PATH_PARTNERSHIP) snprintf(wants, sizeof wants, "It wants a partner: a house that speaks with a Touched voice and keeps its trust.");
+    else if (m->path == PATH_ATONEMENT)
+        snprintf(wants, sizeof wants, "It remembers every cut. It wants amends: earn back its trust (%d) before it binds itself to you.", MYSTERY_COVENANT_REGARD);
+    else snprintf(wants, sizeof wants, "It remembers your house as a fire that walks. It means to overgrow you, and each season its patience thins.");
+    snprintf(e->title, sizeof e->title, "The heart");
+    snprintf(e->text, sizeof e->text, "%s, the Touched have found the heart of the Weave: a root mass the size of a mountain, glowing with slow thought. %s In two years it will ask for your answer.",
+             m->heart < 0 ? "Under the ash of the forests you cleared" : "Deep under the farthest forest", wants);
+    add_effect(add_choice(e, "Promise to answer"), (Effect){.kind = EF_WEAVE, .amount = 2});
+    snprintf(add_choice(e, "Mark it on the map")->note, sizeof e->choices[0].note, "Your surveyors chart the way to the heart");
+}
+
+static void make_choice(Game *g, PendingEvent *e) {
+    const Mystery *m = &g->mystery;
+    snprintf(e->title, sizeof e->title, "The choice");
+    snprintf(e->text, sizeof e->text, "The Weave is asking. %s What will your house be to it?",
+             m->path == PATH_RECKONING ? "It has all but run out of patience." : "It has waited a long time for this.");
+    const char *why;
+    Choice *cov = add_choice(e, "Make the covenant");
+    add_effect(cov, (Effect){.kind = EF_ENDING, .what = ENDING_COVENANT});
+    if ((why = covenant_blocked(g))) snprintf(cov->locked, sizeof cov->locked, "%s", why);
+    Choice *fire = add_choice(e, m->heart >= 0 ? "Burn the heart" : "Let it die");
+    if (m->heart >= 0) {
+        add_effect(fire, (Effect){.kind = EF_TROOPS, .amount = -MYSTERY_FIRE_TROOPS});
+        add_effect(fire, (Effect){.kind = EF_CREDITS, .amount = -MYSTERY_FIRE_CREDITS});
+    }
+    add_effect(fire, (Effect){.kind = EF_ENDING, .what = ENDING_LAST_FIRE});
+    Choice *dream = add_choice(e, "Breathe with it");
+    add_effect(dream, (Effect){.kind = EF_ENDING, .what = ENDING_GREEN_DREAM});
+    if ((why = dream_blocked(g))) snprintf(dream->locked, sizeof dream->locked, "%s", why);
+    snprintf(add_choice(e, "Not yet")->note, sizeof e->choices[0].note, "It will ask again in a year");
+}
+
 /* --- Who a random card is about: -1 if it can't happen now, -2 if about no one --------- */
 
 #define ANYONE (-2)
@@ -448,7 +571,7 @@ static int pick_illness(Game *g) {
     /* Older people fall ill more often. */
     int weighted[PEOPLE_MAX * 8], n = 0;
     for (int k = 0; k < g->people_count; k++) {
-        if (!family_member(g, k)) continue;
+        if (!family_member(g, k) || is_robot(&g->people[k])) continue;
         int age = age_of(&g->people[k], g->turn);
         if (age < 30) continue;
         for (int c = 0; c < imax(1, age / 15) && n < PEOPLE_MAX * 8; c++) weighted[n++] = k;
@@ -611,6 +734,25 @@ static int pick_forest_recedes(Game *g) {
     return pick_from(g, list, n);
 }
 
+static int pick_heir_impatient(Game *g) {
+    int head = player(g)->head;
+    if (head < 0 || !is_robot(&g->people[head])) return CANNOT;
+    int heir = find_heir(g, head);
+    return heir >= 0 && age_of(&g->people[heir], g->turn) >= ROBOT_IMPATIENT_AGE ? heir : CANNOT;
+}
+
+/* Old uploads and worn robot bodies glitch more often. */
+static int pick_mind_glitch(Game *g) {
+    int weighted[PEOPLE_MAX * 2], n = 0;
+    for (int k = 0; k < g->people_count; k++) {
+        const Person *c = &g->people[k];
+        if (c->household != g->player) continue;
+        if (!((c->fate == FATE_UPLOADED && g->laws[LAW_AI] != AI_BANNED) || is_robot(c))) continue;
+        for (int w = 0; w < 1 + c->wear / 25 && n < PEOPLE_MAX * 2; w++) weighted[n++] = k;
+    }
+    return pick_from(g, weighted, n);
+}
+
 static int pick_touched_vision(Game *g) {
     int list[PEOPLE_MAX], n = 0;
     for (int k = 0; k < g->people_count; k++)
@@ -651,6 +793,12 @@ static const struct {
     [EV_HEALING_SPORES] = {2, pick_friendly, make_healing_spores},
     [EV_FOREST_RECEDES] = {1, pick_forest_recedes, make_forest_recedes},
     [EV_TOUCHED_VISION] = {2, pick_touched_vision, make_touched_vision},
+    [EV_HEIR_IMPATIENT] = {4, pick_heir_impatient, make_heir_impatient},
+    [EV_MIND_GLITCH] = {2, pick_mind_glitch, make_mind_glitch},
+    [EV_DREAMS] = {0, NULL, make_dreams},
+    [EV_VOICE] = {0, NULL, make_voice},
+    [EV_HEART] = {0, NULL, make_heart},
+    [EV_CHOICE] = {0, NULL, make_choice},
 };
 
 PendingEvent *queue_event(Game *g, int def, int subject) {
@@ -670,6 +818,8 @@ void roll_random_event(Game *g) {
     int ids[EV_COUNT], subjects[EV_COUNT], weights[EV_COUNT], n = 0, total = 0;
     for (int d = 0; d < EV_COUNT; d++) {
         if (!DEFS[d].weight || !DEFS[d].pick) continue;
+        /* After the last fire the Weave sends nothing more. */
+        if (weave_dead(g) && d >= EV_SPORE_STORM && d <= EV_TOUCHED_VISION) continue;
         bool open = false;
         for (int k = 0; k < g->event_count; k++) open |= g->events[k].def == d;
         if (open) continue;
@@ -712,7 +862,10 @@ void describe_effect(const Game *g, const PendingEvent *e, const Effect *x, char
     case EF_TRAIT: snprintf(out, n, "%s becomes %s", who_name(g, x->who), TRAITS[x->what].name); break;
     case EF_FATE:
         if (x->what == FATE_UPLOADED) snprintf(out, n, "%s lives on as an AI advisor", who_name(g, x->who));
+        else if (x->what == FATE_ROBOT) snprintf(out, n, "%s lives on in a robot body%s", who_name(g, x->who), x->amount ? " and keeps leading the house" : "");
         break;
+    case EF_HEAD: snprintf(out, n, "%s leads the house", who_name(g, x->who)); break;
+    case EF_ENDING: snprintf(out, n, "Ending: %s", x->what > 0 && x->what < ENDING_COUNT ? ENDINGS[x->what].name : "?"); break;
     case EF_DIE: snprintf(out, n, "%s dies", who_name(g, x->who)); break;
     case EF_MARRY: snprintf(out, n, "%s marries %s", who_name(g, x->who), e ? e->suitor.name : "someone"); break;
     case EF_INFLUENCE: snprintf(out, n, "%s influence", s); break;
@@ -817,14 +970,16 @@ const char *choice_blocked(const Game *g, int choice) {
     if (!g->event_count || choice < 0 || choice >= g->events[0].choice_count) return "That choice is no longer open";
     const Choice *c = &g->events[0].choices[choice];
     if (c->locked[0]) return c->locked;
-    int cost = 0, influence = 0, troops = 0;
-    bool upload = false;
+    int cost = 0, influence = 0, troops = 0, parts = 0;
+    bool upload = false, robot = false;
     for (int k = 0; k < c->effect_count; k++) {
         const Effect *x = &c->effects[k];
         if (x->kind == EF_CREDITS && x->amount < 0) cost -= x->amount;
         if (x->kind == EF_INFLUENCE && x->amount < 0) influence -= x->amount;
         if (x->kind == EF_TROOPS && x->amount < 0) troops -= x->amount;
         upload |= x->kind == EF_FATE && x->what == FATE_UPLOADED;
+        robot |= x->kind == EF_FATE && x->what == FATE_ROBOT;
+        if (x->kind == EF_GOODS && x->what == RES_PARTS && x->amount < 0) parts -= x->amount;
     }
     if (cost > player_c(g)->credits) {
         snprintf(why, sizeof why, "Costs %d credits, you have %d", cost, player_c(g)->credits);
@@ -840,6 +995,11 @@ const char *choice_blocked(const Game *g, int choice) {
     }
     if (troops && player_c(g)->army.target >= 0) return "The army is away at a siege";
     if (upload && g->laws[LAW_AI] == AI_BANNED) return "The council has banned uploads";
+    if (robot && robot_blocked(g)) return robot_blocked(g);
+    if (parts && parts_in_store(g) < parts) {
+        snprintf(why, sizeof why, "Needs %d machine parts in store, you have %d", parts, parts_in_store(g));
+        return why;
+    }
     for (int k = 0; k < c->effect_count; k++) {
         const Effect *x = &c->effects[k];
         if (x->kind != EF_DEAL) continue;
@@ -912,8 +1072,30 @@ static void apply(Game *g, PendingEvent *e, const Choice *ch) {
                 c->fate = (uint8_t)x->what;
                 full_name(g, c, name, sizeof name);
                 if (x->what == FATE_UPLOADED) add_chronicle(g, "The mind of %s was uploaded. They advise the house still.", name);
+                if (x->what == FATE_ROBOT) {
+                    c->died = NOT_DEAD;
+                    c->wear = 0;
+                    add_chronicle(g, "%s returned in a robot body.", name);
+                    if (x->amount && undying_may_lead(g) && c->household == g->player) {
+                        me->head = x->who;
+                        add_chronicle(g, "%s kept the leadership of the house.", name);
+                    }
+                }
             }
             break;
+        case EF_HEAD:
+            if (c && alive(c) && c->household == g->player && me->head != x->who) {
+                me->head = x->who;
+                if (c->post) release_post(g, x->who);
+                if (me->army.commander == x->who) me->army.commander = -1;
+                full_name(g, c, name, sizeof name);
+                add_chronicle(g, "%s now leads the house.", name);
+            }
+            break;
+        case EF_WEAR:
+            if (c && is_robot(c)) c->wear = (uint8_t)imax(0, imin(ROBOT_FAIL_AT, c->wear + x->amount));
+            break;
+        case EF_ENDING: apply_ending(g, x->what); break;
         case EF_DIE:
             if (c && alive(c)) c->died = (int16_t)g->turn;
             break;
@@ -1022,6 +1204,7 @@ static void apply(Game *g, PendingEvent *e, const Choice *ch) {
             law[0] = (char)(law[0] + 32);
             if (option[0] >= 'A' && option[0] <= 'Z') option[0] = (char)(option[0] + 32);
             add_chronicle(g, "The council voted: %s is now %s.", law, option);
+            enforce_undying(g);
             break;
         }
         default: break;
@@ -1052,7 +1235,7 @@ const char *can_seek_match(const Game *g, int who) {
     if (c->spouse >= 0 && alive(&g->people[c->spouse])) return "Already married";
     int age = age_of(c, g->turn);
     if (age < 18) return "Too young to marry";
-    if (age > 60) return "Past the age of matches";
+    if (age > 60 && c->fate != FATE_ROBOT) return "Past the age of matches";
     for (int k = 0; k < g->event_count; k++)
         if (g->events[k].def == EV_PROPOSAL) return "A proposal is already waiting for an answer";
     if (g->event_count >= EVENT_QUEUE) return "Too many matters are waiting";

@@ -117,7 +117,7 @@ static bool wed_block(const Game *g, const Person *c, const char **why) {
     if (c->spouse >= 0 && alive(&g->people[c->spouse])) return *why = say("%s is married", c->name), true;
     int age = age_of(c, g->turn);
     if (age < ADULT_AGE + 2) return *why = say("%s is too young", c->name), true;
-    if (age > 50) return *why = say("%s is past the age of matches", c->name), true;
+    if (age > ROBOT_MATCH_AGE && c->fate != FATE_ROBOT) return *why = say("%s is past the age of matches", c->name), true;
     return false;
 }
 
@@ -152,7 +152,7 @@ const char *offer_block(const Game *g, int from, int to, const Offer *o) {
     case OFFER_MARRIAGE: {
         if (o->who < 0 || o->who >= g->people_count || o->spouse < 0 || o->spouse >= g->people_count) return "No such person";
         const Person *a = &g->people[o->who], *b = &g->people[o->spouse];
-        if (!alive(a) || !alive(b) || a->fate != FATE_NONE || b->fate != FATE_NONE) return "No such person";
+        if (!alive(a) || !alive(b)) return "No such person";
         if (a->household != from || b->household != to) return "Not of the two houses";
         const char *why;
         if (wed_block(g, a, &why) || wed_block(g, b, &why)) return why;
