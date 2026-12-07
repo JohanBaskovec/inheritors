@@ -40,7 +40,7 @@ describe('the Weave', () => {
     expect(burned.state.weave.attitude).toBe(-WEAVE.burnHarm);
     expect(burned.state.weave.memory).toBe(WEAVE.burnHarm);
     expect(player(burned.state).credits).toBe(500 - WEAVE.burnCost);
-    expect(weaveHealth(burned.state)).toBeLessThan(100);
+    expect(forestCount(burned.state)).toBe(forestCount(s) - 1);
   });
 
   test('only harvesters stand in the forest, and roads need it cleared', () => {

@@ -12,6 +12,7 @@ import { newFamily } from './dynasty';
 import { chronicle, fullName, head } from './family';
 import { stateRand } from './rng';
 import { CONFIG } from '../data/config';
+import { MAP } from '../data/map';
 import { FACTIONS } from '../data/factions';
 import type { TerrainId } from '../data/terrain';
 import { distance, neighbors, toCoord, toIndex } from './hex';
@@ -44,19 +45,49 @@ function valueNoise(rng: () => number, width: number, height: number, cell: numb
   return out;
 }
 
+/** Blends two noise fields of different grain. */
+function layered(rng: () => number, width: number, height: number, coarse: number, fine: number, mix = 0.65): number[] {
+  const a = valueNoise(rng, width, height, coarse);
+  const b = valueNoise(rng, width, height, fine);
+  return a.map((v, i) => v * mix + b[i] * (1 - mix));
+}
+
+/**
+ * Lays out the planet: cold poles of ice and tundra, high ground and rock
+ * where the land rises, volcanic ground at hot spots, marsh in wet lowlands,
+ * dust flats where it is dry, and old craters scattered across it all.
+ */
 export function generateTerrain(seed: number, width: number, height: number): TerrainId[] {
   const rng = createRng(seed);
-  const rockCoarse = valueNoise(rng, width, height, 4);
-  const rockFine = valueNoise(rng, width, height, 2);
+  const T = MAP.terrain;
+  const scale = Math.max(1, Math.min(width, height) / 14);
+  const elev = layered(rng, width, height, 5 * scale, 2);
+  const moist = layered(rng, width, height, 4 * scale, 2);
+  const heat = valueNoise(rng, width, height, 2 * scale);
   const iceNoise = valueNoise(rng, width, height, 3);
-  return rockCoarse.map((rc, i) => {
+  const out = elev.map((e, i): TerrainId => {
     const { row } = toCoord(i, width);
     // Ice gathers near the top and bottom edges, like polar caps.
     const edge = Math.abs(row - (height - 1) / 2) / ((height - 1) / 2);
-    if (edge * 0.75 + iceNoise[i] * 0.45 > 0.88) return 'ice';
-    if (rc * 0.7 + rockFine[i] * 0.3 > 0.6) return 'rock';
+    const cold = edge * 0.75 + iceNoise[i] * 0.45;
+    if (cold > T.ice) return 'ice';
+    if (e > T.rock) return 'rock';
+    if (heat[i] > T.volcanic && e > T.volcanicElevation) return 'volcanic';
+    if (cold > T.tundra) return 'tundra';
+    if (e > T.highlands) return 'highlands';
+    if (moist[i] > T.marsh && e < T.marshElevation) return 'marsh';
+    if (moist[i] < T.dust) return 'dust';
     return 'plains';
   });
+  // Craters: round scars, each a hex and some of its neighbours.
+  const craters = Math.round((width * height) / T.hexesPerCrater);
+  for (let k = 0; k < craters; k++) {
+    const at = Math.floor(rng() * out.length);
+    if (out[at] === 'ice') continue;
+    out[at] = 'crater';
+    for (const n of neighbors(at, width, height)) if (out[n] !== 'ice' && rng() < T.craterSpread) out[n] = 'crater';
+  }
+  return out;
 }
 
 /** Picks a plains hex near the center and makes sure rock and ice are close by. */
@@ -79,22 +110,34 @@ function placeLanding(terrain: TerrainId[], width: number, height: number): numb
     best = toIndex(center, width);
     terrain[best] = 'plains';
   }
-  // Keep the landing site's neighbours buildable plains.
-  for (const n of neighbors(best, width, height)) terrain[n] = 'plains';
-  // Guarantee nearby rock and ice, at distance 2 or more so there's room to build.
-  const landing = toCoord(best, width);
+  prepareLanding(terrain, best, width, height, () => false);
+  return best;
+}
+
+/**
+ * Makes a landing site fit to land on, the same for every house: its
+ * neighbours buildable plains, and rock and ice within reach, at distance 2
+ * or more so there's room to build. Plains are turned first, then other open
+ * ground. Hexes for which `keep` says so are left alone.
+ */
+export function prepareLanding(terrain: TerrainId[], at: number, width: number, height: number, keep: (i: number) => boolean) {
+  for (const n of neighbors(at, width, height)) if (!keep(n)) terrain[n] = 'plains';
+  const landing = toCoord(at, width);
+  const needed = CONFIG.landingNear.map((n) => n.terrain as TerrainId);
   for (const need of CONFIG.landingNear) {
-    let count = countNear(best, need.terrain, need.radius);
-    for (let d = 2; d <= need.radius && count < need.min; d++) {
-      for (let j = 0; j < terrain.length && count < need.min; j++) {
-        if (terrain[j] === 'plains' && distance(landing, toCoord(j, width)) === d) {
-          terrain[j] = need.terrain;
-          count++;
+    const near = (j: number) => distance(landing, toCoord(j, width));
+    let count = terrain.filter((t, j) => t === need.terrain && near(j) <= need.radius).length;
+    for (const open of [(t: TerrainId) => t === 'plains', (t: TerrainId) => t !== 'forest' && !needed.includes(t)]) {
+      for (let d = 2; d <= need.radius && count < need.min; d++) {
+        for (let j = 0; j < terrain.length && count < need.min; j++) {
+          if (open(terrain[j]) && terrain[j] !== need.terrain && near(j) === d && !keep(j)) {
+            terrain[j] = need.terrain;
+            count++;
+          }
         }
       }
     }
   }
-  return best;
 }
 
 export function newGame(seed: number, factionId = 'house'): GameState {

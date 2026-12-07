@@ -78,11 +78,14 @@ describe('playing the Weave', () => {
     const by = neighbors(heart, s.width, s.height).find((i) => canGrowOrgan(s, i, 'den') === null)!;
     s = ok(growOrgan(s, by, 'den'));
     expect(heartDefence(s)).toBe(before + W.denStrength);
-    // A holding at the forest's edge.
-    const [id] = liveHouses(s)[0];
-    const h = holdingsOf(s, id).find((x) => x.kind !== 'hall')!;
-    const edge = neighbors(h.index, s.width, s.height).find((n) => !s.tiles[n].owner && !s.tiles[n].building)!;
+    // A holding at the edge of its house's land, with forest grown beside it.
+    const free = (n: number) => !s.tiles[n].building && !s.tiles[n].road && s.mystery.heart !== n;
+    const [id, h] = liveHouses(s)
+      .flatMap(([hid]) => holdingsOf(s, hid).map((x) => [hid, x] as const))
+      .find(([, x]) => x.kind !== 'hall' && neighbors(x.index, s.width, s.height).some(free))!;
+    const edge = neighbors(h.index, s.width, s.height).find(free)!;
     s.tiles[edge].terrain = 'forest';
+    s.tiles[edge].owner = null;
     const weak = overgrowOdds(s, h.index);
     s = ok(growOrgan(s, edge, 'den'));
     expect(overgrowOdds(s, h.index)).toBeGreaterThan(weak);

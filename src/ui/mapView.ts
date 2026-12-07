@@ -7,13 +7,19 @@ import { claimsLand } from '../sim/land';
 import type { BuildingStatus, GameState } from '../sim/state';
 
 const R = 28; // hex radius in world units
-const MIN_SCALE = 0.45;
+const MIN_SCALE = 0.15;
 const MAX_SCALE = 2.6;
 const TAP_SLOP = 8; // px a pointer can move and still count as a tap
 
 const COLORS = {
   bg: '#06090d',
   plains: ['#161d24', '#26313b'],
+  highlands: ['#1d1f27', '#363a49'],
+  dust: ['#272116', '#463b27'],
+  marsh: ['#1a1d14', '#383f29'],
+  tundra: ['#1b232a', '#3a4853'],
+  volcanic: ['#261413', '#55271f'],
+  crater: ['#201d1b', '#433d37'],
   rock: ['#2a2420', '#4b4037'],
   ice: ['#16283a', '#3b5d78'],
   forest: ['#0c2624', '#1f5a55'],
@@ -302,7 +308,73 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
     ctx.lineWidth = 1.2;
     ctx.strokeStyle = stroke;
     ctx.stroke();
-    if (t === 'rock') {
+    // Zoomed far out, colour alone tells the ground apart.
+    if (cam.scale < 0.45) return;
+    if (t === 'highlands') {
+      ctx.strokeStyle = '#4a4f63';
+      ctx.lineWidth = 1.6;
+      for (let k = 0; k < 2; k++) {
+        const x = cx + (jitter(i, k) - 0.5) * R * 1.0;
+        const y = cy + (jitter(i, k + 4) - 0.5) * R * 0.9;
+        ctx.beginPath();
+        ctx.moveTo(x - 6, y + 3);
+        ctx.lineTo(x - 2, y - 2);
+        ctx.lineTo(x + 1, y + 1);
+        ctx.lineTo(x + 6, y - 4);
+        ctx.stroke();
+      }
+    } else if (t === 'dust') {
+      ctx.fillStyle = 'rgba(200, 170, 110, 0.22)';
+      for (let k = 0; k < 6; k++) {
+        ctx.beginPath();
+        ctx.arc(cx + (jitter(i, k) - 0.5) * R * 1.2, cy + (jitter(i, k + 6) - 0.5) * R * 1.1, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (t === 'marsh') {
+      ctx.strokeStyle = 'rgba(150, 165, 105, 0.45)';
+      ctx.lineWidth = 1.3;
+      for (let k = 0; k < 3; k++) {
+        const x = cx + (jitter(i, k) - 0.5) * R * 1.0;
+        const y = cy + (jitter(i, k + 5) - 0.5) * R * 0.8;
+        ctx.beginPath();
+        ctx.moveTo(x - 5, y);
+        ctx.quadraticCurveTo(x - 2.5, y - 2, x, y);
+        ctx.quadraticCurveTo(x + 2.5, y + 2, x + 5, y);
+        ctx.stroke();
+      }
+    } else if (t === 'tundra') {
+      ctx.strokeStyle = 'rgba(180, 200, 215, 0.25)';
+      ctx.lineWidth = 1.2;
+      for (let k = 0; k < 3; k++) {
+        const x = cx + (jitter(i, k) - 0.5) * R * 1.1;
+        const y = cy + (jitter(i, k + 2) - 0.5) * R * 0.9;
+        ctx.beginPath();
+        ctx.moveTo(x - 2.5, y);
+        ctx.lineTo(x + 2.5, y);
+        ctx.moveTo(x, y - 2.5);
+        ctx.lineTo(x, y + 2.5);
+        ctx.stroke();
+      }
+    } else if (t === 'volcanic') {
+      ctx.strokeStyle = 'rgba(255, 110, 60, 0.55)';
+      ctx.lineWidth = 1.4;
+      const x = cx + (jitter(i, 1) - 0.5) * R * 0.6;
+      const y = cy + (jitter(i, 2) - 0.5) * R * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(x - 8, y - 3);
+      ctx.lineTo(x - 2, y + 1);
+      ctx.lineTo(x + 3, y - 2);
+      ctx.lineTo(x + 8, y + 4);
+      ctx.moveTo(x - 2, y + 1);
+      ctx.lineTo(x - 1, y + 7);
+      ctx.stroke();
+    } else if (t === 'crater') {
+      ctx.strokeStyle = 'rgba(150, 135, 120, 0.45)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(cx + (jitter(i, 1) - 0.5) * 5, cy + (jitter(i, 2) - 0.5) * 5, R * 0.38, R * 0.3, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (t === 'rock') {
       ctx.fillStyle = '#5b4d40';
       for (let k = 0; k < 4; k++) {
         const x = cx + (jitter(i, k) - 0.5) * R * 1.1;
@@ -505,18 +577,24 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
         }
         ctx.fill();
         break;
-      case 'outpost': // flag on a pole
-        ctx.lineWidth = 2.5;
+      case 'outpost': // a beacon mast sending signals
+        ctx.lineWidth = 2.2;
         ctx.lineCap = 'round';
-        ctx.moveTo(-6, 10);
-        ctx.lineTo(-6, -10);
+        ctx.moveTo(-5, 11);
+        ctx.lineTo(0, -4);
+        ctx.lineTo(5, 11);
+        ctx.moveTo(-3, 5);
+        ctx.lineTo(3, 5);
         ctx.stroke();
         ctx.beginPath();
-        ctx.moveTo(-6, -10);
-        ctx.lineTo(9, -5);
-        ctx.lineTo(-6, 0);
-        ctx.closePath();
+        ctx.arc(0, -6, 2.4, 0, Math.PI * 2);
         ctx.fill();
+        ctx.beginPath();
+        ctx.arc(0, -6, 6.5, -Math.PI * 0.8, -Math.PI * 0.2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, -6, 10.5, -Math.PI * 0.75, -Math.PI * 0.25);
+        ctx.stroke();
         break;
       case 'habitat': // dome
         ctx.arc(0, 6, 10, Math.PI, 0);
@@ -602,10 +680,18 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
       dpr * (canvas.clientHeight / 2 - cam.y * cam.scale),
     );
     const center = (i: number) => hexCenter(toCoord(i, s.width), R);
+    // Only hexes on screen are drawn: the planet is far bigger than a phone.
+    const view = {
+      x0: cam.x - canvas.clientWidth / 2 / cam.scale - R,
+      x1: cam.x + canvas.clientWidth / 2 / cam.scale + R,
+      y0: cam.y - canvas.clientHeight / 2 / cam.scale - R,
+      y1: cam.y + canvas.clientHeight / 2 / cam.scale + R,
+    };
+    const onScreen = (x: number, y: number) => x >= view.x0 && x <= view.x1 && y >= view.y0 && y <= view.y1;
 
     for (let i = 0; i < s.tiles.length; i++) {
       const { x, y } = center(i);
-      drawTerrain(i, x, y);
+      if (onScreen(x, y)) drawTerrain(i, x, y);
     }
 
     // Land: each house's claims, tinted and outlined in its colour.
@@ -614,6 +700,7 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
       if (!o || !claimsLand(s, o)) continue;
       const color = o === s.playerId ? COLORS.amber : s.factions[o].color;
       const { x, y } = center(i);
+      if (!onScreen(x, y)) continue;
       hexPath(x, y, R);
       ctx.fillStyle = color;
       ctx.globalAlpha = 0.07;

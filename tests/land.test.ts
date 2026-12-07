@@ -34,12 +34,12 @@ describe('land claims', () => {
 
   test("no one builds on another house's land", () => {
     const s = newGame(3);
-    const theirs = owned(s, 'okafor').find((i) => !s.tiles[i].building)!;
+    const theirs = owned(s, 'okafor').find((i) => !s.tiles[i].building && s.tiles[i].terrain === 'plains')!;
     expect(canBuild(s, theirs, 'generator')).toMatch(/Held by House Okafor/);
     expect(canBuildRoad(s, theirs)).toMatch(/Held by/);
     expect(canClaim(s, theirs)).toMatch(/Held by/);
     expect(canBuild(s, theirs, 'generator', 'okafor')).toBeNull();
-    const mine = owned(s, s.playerId).find((i) => !s.tiles[i].building)!;
+    const mine = owned(s, s.playerId).find((i) => !s.tiles[i].building && s.tiles[i].terrain === 'plains')!;
     expect(canBuild(s, mine, 'generator', 'okafor')).toMatch(/Held by House Varga/);
   });
 

@@ -1,8 +1,8 @@
 // Global balance and setup numbers.
 
 export const CONFIG = {
-  mapWidth: 20,
-  mapHeight: 14,
+  mapWidth: 48,
+  mapHeight: 32,
   /** Leftover goods kept per resource at each site (a group of touching buildings). */
   storageCap: 50,
   /** Share of the build cost returned on demolish. */

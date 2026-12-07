@@ -11,7 +11,7 @@ import { neighbors } from './hex';
 import { holdings } from './factions';
 import { centreDistance, claimCost } from './land';
 import { tradePrice } from './market';
-import { findNetworks, networkOf, networkStock } from './network';
+import { findNetworks, networkOf, networkStock, totalStock } from './network';
 import { housing, recipeAt } from './recipe';
 import type { GameState, MarketOrder, Stock } from './state';
 
@@ -87,7 +87,9 @@ export function wants(s: GameState, fid: string): BuildingId[] {
   if (first !== 'food' && !(p.made[first] ?? 0)) want(nextFor(first, p));
   // Feed everyone, then grow.
   if ((p.made.food ?? 0) < foodNeed + (first === 'food' ? AI.foodToSell : 0) && freeCrew >= 1) want(nextFor('food', p));
-  if (f.population >= homes - 1 && (p.made.food ?? 0) >= foodNeed + 1) want('habitat');
+  // Births need everyone fed, from its farms or its stores, and free homes.
+  const fed = (p.made.food ?? 0) >= foodNeed || (totalStock(s, fid).food ?? 0) >= foodNeed * AI.foodSeasonsKept;
+  if (f.population >= homes - 1 && fed) want('habitat');
   if (freeCrew < 2) return out;
   if (spare(p, 'power') < AI.spareStart) want('generator');
   // Enough depots for what it sells.
@@ -130,7 +132,8 @@ export function place(
 ): GameState | null {
   const terrain = BUILDINGS[id].terrain;
   const f = s.factions[fid];
-  const net = findNetworks(s, fid).find((n) => n.tiles.has(f.capital)) ?? findNetworks(s, fid)[0];
+  const nets = opts.from ? [] : findNetworks(s, fid);
+  const net = nets.find((n) => n.tiles.has(f.capital)) ?? nets[0];
   if (!net && !opts.from) return null;
   const from = new Set(opts.from ?? net!.tiles);
   const budget = opts.budget ?? f.credits - reserveOf(s, fid);
@@ -181,7 +184,9 @@ function upgradeCandidates(s: GameState, fid: string): number[] {
 
 /** Whether a house has the credits to spare for mechanizing. */
 function wantsUpgrade(s: GameState, fid: string): number | null {
-  if (holdings(s, fid).length < AI.upgradeFromBuildings) return null;
+  // Short of hands, mechanizing is how it grows; otherwise only once it is established.
+  const crewBound = s.factions[fid].population <= colonyPlan(s, fid).crew;
+  if (holdings(s, fid).length < AI.upgradeFromBuildings && !crewBound) return null;
   const i = upgradeCandidates(s, fid)[0];
   if (i === undefined) return null;
   const cost = upgradeCost(s, i)!;
@@ -216,8 +221,9 @@ function wantedOrders(s: GameState, fid: string): Partial<Record<'alloy' | 'part
     const have = net ? (networkStock(s, net.buildings).parts ?? 0) : 0;
     out.parts = i !== null && have < parts ? { mode: 'buy', amount: parts } : { mode: 'hold', amount: 0 };
   }
-  // Surplus food is sold by every house, past a few seasons of meals.
-  out.food = { mode: 'sell', amount: Math.ceil(f.population * COLONISTS.foodPerColonist) * AI.foodSeasonsKept };
+  // Surplus food is sold by every house, past a few seasons of meals; a house that can't feed itself buys them.
+  const meals = Math.ceil(f.population * COLONISTS.foodPerColonist);
+  out.food = (p.made.food ?? 0) < meals ? { mode: 'buy', amount: meals * AI.foodSeasonsKept } : { mode: 'sell', amount: meals * AI.foodSeasonsKept };
   return out;
 }
 
@@ -265,10 +271,15 @@ function movesOn(state: GameState, fid: string): GameState {
   // Goods stranded behind full roads: a depot where they are.
   const stranded = strandedSite(s, fid);
   if (stranded) s = place(s, fid, 'depot', { from: stranded, maxRoad: 0, budget: s.factions[fid].credits - AI.reserve }) ?? s;
+  // Short of power, everything stalls: a generator comes first, from the troops' pay if need be.
+  if (spare(colonyPlan(s, fid), 'power') < 0) s = place(s, fid, 'generator', { budget: s.factions[fid].credits - AI.reserve }) ?? s;
   const blocked = new Set<BuildingId>();
   for (let tries = 0; tries < AI.buildsPerSeason; tries++) {
     let placed = false;
-    for (const id of wants(s, fid)) {
+    const power = spare(colonyPlan(s, fid), 'power');
+    for (const want of wants(s, fid)) {
+      // Power first for anything that would go without it.
+      const id = want !== 'generator' && power < (BUILDINGS[want].inputs.power ?? 0) ? 'generator' : want;
       if (blocked.has(id)) continue;
       const next = place(s, fid, id);
       if (next) {

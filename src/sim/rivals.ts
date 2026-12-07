@@ -1,5 +1,6 @@
 import { faction, holdings, newFaction, player } from './factions';
 import { claimStart } from './land';
+import { prepareLanding } from './mapgen';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { HOUSES, HOUSE_BY_ID } from '../data/houses';
 import { FACTIONS } from '../data/factions';
@@ -34,7 +35,7 @@ export function newRivals(state: GameState, rand: () => number) {
   for (const house of HOUSES) {
     let seat = -1;
     // Relax the spacing until a hex fits.
-    for (const [fromYou, fromOthers] of [[6, 5], [5, 4], [4, 3], [3, 2], [2, 1]]) {
+    for (const [fromYou, fromOthers] of [[12, 10], [9, 8], [6, 5], [4, 3], [2, 1]]) {
       const options = state.tiles.flatMap((t, i) => {
         const c = coord(i);
         if (t.terrain !== 'plains' || t.building || t.road || t.owner) return [];
@@ -53,6 +54,11 @@ export function newRivals(state: GameState, rand: () => number) {
     state.factions[house.id] = r;
     if (seat >= 0) {
       seats.push(seat);
+      // The same ground you landed on: open neighbours, rock and ice in reach.
+      const terrain = state.tiles.map((t) => t.terrain);
+      const held = (i: number) => !!(state.tiles[i].owner || state.tiles[i].building || state.tiles[i].road || state.tiles[i].terrain === 'forest');
+      prepareLanding(terrain, seat, width, height, held);
+      terrain.forEach((t, i) => (state.tiles[i].terrain = t));
       placeHolding(state, house.id, seat, 'hall');
       // Landed like you: the hall is its ship, with the same first buildings and stores.
       const around = neighbors(seat, width, height).filter((n) => !state.tiles[n].building && !state.tiles[n].road && !state.tiles[n].owner);

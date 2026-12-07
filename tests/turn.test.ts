@@ -19,9 +19,9 @@ function chain(population = 20): GameState {
 describe('building', () => {
   it('charges the cost and checks terrain and credits', () => {
     const s = blankState({ rock: [at(1, 1)], ice: [at(3, 3)], credits: 100 });
-    expect(build(s, at(2, 2), 'mine')).toEqual({ ok: false, error: 'Needs rock' });
-    expect(build(s, at(1, 1), 'generator')).toEqual({ ok: false, error: 'Needs plains' });
-    expect(build(s, at(2, 2), 'purifier')).toEqual({ ok: false, error: 'Needs ice' });
+    expect(build(s, at(2, 2), 'mine')).toEqual({ ok: false, error: 'Needs rock, crater or volcanic ground' });
+    expect(build(s, at(1, 1), 'generator')).toEqual({ ok: false, error: 'Needs plains, highlands, dust flats, tundra or volcanic ground' });
+    expect(build(s, at(2, 2), 'purifier')).toEqual({ ok: false, error: 'Needs ice, tundra or marsh' });
     expect(build(s, at(2, 2), 'smelter').ok).toBe(false);
     const r = build(s, at(1, 1), 'mine');
     expect(r.ok && player(r.state).credits).toBe(50);

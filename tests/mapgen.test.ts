@@ -1,3 +1,4 @@
+import { TERRAIN_IDS } from '../src/data/terrain';
 import { player } from '../src/sim/factions';
 import { describe, expect, it } from 'vitest';
 import { CONFIG } from '../src/data/config';
@@ -27,8 +28,8 @@ describe('map generation', () => {
     }
   });
 
-  it('uses all four terrain types, Weave forest included', () => {
-    const terrains = new Set(newGame(7).tiles.map((t) => t.terrain));
-    expect(terrains).toEqual(new Set(['plains', 'rock', 'ice', 'forest']));
+  it('uses every terrain type, Weave forest included', () => {
+    const terrains = new Set([1, 2, 3, 7].flatMap((seed) => newGame(seed).tiles.map((t) => t.terrain)));
+    expect(terrains).toEqual(new Set(TERRAIN_IDS));
   });
 });

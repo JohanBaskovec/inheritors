@@ -2,6 +2,7 @@ import { claimBlock, claimCost, claimPrice, claimsLand, holderName, releaseIfEmp
 import { houseEffects } from './family';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { CONFIG } from '../data/config';
+import { TERRAIN } from '../data/terrain';
 import { FACTIONS } from '../data/factions';
 import type { ResourceId } from '../data/resources';
 import { nextTier } from '../data/tiers';
@@ -70,7 +71,8 @@ export function canBuild(state: GameState, index: number, id: BuildingId, fid: s
   const land = landBlock(state, index, fid);
   if (land) return land;
   if (!def.terrain.includes(tile.terrain)) {
-    return `Needs ${def.terrain.join(' or ')}`;
+    const names = def.terrain.map((t) => TERRAIN[t].name.toLowerCase());
+    return `Needs ${names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}` : names[0]}`;
   }
   const cost = buildPrice(state, index, id, fid);
   if (state.factions[fid].credits < cost) return `Costs ${cost} credits, you have ${state.factions[fid].credits}`;

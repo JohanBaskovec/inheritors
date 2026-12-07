@@ -1,5 +1,6 @@
 import { BUILDINGS, type Amounts } from '../data/buildings';
 import { RESOURCE_IDS } from '../data/resources';
+import { TERRAIN } from '../data/terrain';
 import { TIERS } from '../data/tiers';
 import { neighbors } from './hex';
 import type { GameState } from './state';
@@ -14,7 +15,7 @@ export interface Recipe {
   pollution: number;
 }
 
-/** What a building on a tile needs and makes at its tier, with neighbour bonuses. */
+/** What a building on a tile needs and makes at its tier, with its ground and neighbour bonuses. */
 export function recipeAt(state: GameState, index: number): Recipe {
   const tile = state.tiles[index];
   const def = BUILDINGS[tile.building!];
@@ -24,10 +25,12 @@ export function recipeAt(state: GameState, index: number): Recipe {
   const inputs: Amounts = {};
   const outputs: Amounts = {};
   const bonus: Amounts = {};
+  // The ground helps or hinders: wind on the highlands, heat on volcanic ground.
+  const ground = TERRAIN[tile.terrain].yields?.[tile.building!] ?? {};
   for (const r of RESOURCE_IDS) {
     const need = def.inputs[r] ?? 0;
     if (need) inputs[r] = Math.round(need * (r === 'power' ? tier.power : tier.output));
-    const make = def.outputs[r] ?? 0;
+    const make = Math.max(0, (def.outputs[r] ?? 0) + (ground[r] ?? 0));
     if (make) outputs[r] = Math.round(make * tier.output);
   }
   if (tier.upkeepParts) inputs.parts = (inputs.parts ?? 0) + tier.upkeepParts;
