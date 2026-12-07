@@ -1,3 +1,4 @@
+import { agendaOf } from './temper';
 import type { HouseDef } from '../data/houses';
 import { houseDefs } from './houses';
 import { player } from './factions';
@@ -24,7 +25,8 @@ export function refreshOffers(state: GameState, rand: () => number): number {
   if (rand() >= CONTRACTS.offerChance + houseEffects(state).offerBonus) return 0;
   const house = pick(houseDefs(state), rand);
   // Favour the house's first wants.
-  const resource = house.wants[Math.min(Math.floor(rand() * rand() * house.wants.length), house.wants.length - 1)] as ResourceId;
+  const wants = agendaOf(state, house.id).wants;
+  const resource = wants[Math.min(Math.floor(rand() * rand() * wants.length), wants.length - 1)] as ResourceId;
   const kind: Contract['kind'] = rand() < CONTRACTS.supplyShare ? 'supply' : 'purchase';
   const amount = Math.round(between(CONTRACTS.amounts[resource], rand));
   const seasons = pick(CONTRACTS.durations, rand);

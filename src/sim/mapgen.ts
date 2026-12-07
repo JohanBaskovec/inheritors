@@ -14,7 +14,7 @@ import { newRivals } from './rivals';
 import { newFaction } from './factions';
 import { newClans } from './clans';
 import { newMystery } from './mystery';
-import { newFamily } from './dynasty';
+import { newFamily, randomFamily } from './dynasty';
 import { chronicle, fullName, head } from './family';
 import { rngNext, stateRand } from './rng';
 import { CONFIG } from '../data/config';
@@ -252,7 +252,7 @@ export function newGame(seed: number, factionId = 'house', setup: Setup = {}): G
   }
   newWeave(state);
   claimStart(state, playerId);
-  newFamily(state, rand, setup.family);
+  newFamily(state, rand, setup.family ?? randomFamily(rand, drawn.belief));
   newRivals(state, rand);
   newClans(state, rand);
   placeDeposits(state, Object.values(state.factions).map((f) => f.capital));

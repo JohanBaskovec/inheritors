@@ -7,7 +7,7 @@ import { POLITICS } from '../src/data/politics';
 import { build, canBuild, canUpgrade, setOrder } from '../src/sim/actions';
 import { councilSession, propose, tally } from '../src/sim/council';
 import { choiceBlocked, handleDeath, resolveEvent } from '../src/sim/events';
-import { houseEffects } from '../src/sim/family';
+import { findHeir, houseEffects } from '../src/sim/family';
 import { distance, toCoord } from '../src/sim/hex';
 import { recipeAt } from '../src/sim/recipe';
 import { createRng } from '../src/sim/rng';
@@ -43,13 +43,13 @@ describe('rival houses', () => {
     const s = classicGame(4);
     const r = rival(s, 'sato')!;
     const old = r.headId;
-    const heir = r.heirId;
+    const heir = findHeir(s, old!)!;
     rivalHead(s, 'sato')!.born = -400; // 100 years old
     s.houses.sato.opinion = 40;
     for (let k = 0; k < 40 && r.headId === old; k++) rivalSeason(s, createRng(k));
-    expect(r.headId).toBe(heir);
-    expect(s.houses.sato.opinion).toBeLessThanOrEqual(20);
-    expect(r.heirId).not.toBe(heir);
+    expect(r.headId).toBe(heir.id);
+    expect(s.houses.sato.opinion).toBeLessThanOrEqual(30);
+    expect(heir.household).toBe('sato');
   });
 
   test('influence grows each season, up to the cap', () => {

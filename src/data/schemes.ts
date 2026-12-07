@@ -1,5 +1,5 @@
-// Schemes against other houses. Odds rise with the skill of your head of
-// house and fall against a paranoid or cunning target.
+// Schemes against other houses. Odds rise with your head of house's intrigue
+// (diplomacy for gifts) and fall against a paranoid or cunning target.
 
 import type { SkillId } from './traits';
 
@@ -44,7 +44,7 @@ export const SCHEMES: SchemeDef[] = [
     influence: 8,
     success: 60,
     discovery: 25,
-    skill: 'diplomacy',
+    skill: 'intrigue',
     exposedOpinion: 15,
     exposedOthers: 0,
     exposedClaim: false,
@@ -57,7 +57,7 @@ export const SCHEMES: SchemeDef[] = [
     influence: 12,
     success: 55,
     discovery: 35,
-    skill: 'war',
+    skill: 'intrigue',
     exposedOpinion: 25,
     exposedOthers: 3,
     exposedClaim: true,
@@ -70,7 +70,7 @@ export const SCHEMES: SchemeDef[] = [
     influence: 25,
     success: 30,
     discovery: 50,
-    skill: 'war',
+    skill: 'intrigue',
     exposedOpinion: 50,
     exposedOthers: 10,
     exposedClaim: true,

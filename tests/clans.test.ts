@@ -122,7 +122,7 @@ describe('native clans', () => {
   test('an alliance needs a Touched voice and close friendship, and adds to the army', () => {
     const s = withVillage(CLANS.allyMin);
     expect(canAlly(s, s.clans[0])).toMatch(/Touched/);
-    s.characters.push({ ...structuredClone(newGame(1).characters[0]), id: 1, traits: ['touched'] });
+    s.characters.push({ ...structuredClone(newGame(1).characters[0]), id: 1, traits: ['touched'], household: s.playerId });
     player(s).headId = 1;
     expect(canAlly(s, s.clans[0])).toBeNull();
     const a = apply(s, (x) => ally(x, x.clans[0].id));

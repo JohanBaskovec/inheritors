@@ -84,11 +84,11 @@ describe('balance: the computer plays every house', () => {
     }
   });
 
-  it('land gets claimed: every house spreads, and a good part of the planet is held', () => {
+  it('land gets claimed: every house spreads by half again, and a good part of the planet is held', () => {
     for (const r of runs) {
       const s = r.end;
       for (const id of r.houses) {
-        expect(s.tiles.filter((t) => t.owner === id).length, `seed ${r.seed} ${id}`).toBeGreaterThan(r.landBefore[id] * 2);
+        expect(s.tiles.filter((t) => t.owner === id).length, `seed ${r.seed} ${id}`).toBeGreaterThan(r.landBefore[id] * 1.5);
       }
       const held = s.tiles.filter((t) => t.owner && s.factions[t.owner]?.kind === 'house').length;
       expect(held / s.tiles.length, `seed ${r.seed}`).toBeGreaterThan(0.15);

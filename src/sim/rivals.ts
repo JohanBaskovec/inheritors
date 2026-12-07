@@ -1,4 +1,4 @@
-import { houseDef, houseDefs } from './houses';
+import { houseDefs } from './houses';
 import { startingOrders } from './market';
 import { faction, holdings, newFaction, player } from './factions';
 import { claimStart } from './land';
@@ -8,32 +8,33 @@ import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { FACTIONS } from '../data/factions';
 import { LAW_EFFECTS } from '../data/laws';
 import { POLITICS } from '../data/politics';
-import { yearlyDeathChance } from './dynasty';
-import { ageOf, charById, chronicle, effectiveSkills, fullName, head } from './family';
+import { newFamily, randomFamily, rivalFamilySeason, succeed } from './dynasty';
+import { aggression } from './temper';
+import { charById, effectiveSkills, head } from './family';
 import { distance, neighbors, toCoord } from './hex';
-import { makePerson } from './people';
 import type { Character, Faction, GameState } from './state';
 
 const P = POLITICS.rivals;
 
-function addPerson(state: GameState, house: string, age: number, rand: () => number, parent?: Character): Character {
-  const c: Character = { ...makePerson(state, house, age, rand), id: state.nextCharId++ };
-  if (parent) c.parents = [parent.id];
-  state.characters.push(c);
-  return c;
-}
-
 /**
  * Seats the four rival houses on the map, away from the player's buildings
  * and each other. Each lands like you: a hall for its ship, the same first
- * buildings, colonists, credits and stores. Also gives each house a head and
- * an heir.
+ * buildings, colonists, credits and stores, and a founding family whose head
+ * holds the house's founding belief.
  */
 export function newRivals(state: GameState, rand: () => number) {
   const { width, height } = state;
   const coord = (i: number) => toCoord(i, width);
   const mine = state.tiles.flatMap((t, i) => (t.building || t.road ? [i] : []));
   const seats: number[] = [];
+  const openAround = (i: number) => {
+    const c = coord(i);
+    let n = 0;
+    state.tiles.forEach((t, k) => {
+      if (t.terrain !== 'forest' && !t.owner && distance(c, coord(k)) <= 4) n++;
+    });
+    return n;
+  };
   for (const house of houseDefs(state)) {
     let seat = -1;
     // Relax the spacing until a hex fits.
@@ -45,6 +46,8 @@ export function newRivals(state: GameState, rand: () => number) {
         if (distance(c, coord(player(state).capital)) < fromYou) return [];
         if (mine.some((m) => distance(c, coord(m)) < 3)) return [];
         if (seats.some((s) => distance(c, coord(s)) < fromOthers)) return [];
+        // Room to grow: not walled in by forest or someone else's land.
+        if (openAround(i) < P.openAroundSeat * (fromOthers >= 5 ? 1 : 0.5)) return [];
         return [i];
       });
       if (options.length) {
@@ -74,16 +77,13 @@ export function newRivals(state: GameState, rand: () => number) {
       state.tiles[seat].stock = { ...rules.startingStock };
       claimStart(state, house.id);
     }
-    const lead = addPerson(state, house.id, 35 + Math.floor(rand() * 26), rand);
-    const heir = addPerson(state, house.id, Math.max(4, ageOf(lead, state.turn) - 22 - Math.floor(rand() * 8)), rand, lead);
-    r.headId = lead.id;
-    r.heirId = heir.id;
+    newFamily(state, rand, randomFamily(rand, house.belief), house.id);
     r.credits = FACTIONS.house.startingCredits;
     r.population = FACTIONS.house.startingPopulation;
     r.influence = POLITICS.startingInfluence;
     r.orders = startingOrders();
     // Facing the Weave, they come down armed; among houses, they recruit as they grow.
-    const troops = Math.round(P.startingTroops + house.aggression * P.troopsPerAggression);
+    const troops = Math.round(P.startingTroops + aggression(state, house.id) * P.troopsPerAggression);
     r.army.troops = player(state).kind === 'weave' ? troops : Math.round(troops * P.landedTroopShare);
   }
 }
@@ -135,15 +135,7 @@ export function influenceIncome(state: GameState): number {
   return POLITICS.influenceBase + Math.floor(diplomacy / POLITICS.influencePerDiplomacy) + hallsHeld(state) * POLITICS.influencePerHall;
 }
 
-/** How much a house wants troops: its agenda and its head's temper. */
-export function aggression(state: GameState, houseId: string): number {
-  const h = rivalHead(state, houseId);
-  let a = houseDef(state, houseId).aggression;
-  for (const t of h?.traits ?? []) a += t === 'ruthless' || t === 'ambitious' ? 0.15 : t === 'kind' || t === 'content' ? -0.1 : 0;
-  return Math.max(0, Math.min(1, a));
-}
-
-/** Troops a house wants: its agenda and temper, growing with its colony. */
+/** Troops a house wants: its head's temper, growing with its colony. */
 export function troopTarget(state: GameState, houseId: string): number {
   const grown = Math.min(1, holdings(state, houseId).length / P.fullTroopsAt);
   return Math.round((P.startingTroops + aggression(state, houseId) * P.troopsPerAggression) * grown);
@@ -180,36 +172,16 @@ export function rivalSeason(state: GameState, rand: () => number): string[] {
       r.credits += n * P.troopCost;
     }
     if (r.scandal > 0) r.scandal -= 1;
-
-    const lead = charById(state, r.headId)!;
-    if (rand() < yearlyDeathChance(lead, ageOf(lead, state.turn)) / 4) {
-      news.push(killRivalHead(state, house.id, rand));
-    } else {
-      const heir = charById(state, r.heirId ?? null);
-      if (heir && heir.died === null && rand() < yearlyDeathChance(heir, ageOf(heir, state.turn)) / 4) {
-        heir.died = state.turn;
-        r.heirId = addPerson(state, house.id, Math.max(2, ageOf(lead, state.turn) - 24), rand, lead).id;
-      }
-    }
+    news.push(...rivalFamilySeason(state, house.id, rand));
   }
   const income = influenceIncome(state);
   player(state).influence = Math.min(POLITICS.maxInfluence, player(state).influence + income);
   return news;
 }
 
-/** The head of a rival house dies; the heir takes over and a new heir is named. Returns the news line. */
+/** The head of a rival house dies (by plot or by the Weave): the heir takes over. Returns the news line. */
 export function killRivalHead(state: GameState, houseId: string, rand: () => number): string {
-  const r = rival(state, houseId)!;
-  const house = houseDef(state, houseId);
-  const lead = charById(state, r.headId)!;
+  const lead = charById(state, rival(state, houseId)!.headId)!;
   lead.died = state.turn;
-  let heir = charById(state, r.heirId ?? null);
-  if (!heir || heir.died !== null) heir = addPerson(state, houseId, Math.max(18, ageOf(lead, state.turn) - 25), rand, lead);
-  r.headId = heir.id;
-  r.heirId = addPerson(state, houseId, Math.max(2, ageOf(heir, state.turn) - 22 - Math.floor(rand() * 8)), rand, heir).id;
-  const o = state.houses[houseId];
-  if (o) o.opinion = Math.round(o.opinion * P.opinionKeptOnSuccession);
-  const line = `${fullName(state, lead)} of ${house.name} died at ${ageOf(lead, state.turn)}. ${fullName(state, heir)} leads the house now.`;
-  chronicle(state, line);
-  return line;
+  return succeed(state, houseId, lead, rand);
 }

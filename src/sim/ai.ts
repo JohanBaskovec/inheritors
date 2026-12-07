@@ -1,4 +1,4 @@
-import { houseDef } from './houses';
+import { agendaOf } from './temper';
 import { RESOURCES, type ResourceId } from '../data/resources';
 import { sees, visible } from './fog';
 import { BUILDINGS, type BuildingId } from '../data/buildings';
@@ -73,7 +73,7 @@ function nextFor(product: Product, p: ReturnType<typeof colonyPlan>): BuildingId
 }
 
 export function focusOf(state: GameState, fid: string): Product[] {
-  return houseDef(state, fid)?.focus ?? ['alloy'];
+  return agendaOf(state, fid).focus;
 }
 
 /** Credits a house keeps back for its troops' pay. */

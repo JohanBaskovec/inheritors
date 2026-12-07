@@ -1,3 +1,4 @@
+import { agendaOf } from './temper';
 import { houseDef, houseDefs } from './houses';
 import { player } from './factions';
 import { lawPreference } from '../data/houses';
@@ -18,7 +19,7 @@ export function motionTitle(lawId: string, option: string): string {
 export function makeMotion(state: GameState, lawId: string, option: string, proposer: string, rand: () => number): CouncilMotion {
   const current = state.laws[lawId];
   const votes = houseDefs(state).filter((h) => rival(state, h.id)).map((h) => {
-    let score = (lawPreference(h, lawId, option) - lawPreference(h, lawId, current)) * 10 + Math.round(rand() * 8 - 4);
+    let score = (lawPreference(agendaOf(state, h.id), lawId, option) - lawPreference(agendaOf(state, h.id), lawId, current)) * 10 + Math.round(rand() * 8 - 4);
     if (proposer === 'player') score += Math.round((state.houses[h.id]?.opinion ?? 0) / 5);
     if (proposer === h.id) score = 100;
     return {
@@ -61,7 +62,7 @@ function choice(state: GameState, m: CouncilMotion, label: string, yours: 'for' 
         effects.push({ kind: 'opinion', houseId: h.id, amount: yours === 'for' ? POLITICS.opinionProposer : -POLITICS.opinionProposer });
         continue;
       }
-      const care = lawPreference(h, m.lawId, m.option) - lawPreference(h, m.lawId, current);
+      const care = lawPreference(agendaOf(state, h.id), m.lawId, m.option) - lawPreference(agendaOf(state, h.id), m.lawId, current);
       if (Math.abs(care) >= 2) {
         const withThem = (care > 0) === (yours === 'for');
         effects.push({ kind: 'opinion', houseId: h.id, amount: withThem ? POLITICS.opinionCares : -POLITICS.opinionCares });
@@ -104,11 +105,11 @@ function motionCard(state: GameState, m: CouncilMotion): PendingEvent {
 
 /** The change a house would most like to make, if any. */
 function wish(state: GameState, houseId: string): { lawId: string; option: string } | null {
-  const h = houseDef(state, houseId);
+  const h = agendaOf(state, houseId);
   let best: { lawId: string; option: string; gain: number } | null = null;
   for (const law of LAWS) {
     // The undying trouble the council only once someone has a robot body.
-    if (law.id === 'undying' && !state.characters.some((c) => c.family && c.fate === 'robot' && c.died === null)) continue;
+    if (law.id === 'undying' && !state.characters.some((c) => c.household === state.playerId && c.fate === 'robot' && c.died === null)) continue;
     const current = lawPreference(h, law.id, state.laws[law.id]);
     for (const o of law.options) {
       const gain = lawPreference(h, law.id, o.id) - current;

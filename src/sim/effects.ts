@@ -228,7 +228,7 @@ export function applyEffects(state: GameState, effects: Effect[]) {
         if (c && c.fate === 'robot') c.wear = Math.max(0, Math.min(100, (c.wear ?? 0) + e.amount));
         break;
       case 'head':
-        if (c && c.died === null && c.family) {
+        if (c && c.died === null && c.household === state.playerId) {
           player(state).headId = c.id;
           chronicle(state, `${fullName(state, c)} now leads the house.`);
         }
@@ -239,7 +239,7 @@ export function applyEffects(state: GameState, effects: Effect[]) {
         break;
       case 'marry':
         if (c && c.died === null && c.spouse === null) {
-          const spouse: Character = { ...structuredClone(e.spouse), id: state.nextCharId++, spouse: c.id, family: true };
+          const spouse: Character = { ...structuredClone(e.spouse), id: state.nextCharId++, spouse: c.id, household: c.household };
           state.characters.push(spouse);
           c.spouse = spouse.id;
           chronicle(state, `${fullName(state, c)} married ${fullName(state, spouse)}.`);

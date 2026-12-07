@@ -1,3 +1,4 @@
+import { agendaOf } from '../sim/temper';
 import { houseDef } from '../sim/houses';
 import { player } from '../sim/factions';
 import { rival } from '../sim/rivals';
@@ -424,7 +425,7 @@ function rivalView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
   const what = tile.road ? ROADS[tile.road].name.toLowerCase() : 'land';
   return [
     h('header', null, h('h2', null, def ? `${house.name}: ${def.name.toLowerCase()}` : `${house.name}: ${what}`), close),
-    h('p', { class: 'muted' }, `On ${TERRAIN[tile.terrain].name.toLowerCase()} · held by ${house.name}, ${house.agenda.toLowerCase()}.`),
+    h('p', { class: 'muted' }, `On ${TERRAIN[tile.terrain].name.toLowerCase()} · held by ${house.name}, ${agendaOf(state, house.id).name.toLowerCase()}.`),
     h('p', null, `Led by ${lead ? fullName(state, lead) : 'no one'}. Opinion of you: ${opinionWord(opinion)} (${signed(opinion)}).`),
     def
       ? h('p', { class: 'muted' }, holding?.kind === 'hall' ? 'The seat of the house. Taken in war, it houses colonists and brings influence.' : 'Taken in war, it becomes yours and runs like your own buildings.')

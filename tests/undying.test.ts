@@ -12,7 +12,7 @@ import type { GameState } from '../src/sim/state';
 import { commanders } from '../src/sim/war';
 import { isRobot, partsInStore, undying } from '../src/sim/undying';
 
-const byName = (s: GameState, name: string) => s.characters.find((c) => c.name === name && c.family)!;
+const byName = (s: GameState, name: string) => s.characters.find((c) => c.name === name && c.household === s.playerId)!;
 
 /** Mara dies rich, with parts in store, and the succession card is waiting. */
 function maraDies(undyingLaw = 'full'): GameState {

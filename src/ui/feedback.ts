@@ -113,8 +113,8 @@ export function diffCues(prev: GameState, next: GameState, focus: number | null)
   for (const c of next.characters) {
     const was = before.get(c.id);
     if (!was) {
-      if (c.family) sound('birth');
-    } else if (was.died === null && c.died !== null) {
+      if (c.household === next.playerId) sound('birth');
+    } else if (was.died === null && c.died !== null && c.household === next.playerId) {
       sound('death');
       heavy = true;
     } else if (was.fate !== 'robot' && c.fate === 'robot') {

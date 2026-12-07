@@ -11,12 +11,12 @@ import { createRng } from '../src/sim/rng';
 import type { GameState } from '../src/sim/state';
 import { endTurn } from '../src/sim/turn';
 
-const byName = (s: GameState, name: string) => s.characters.find((c) => c.name === name && c.family)!;
+const byName = (s: GameState, name: string) => s.characters.find((c) => c.name === name && c.household === s.playerId)!;
 
 describe('the family', () => {
   test('a new game starts with the founding family', () => {
     const s = classicGame(5);
-    expect(s.characters.filter((c) => c.family).map((c) => c.name)).toEqual(['Mara', 'Ilan', 'Tomas', 'Sela', 'Ivo']);
+    expect(s.characters.filter((c) => c.household === s.playerId).map((c) => c.name)).toEqual(['Mara', 'Ilan', 'Tomas', 'Sela', 'Ivo']);
     expect(head(s)!.name).toBe('Mara');
     expect(ageOf(byName(s, 'Mara'), 0)).toBe(44);
     expect(ageOf(byName(s, 'Tomas'), 0)).toBe(15);

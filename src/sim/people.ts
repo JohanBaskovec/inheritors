@@ -1,4 +1,5 @@
 import { DYNASTY } from '../data/dynasty';
+import { AGENDAS, TEMPER } from '../data/houses';
 import { NAMES } from '../data/names';
 import { RANDOM_TRAITS, SKILLS, TRAITS, type SkillId } from '../data/traits';
 import type { Character, Genes, GameState } from './state';
@@ -23,7 +24,7 @@ export function inheritGenes(a: Genes, b: Genes, rand: () => number): Genes {
 }
 
 function freeName(state: GameState, sex: 'f' | 'm', rand: () => number): string {
-  const taken = new Set(state.characters.filter((c) => c.family && c.died === null).map((c) => c.name));
+  const taken = new Set(state.characters.filter((c) => c.household && c.died === null).map((c) => c.name));
   const pool = NAMES[sex].filter((n) => !taken.has(n));
   const list = pool.length ? pool : NAMES[sex];
   return list[int(list.length, rand)];
@@ -34,7 +35,20 @@ export function addTrait(traits: string[], id: string) {
   if (!traits.includes(id) && !(opposite && traits.includes(opposite))) traits.push(id);
 }
 
-/** A newborn of two parents: inherited looks and some inherited traits. */
+/** A belief at random. */
+export function randomBelief(rand: () => number): string {
+  return AGENDAS[int(AGENDAS.length, rand)].id;
+}
+
+/** A child's belief: mostly the parent of the blood's, sometimes the other's, now and then their own. */
+export function inheritBelief(blood: Character, other: Character | undefined, rand: () => number): string {
+  const r = rand();
+  if (r < TEMPER.fromBlood && blood.belief) return blood.belief;
+  if (r < TEMPER.fromBlood + TEMPER.fromOther && other?.belief) return other.belief;
+  return randomBelief(rand);
+}
+
+/** A newborn of two parents: inherited looks, beliefs and some inherited traits. `a` is the parent of the blood. */
 export function makeChild(state: GameState, a: Character, b: Character, house: string, rand: () => number): Omit<Character, 'id'> {
   const sex = rand() < 0.5 ? 'f' : 'm';
   const traits: string[] = [];
@@ -54,7 +68,8 @@ export function makeChild(state: GameState, a: Character, b: Character, house: s
     skills,
     parents: [a.id, b.id],
     spouse: null,
-    family: true,
+    household: a.household ?? b.household,
+    belief: inheritBelief(a, b, rand),
     educated: false,
     genes: inheritGenes(a.genes, b.genes, rand),
   };
@@ -84,7 +99,8 @@ export function makeSuitor(state: GameState, forChar: Character, house: string, 
     skills,
     parents: [],
     spouse: null,
-    family: false,
+    household: null,
+    belief: randomBelief(rand),
     educated: true,
     genes: randomGenes(rand),
   };
@@ -110,7 +126,8 @@ export function makePerson(state: GameState, house: string, age: number, rand: (
     skills,
     parents: [],
     spouse: null,
-    family: false,
+    household: null,
+    belief: randomBelief(rand),
     educated: age >= DYNASTY.adultAge,
     genes: randomGenes(rand),
   };

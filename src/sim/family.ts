@@ -19,12 +19,18 @@ export function head(state: GameState): Character | undefined {
   return charById(state, player(state).headId);
 }
 
-export function livingFamily(state: GameState): Character[] {
-  return state.characters.filter((c) => c.family && c.died === null);
+/** Whether a character belongs to the player's household. */
+export function inFamily(state: GameState, c: Character): boolean {
+  return c.household === state.playerId;
 }
 
-export function advisors(state: GameState): Character[] {
-  return state.characters.filter((c) => c.family && c.fate === 'uploaded');
+/** The living members of a faction's household: yours unless another is named. */
+export function livingFamily(state: GameState, fid: string = state.playerId): Character[] {
+  return state.characters.filter((c) => c.household === fid && c.died === null);
+}
+
+export function advisors(state: GameState, fid: string = state.playerId): Character[] {
+  return state.characters.filter((c) => c.household === fid && c.fate === 'uploaded');
 }
 
 export function childrenOf(state: GameState, id: number): Character[] {
@@ -75,12 +81,12 @@ export interface HouseEffects {
 /** What the head of the house (helped by uploaded ancestors) does for the colony. */
 export function houseEffects(state: GameState, fid: string = state.playerId): HouseEffects {
   const h = charById(state, state.factions[fid]?.headId ?? null);
-  const skills = { industry: 0, trade: 0, diplomacy: 0, war: 0, science: 0 } as Record<SkillId, number>;
+  const skills = Object.fromEntries(SKILLS.map((s) => [s.id, 0])) as Record<SkillId, number>;
   let mood = 0;
   if (h && h.died === null) {
     Object.assign(skills, effectiveSkills(h));
     for (const t of h.traits) mood += TRAITS[t]?.mood ?? 0;
-    for (const a of fid === state.playerId ? advisors(state) : []) {
+    for (const a of advisors(state, fid)) {
       const as = effectiveSkills(a);
       for (const s of SKILLS) skills[s.id] += Math.floor(as[s.id] * (LAW_EFFECTS.advisorShare[state.laws.ai] ?? DYNASTY.advisorShare));
     }
@@ -104,9 +110,12 @@ export function houseEffects(state: GameState, fid: string = state.playerId): Ho
  * their siblings' lines, then anyone else of the house's blood.
  */
 export function findHeir(state: GameState, deceasedId: number): Character | null {
-  const blood = playerHouseId(state);
+  const dead = charById(state, deceasedId);
+  const household = dead?.household ?? state.playerId;
+  // Of the blood: born to the house (the house's id is its family name's).
+  const blood = household;
   // The undying inherit only where the law gives them full rights.
-  const alive = (c: Character) => c.died === null && c.family && (c.fate !== 'robot' || state.laws.undying === 'full');
+  const alive = (c: Character) => c.died === null && c.household === household && (c.fate !== 'robot' || state.laws.undying === 'full');
   const line = (id: number, seen: Set<number>): Character | null => {
     for (const child of childrenOf(state, id)) {
       if (seen.has(child.id)) continue;
@@ -120,7 +129,6 @@ export function findHeir(state: GameState, deceasedId: number): Character | null
   const seen = new Set<number>([deceasedId]);
   const direct = line(deceasedId, seen);
   if (direct) return direct;
-  const dead = charById(state, deceasedId);
   for (const p of dead?.parents ?? []) {
     const sibling = line(p, seen);
     if (sibling) return sibling;

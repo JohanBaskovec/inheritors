@@ -10,6 +10,8 @@ import type { GameState } from './state';
 export interface Founders {
   /** Your house's family name. */
   player: string;
+  /** What your founding head believes: an agenda none of the rivals' founders hold, while there are enough. */
+  belief: string;
   rivals: HouseDef[];
 }
 
@@ -31,24 +33,11 @@ export function founders(seed: number): Founders {
   const names = shuffled(HOUSE_NAMES);
   const agendas = shuffled(AGENDAS);
   const colors = shuffled(HOUSE_COLORS);
-  const within = ([lo, hi]: [number, number]) => Math.round((lo + rand() * (hi - lo)) * 100) / 100;
   const rivals = Array.from({ length: RIVAL_COUNT }, (_, k): HouseDef => {
     const name = names[k + 1];
-    const a = agendas[k % agendas.length];
-    return {
-      id: houseIdOf(name),
-      name: `House ${name}`,
-      color: colors[k % colors.length],
-      wants: [...a.wants],
-      agenda: a.name,
-      agendaText: a.text,
-      laws: a.laws,
-      aggression: within(a.aggression),
-      cunning: within(a.cunning),
-      focus: [...a.focus],
-    };
+    return { id: houseIdOf(name), name: `House ${name}`, color: colors[k % colors.length], belief: agendas[k % agendas.length].id };
   });
-  return { player: names[0], rivals };
+  return { player: names[0], belief: agendas[RIVAL_COUNT % agendas.length].id, rivals };
 }
 
 /** A house's id from its family name. */

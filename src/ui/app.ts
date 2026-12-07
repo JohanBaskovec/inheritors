@@ -1,3 +1,4 @@
+import { beliefOf, leader, temperAggression, temperCunning, temperWord } from '../sim/temper';
 import { player } from '../sim/factions';
 import { COLONISTS } from '../data/colonists';
 import { playerSeats, rivalSeats } from '../sim/rivals';
@@ -297,7 +298,7 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
       play(isWeave(state) ? 'heartbeat' : 'turn');
       vibrate(20);
     }
-    const died = state.characters.some((c) => c.family && c.died !== null && prev.characters.find((p) => p.id === c.id)?.died === null);
+    const died = state.characters.some((c) => c.household === state.playerId && c.died !== null && prev.characters.find((p) => p.id === c.id)?.died === null);
     if (died) setTimeout(() => play('death'), 500);
   }
 
@@ -409,7 +410,7 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
               'div',
               null,
               h('b', null, `${fullName(state, lead)}, ${ageOf(lead, state.turn)}`),
-              h('p', { class: 'muted' }, `Head of the house. ${traits(lead) ? `${traits(lead)[0].toUpperCase()}${traits(lead).slice(1)}; ` : ''}best at ${skills(lead)}.`),
+              h('p', { class: 'muted' }, `Head of the house. ${traits(lead) ? `${traits(lead)[0].toUpperCase()}${traits(lead).slice(1)}; ` : ''}best at ${skills(lead)}. Of the ${beliefOf(lead).name.toLowerCase()}: ${beliefOf(lead).text.charAt(0).toLowerCase()}${beliefOf(lead).text.slice(1)}`),
             ),
           ),
           h(
@@ -423,7 +424,11 @@ export function startApp(root: HTMLElement, saved: GameState | null, turnStart: 
           h(
             'ul',
             { class: 'plain' },
-            ...houseDefs(state).map((d) => h('li', null, h('b', { style: `color:${d.color}` }, d.name), ` · ${d.agenda}: ${d.agendaText.charAt(0).toLowerCase()}${d.agendaText.slice(1)}`)),
+            ...houseDefs(state).map((d) => {
+              const l = leader(state, d.id);
+              const a = beliefOf(l);
+              return h('li', null, h('b', { style: `color:${d.color}` }, d.name), ` · led by ${l ? `${l.name}, ${temperWord(temperAggression(l), temperCunning(l))}` : 'no one'} · ${a.name}: ${a.text.charAt(0).toLowerCase()}${a.text.slice(1)}`);
+            }),
           ),
           h('p', { class: 'muted' }, 'Reroll for another house, family, rivals and planet.'),
         ),

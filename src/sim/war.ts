@@ -13,7 +13,8 @@ import { handleDeath } from './events';
 import { ageOf, charById, chronicle, effectiveSkills, fullName, livingFamily } from './family';
 import { distance, toCoord } from './hex';
 import { totalStock } from './network';
-import { aggression, rival } from './rivals';
+import { rival } from './rivals';
+import { aggression } from './temper';
 import type { GameState, PendingEvent, War } from './state';
 
 const clone = (s: GameState) => structuredClone(s);

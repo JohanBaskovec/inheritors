@@ -108,7 +108,7 @@ describe('the mystery of the Weave', () => {
       x.spores.colony = MYSTERY.dreamSpores;
     });
     expect(s.mystery.ending).toBe('green_dream');
-    expect(s.characters.filter((c) => c.family && c.died === null).every((c) => c.traits.includes('touched'))).toBe(true);
+    expect(s.characters.filter((c) => c.household === s.playerId && c.died === null).every((c) => c.traits.includes('touched'))).toBe(true);
   });
 });
 

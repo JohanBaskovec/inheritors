@@ -1,3 +1,4 @@
+import { AGENDA_BY_ID } from '../src/data/houses';
 import { describe, expect, it } from 'vitest';
 import { DYNASTY } from '../src/data/dynasty';
 import { player } from '../src/sim/factions';
@@ -15,12 +16,8 @@ describe('a new campaign', () => {
       const ids = [houseIdOf(f.player), ...f.rivals.map((r) => r.id)];
       expect(new Set(ids).size).toBe(5);
       expect(new Set(f.rivals.map((r) => r.color)).size).toBe(4);
-      expect(new Set(f.rivals.map((r) => r.agenda)).size).toBe(4);
-      for (const r of f.rivals) {
-        expect(r.aggression).toBeGreaterThanOrEqual(0);
-        expect(r.aggression).toBeLessThanOrEqual(1);
-        expect(r.focus.length).toBeGreaterThan(0);
-      }
+      expect(new Set(f.rivals.map((r) => r.belief)).size).toBe(4);
+      for (const r of f.rivals) expect(AGENDA_BY_ID[r.belief]).toBeDefined();
     }
     const names = new Set(Array.from({ length: 10 }, (_, k) => founders(k + 1).player));
     expect(names.size).toBeGreaterThan(5);

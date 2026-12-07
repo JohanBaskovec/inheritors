@@ -1,3 +1,4 @@
+import { agendaOf } from '../sim/temper';
 import { houseDef } from '../sim/houses';
 import { holdings, player, rivalHouses } from '../sim/factions';
 // Screens for playing the Weave.
@@ -77,7 +78,7 @@ export function weaveHexPanel(ctx: Ctx, index: number, close: HTMLElement): HTML
     const lead = rivalHead(state, tile.owner);
     parts.push(
       h('header', null, h('h2', null, `${houseName(state, tile.owner)}: ${hold ? BUILDINGS[hold.kind].name.toLowerCase() : 'land'}`), close),
-      h('p', { class: 'muted' }, `${houseDef(state, tile.owner).agenda}, led by ${lead ? fullName(state, lead) : 'no one'}. ${standing(r)[0].toUpperCase()}${standing(r).slice(1)}.`),
+      h('p', { class: 'muted' }, `${agendaOf(state, tile.owner).name}, led by ${lead ? fullName(state, lead) : 'no one'}. ${standing(r)[0].toUpperCase()}${standing(r).slice(1)}.`),
       h('p', null, `Touched ${Math.round(r.touched ?? 0)}% · fear ${Math.round(r.fear ?? 0)} · trust ${Math.round(r.trust ?? 0)} · ${r.army.troops} troops.`),
       option(
         'Overgrow it',
@@ -163,7 +164,7 @@ export function newcomersView(state: GameState, apply: (r: ActionResult) => void
         'section',
         { class: 'panel weave' },
         h('div', { class: 'clan-head' }, h('b', { style: `color:${houseDef(state, id).color}` }, houseName(state, id)), h('span', { class: 'muted' }, standing(r))),
-        h('p', { class: 'muted' }, `${houseDef(state, id).agenda}${lead && !r.fled ? `, led by ${fullName(state, lead)}` : ''}. ${held.length} holdings, ${r.army.troops} troops.`),
+        h('p', { class: 'muted' }, `${agendaOf(state, id).name}${lead && !r.fled ? `, led by ${fullName(state, lead)}` : ''}. ${held.length} holdings, ${r.army.troops} troops.`),
         r.fled
           ? null
           : h('div', { class: 'stats' }, stat(`${Math.round(r.touched ?? 0)}%`, 'Touched'), stat(`${Math.round(r.fear ?? 0)}`, 'fear'), stat(`${Math.round(r.trust ?? 0)}`, 'trust'), stat(r.pact ? 'yes' : 'no', 'pact')),

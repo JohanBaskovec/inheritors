@@ -29,6 +29,8 @@ export const POLITICS = {
 
   rivals: {
     startingWealth: [1400, 2400] as [number, number],
+    /** Open, unforested hexes a seat needs within 4 (of 61), so it has room to grow. */
+    openAroundSeat: 30,
     startingTroops: 8,
     /** Extra starting and target troops at aggression 1. */
     troopsPerAggression: 12,

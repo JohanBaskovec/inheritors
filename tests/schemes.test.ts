@@ -6,7 +6,7 @@ import { EVENTS } from '../src/data/events';
 import { SCHEME_BY_ID } from '../src/data/schemes';
 import type { Effect } from '../src/sim/effects';
 import { queueEvent, resolveEvent } from '../src/sim/events';
-import { head } from '../src/sim/family';
+import { findHeir, head } from '../src/sim/family';
 import { createRng } from '../src/sim/rng';
 import { rivalHead, rivalSeats } from '../src/sim/rivals';
 import { canScheme, planScheme, schemeOdds } from '../src/sim/schemes';
@@ -45,7 +45,7 @@ describe('schemes', () => {
   test('a skilled head plots better; a paranoid target is harder', () => {
     const s = rich();
     const base = schemeOdds(s, 'sabotage', 'demir').success;
-    head(s)!.skills.war = 15;
+    head(s)!.skills.intrigue = 15;
     expect(schemeOdds(s, 'sabotage', 'demir').success).toBeGreaterThan(base);
     const skilled = schemeOdds(s, 'sabotage', 'demir').success;
     rivalHead(s, 'demir')!.traits = ['paranoid'];
@@ -86,7 +86,7 @@ describe('schemes', () => {
   test('an accident kills the head of a house', () => {
     const s = rich();
     const old = rival(s, 'lindqvist')!.headId;
-    const heir = rival(s, 'lindqvist')!.heirId;
+    const heir = findHeir(s, old!)!.id;
     const after = plotted(s, 'accident', 'lindqvist', true, false);
     expect(after.characters.find((c) => c.id === old)!.died).not.toBeNull();
     expect(rival(after, 'lindqvist')!.headId).toBe(heir);

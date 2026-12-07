@@ -1,3 +1,4 @@
+import { beliefOf } from '../sim/temper';
 import { houseDef } from '../sim/houses';
 import { player } from '../sim/factions';
 import { ROBOTS } from '../data/undying';
@@ -49,6 +50,7 @@ function subtitle(state: GameState, c: Character): string {
   const age = ageOf(c, c.died ?? state.turn);
   if (c.died !== null) return `${c.fate === 'uploaded' ? 'Uploaded mind' : 'Died'} at ${age}`;
   const bits = [c.fate === 'robot' ? `${age}, in a robot body` : `${age}`];
+  bits.push(beliefOf(c).name.toLowerCase());
   if (c.id === player(state).headId) bits.push('head of the house');
   const spouse = charById(state, c.spouse);
   if (spouse) bits.push(spouse.died === null ? `married to ${spouse.name}` : `widowed by ${spouse.name}`);
@@ -105,7 +107,7 @@ export function familyView(state: GameState, onOpen: (id: number) => void): HTML
     ),
   );
 
-  const dead = state.characters.filter((c) => c.family && c.died !== null).sort((a, b) => (b.died ?? 0) - (a.died ?? 0));
+  const dead = state.characters.filter((c) => c.household === state.playerId && c.died !== null).sort((a, b) => (b.died ?? 0) - (a.died ?? 0));
   if (dead.length) {
     sections.push(
       h(
@@ -161,7 +163,7 @@ export function characterCard(
   const kids = childrenOf(state, c.id);
   const house = c.house === playerHouseId(state) ? null : houseDef(state, c.house)?.name ?? (c.house === 'colony' ? 'the colony' : c.house);
   const matchError = c.died === null ? canSeekMatch(state, c.id) : 'gone';
-  const showMatch = c.died === null && c.family && matchError !== 'Already married' && matchError !== 'Too young to marry' && matchError !== 'Past the age of matches';
+  const showMatch = c.died === null && c.household === state.playerId && matchError !== 'Already married' && matchError !== 'Too young to marry' && matchError !== 'Past the age of matches';
   return h(
     'div',
     { class: 'card' },
@@ -174,6 +176,8 @@ export function characterCard(
         portrait(state, c, 96),
         h('div', null, h('h1', null, fullName(state, c)), h('p', { class: 'muted' }, subtitle(state, c)), house ? h('p', { class: 'muted' }, `Born to ${house}`) : null),
       ),
+      h('h3', null, 'Beliefs'),
+      h('p', null, h('b', null, beliefOf(c).name), h('span', { class: 'muted' }, ` · ${beliefOf(c).text}${c.id === state.factions[c.household ?? '']?.headId ? ' The house follows this belief while they lead it.' : ''}`)),
       h('h3', null, 'Traits'),
       c.traits.length
         ? h('ul', { class: 'plain' }, ...c.traits.map((t) => h('li', null, h('b', null, TRAITS[t].name), h('span', { class: 'muted' }, ` · ${TRAITS[t].description}`))))
@@ -184,7 +188,7 @@ export function characterCard(
       c.fate === 'robot' && c.died === null
         ? h('p', { class: 'muted' }, `Robot body, ${c.wear ?? 0}% worn. It takes ${ROBOTS.partsPerSeason} machine part a season; without parts it wears out ${ROBOTS.wearUnfed} times as fast, and fails at ${ROBOTS.failAt}%.`)
         : null,
-      c.family && c.died === null && c.fate !== 'robot' && !c.traits.includes('touched') ? h('p', { class: 'muted' }, `Spore exposure: ${Math.round(c.exposure ?? 0)}%. At 100% they become Touched.`) : null,
+      c.household === state.playerId && c.died === null && c.fate !== 'robot' && !c.traits.includes('touched') ? h('p', { class: 'muted' }, `Spore exposure: ${Math.round(c.exposure ?? 0)}%. At 100% they become Touched.`) : null,
       parents.length || spouse || kids.length ? h('h3', null, 'Family') : null,
       h(
         'div',

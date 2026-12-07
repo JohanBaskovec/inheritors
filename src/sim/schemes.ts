@@ -1,3 +1,4 @@
+import { cunning } from './temper';
 import { houseDef, houseDefs } from './houses';
 import { rival } from './rivals';
 import { player } from './factions';
@@ -19,7 +20,7 @@ export function schemeOdds(state: GameState, schemeId: string, houseId: string) 
   const skill = houseEffects(state).skills[s.skill];
   if (s.success >= 100) return { success: 100, discovery: 0, discoveryOnFailure: 0 };
   const target = rivalHead(state, houseId);
-  let success = s.success + skill * R.successPerSkill - houseDef(state, houseId).cunning * R.cunningTarget;
+  let success = s.success + skill * R.successPerSkill - cunning(state, houseId) * R.cunningTarget;
   if (target?.traits.includes('paranoid')) success -= R.paranoidTarget;
   const discovery = s.discovery - skill * R.discoveryPerSkill;
   return { success: clamp(success), discovery: clamp(discovery), discoveryOnFailure: clamp(discovery + R.discoveryOnFailure) };

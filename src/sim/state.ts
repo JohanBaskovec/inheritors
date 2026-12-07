@@ -9,7 +9,7 @@ import type { TierId } from '../data/tiers';
 import type { Seen } from './fog';
 import type { HouseDef } from '../data/houses';
 
-export const SAVE_VERSION = 20;
+export const SAVE_VERSION = 21;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -161,8 +161,10 @@ export interface Character {
   skills: Record<SkillId, number>;
   parents: number[];
   spouse: number | null;
-  /** Part of the player's household. */
-  family: boolean;
+  /** The faction whose household this person belongs to (born or married in), or null for outsiders. */
+  household: string | null;
+  /** An agenda id: what this person believes the colony should be. A house follows its head's. */
+  belief?: string;
   educated: boolean;
   /** What the guardian taught, once educated. */
   education?: string;
@@ -318,8 +320,6 @@ export interface Faction {
   capital: number;
   /** Head of the house; null only in tests without a family. */
   headId: number | null;
-  /** A rival house's named heir (your own heir follows succession rules). */
-  heirId?: number | null;
   army: Army;
   /** Standing market orders, by good. */
   orders: Partial<Record<ResourceId, MarketOrder>>;

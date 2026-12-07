@@ -1,3 +1,4 @@
+import { cunning } from '../sim/temper';
 import { houseDef, houseDefs } from '../sim/houses';
 import { player } from '../sim/factions';
 import { rival } from '../sim/rivals';
@@ -51,6 +52,7 @@ export const EDUCATION: { id: string; label: string; skill: SkillId; trait: stri
   { id: 'diplomat', label: 'A diplomat', skill: 'diplomacy', trait: 'charismatic' },
   { id: 'soldier', label: 'A soldier', skill: 'war', trait: 'ruthless' },
   { id: 'scholar', label: 'A scholar', skill: 'science', trait: 'brilliant' },
+  { id: 'spymaster', label: 'A spymaster', skill: 'intrigue', trait: 'paranoid' },
 ];
 export const EDUCATION_SKILL = 4;
 export const EDUCATION_TRAIT_PERCENT = 25;
@@ -604,7 +606,7 @@ export const EVENT_DEFS: EventDef[] = [
     weight: 2,
     pick(state, rand) {
       // Old uploads and worn robot bodies glitch more often.
-      const minds = state.characters.filter((x) => x.family && ((x.fate === 'uploaded' && state.laws.ai !== 'banned') || (x.fate === 'robot' && x.died === null)));
+      const minds = state.characters.filter((x) => x.household === state.playerId && ((x.fate === 'uploaded' && state.laws.ai !== 'banned') || (x.fate === 'robot' && x.died === null)));
       const weighted = minds.flatMap((x) => Array(1 + Math.floor((x.wear ?? 0) / 25)).fill(x));
       const c = pickOne(weighted, rand);
       return c ? { subjectId: c.id } : null;
@@ -769,7 +771,7 @@ function edgeBuildings(state: GameState, all = false): number[] {
 
 /** A house that dislikes you and is cunning enough to act on it. */
 function hostileSchemer(state: GameState, rand: () => number): EventContext | null {
-  const foes = houseDefs(state).filter((h) => rival(state, h.id) && (state.houses[h.id]?.opinion ?? 0) <= -20 && rand() < 0.4 + h.cunning);
+  const foes = houseDefs(state).filter((h) => rival(state, h.id) && (state.houses[h.id]?.opinion ?? 0) <= -20 && rand() < 0.4 + cunning(state, h.id));
   const h = pickOne(foes, rand);
   return h ? { houseId: h.id } : null;
 }

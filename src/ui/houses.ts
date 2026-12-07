@@ -19,7 +19,8 @@ import { WAR } from '../data/war';
 import { SPORES, WEAVE, sporeStage, weaveMood } from '../data/weave';
 import { canCommune, hearsWeave, maskCost, pactActive, voices } from '../sim/spores';
 import { forestCount, forestNeighbours, weaveHealth } from '../sim/weave';
-import { ageOf, charById, effectiveSkills, fullName, livingFamily } from '../sim/family';
+import { ageOf, charById, effectiveSkills, findHeir, fullName, livingFamily } from '../sim/family';
+import { agendaOf, aggression, beliefOf, cunning, temperWord } from '../sim/temper';
 import { influenceIncome, playerSeats, rival, rivalHead, rivalSeats } from '../sim/rivals';
 import { dateLabel, type GameState } from '../sim/state';
 import { h } from './dom';
@@ -211,7 +212,7 @@ export function housesView(state: GameState, actions: HouseActions): HTMLElement
             'span',
             { class: 'who' },
             h('b', { style: `color:${house.color}` }, house.name),
-            h('small', { class: 'muted' }, `${house.agenda} · ${plural(rivalSeats(state, house.id), 'seat')} · ${rival(state, house.id)!.army.troops} troops`),
+            h('small', { class: 'muted' }, `${agendaOf(state, house.id).name} · ${plural(rivalSeats(state, house.id), 'seat')} · ${rival(state, house.id)!.army.troops} troops`),
           ),
           h('span', { class: `traits ${o <= -10 ? 'down' : o >= 10 ? 'up' : 'muted'}` }, `${opinionWord(o)} ${signed(o)}`),
         );
@@ -244,8 +245,8 @@ function planetsPanel(state: GameState): HTMLElement {
 const plural = (n: number, w: string) => `${n} ${n === 1 ? w : `${w}s`}`;
 
 function supporters(state: GameState, lawId: string, option: string): string {
-  const fans = houseDefs(state).filter((x) => lawPreference(x, lawId, option) > 0).map((x) => x.name.replace('House ', ''));
-  const foes = houseDefs(state).filter((x) => lawPreference(x, lawId, option) < 0).map((x) => x.name.replace('House ', ''));
+  const fans = houseDefs(state).filter((x) => lawPreference(agendaOf(state, x.id), lawId, option) > 0).map((x) => x.name.replace('House ', ''));
+  const foes = houseDefs(state).filter((x) => lawPreference(agendaOf(state, x.id), lawId, option) < 0).map((x) => x.name.replace('House ', ''));
   return [fans.length ? `Backed by ${fans.join(', ')}.` : '', foes.length ? `Opposed by ${foes.join(', ')}.` : ''].join(' ');
 }
 
@@ -265,10 +266,12 @@ export function houseCard(state: GameState, houseId: string, actions: HouseActio
   const house = houseDef(state, houseId);
   const r = rival(state, houseId)!;
   const lead = charById(state, r.headId);
-  const heir = charById(state, r.heirId ?? null);
+  const heir = lead ? findHeir(state, lead.id) : null;
+  const agenda = agendaOf(state, houseId);
+  const kin = livingFamily(state, houseId).filter((c) => c.id !== lead?.id && c.id !== heir?.id).sort((a, b) => a.born - b.born);
   const o = state.houses[houseId]?.opinion ?? 0;
   const wants = LAWS.flatMap((law) =>
-    law.options.filter((op) => lawPreference(house, law.id, op.id) > 0).map((op) => `${law.name}: ${op.name.toLowerCase()}`),
+    law.options.filter((op) => lawPreference(agenda, law.id, op.id) > 0).map((op) => `${law.name}: ${op.name.toLowerCase()}`),
   );
   const contracts = state.contracts.filter((c) => c.houseId === houseId).length;
   const member = (c: typeof lead, role: string) =>
@@ -277,7 +280,7 @@ export function houseCard(state: GameState, houseId: string, actions: HouseActio
           'button',
           { class: 'person', onclick: () => actions.onOpenCharacter(c.id) },
           portrait(state, c, 48),
-          h('span', { class: 'who' }, h('b', null, fullName(state, c)), h('small', { class: 'muted' }, `${role} · ${ageOf(c, state.turn)}`)),
+          h('span', { class: 'who' }, h('b', null, fullName(state, c)), h('small', { class: 'muted' }, `${role} · ${ageOf(c, state.turn)} · ${beliefOf(c).name.toLowerCase()}`)),
           h('span', { class: 'traits muted' }, c.traits.map((t) => TRAITS[t]?.name ?? t).join(', ')),
         )
       : null;
@@ -288,7 +291,7 @@ export function houseCard(state: GameState, houseId: string, actions: HouseActio
       'div',
       { class: 'body' },
       h('h1', { style: `color:${house.color}` }, house.name),
-      h('p', { class: 'muted' }, `${house.agenda}. ${house.agendaText}`),
+      h('p', { class: 'muted' }, `${agenda.name}, as its head is: ${agenda.text.charAt(0).toLowerCase()}${agenda.text.slice(1)} Under ${lead?.name ?? 'its head'} the house is ${temperWord(aggression(state, houseId), cunning(state, houseId))}.`),
       h(
         'div',
         { class: 'stats' },
@@ -307,10 +310,10 @@ export function houseCard(state: GameState, houseId: string, actions: HouseActio
       ),
       h('p', { class: 'muted' }, colonyLine(r)),
       h('h3', null, 'Family'),
-      h('div', { class: 'people' }, member(lead, 'Head of the house'), member(heir, 'Heir')),
+      h('div', { class: 'people' }, member(lead, 'Head of the house'), member(heir ?? undefined, 'Heir'), ...kin.map((c) => member(c, c.id === lead?.spouse ? 'Spouse of the head' : c.house === houseId && c.parents.length ? 'Of the blood' : 'Married in'))),
       h('h3', null, 'Wants'),
       wants.length ? h('ul', { class: 'plain' }, ...wants.map((w) => h('li', null, w))) : h('p', null, 'Nothing in particular.'),
-      h('p', { class: 'muted' }, `Trades in ${house.wants.join(', ')}. ${contracts ? `${plural(contracts, 'contract')} with you.` : 'No contracts with you.'}`),
+      h('p', { class: 'muted' }, `Trades in ${agenda.wants.join(', ')}. ${contracts ? `${plural(contracts, 'contract')} with you.` : 'No contracts with you.'}`),
       state.claims.includes(houseId) ? h('div', { class: 'status ok' }, `You hold a claim on ${house.name}: a just cause for war.`) : null,
       state.grievances.includes(houseId) ? h('div', { class: 'status warn' }, `${house.name} holds a claim on you.`) : null,
       h('h3', null, 'War'),

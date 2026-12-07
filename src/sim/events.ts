@@ -1,3 +1,5 @@
+import { affinity, leader } from './temper';
+import { TEMPER } from '../data/houses';
 import { houseDefs } from './houses';
 import { player } from './factions';
 import { ROBOTS } from '../data/undying';
@@ -42,7 +44,11 @@ function reactions(state: GameState, heir: Character): { houseId: string; delta:
   let base = Math.round((s.diplomacy - 5) / 2);
   const mods: Record<string, number> = { kind: 4, charismatic: 3, generous: 2, ruthless: -4, paranoid: -3, greedy: -2 };
   for (const t of heir.traits) base += mods[t] ?? 0;
-  return houseDefs(state).map((h, k) => ({ houseId: h.id, delta: base + ((heir.id + k) % 3) - 1 }));
+  // Each house also weighs the new head's beliefs against its own head's.
+  return houseDefs(state).map((h, k) => {
+    const lean = affinity(heir.belief, leader(state, h.id)?.belief);
+    return { houseId: h.id, delta: base + ((heir.id + k) % 3) - 1 + (lean > 0 ? TEMPER.sharedBelief : lean < 0 ? TEMPER.opposedBelief : 0) };
+  });
 }
 
 function fateEvent(state: GameState, c: Character, succession?: PendingEvent['succession']): PendingEvent {
@@ -142,7 +148,7 @@ export function resolveEvent(state: GameState, eventId: number, choice: number):
   const next = structuredClone(state);
   const event = next.events.find((x) => x.id === eventId)!;
   next.events = next.events.filter((x) => x.id !== eventId);
-  const aliveBefore = new Set(next.characters.filter((c) => c.family && c.died === null).map((c) => c.id));
+  const aliveBefore = new Set(next.characters.filter((c) => c.household === next.playerId && c.died === null).map((c) => c.id));
   applyEffects(next, event.choices[choice].effects);
   for (const c of next.characters) {
     if (aliveBefore.has(c.id) && c.died !== null) handleDeath(next, c);
@@ -153,7 +159,7 @@ export function resolveEvent(state: GameState, eventId: number, choice: number):
 /** Why a match can't be sought for this character now, or null. */
 export function canSeekMatch(state: GameState, charId: number): string | null {
   const c = charById(state, charId);
-  if (!c || c.died !== null || !c.family) return 'Not a living member of the family';
+  if (!c || c.died !== null || c.household !== state.playerId) return 'Not a living member of the family';
   if (c.spouse !== null && charById(state, c.spouse)?.died === null) return 'Already married';
   const age = ageOf(c, state.turn);
   if (age < 18) return 'Too young to marry';
