@@ -887,6 +887,14 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
       if (st && !st.running) drawWarning(x, y, problemOf(st));
     }
 
+    // The Weave's organs, owned by no house.
+    for (let i = 0; i < s.tiles.length; i++) {
+      const b = s.tiles[i].building;
+      if (!b || s.tiles[i].owner || !ORGANS.has(b)) continue;
+      const { x, y } = center(i);
+      drawGlyph(b, x, y, COLORS.teal);
+    }
+
     // Rival holdings, in each house's colours.
     for (const f of Object.values(s.factions)) {
       if (f.id === s.playerId) continue;

@@ -71,7 +71,7 @@ export function blankState(
     truces: {},
     federation: ['varga'],
     relations: {},
-    weave: { attitude: 0, memory: 0, initialForests: 0, lastChange: 0, pactUntil: 0, communedTurn: -99 },
+    weave: { attitude: 0, memory: 0, initialForests: 0, lastChange: 0, pactUntil: 0, communedTurn: -99, biomass: 0, spores: 0, regard: {}, pacts: {}, touched: {}, calledTurn: -99 },
     spores: { colony: 0, touched: 0, masks: false, familyMasks: false },
     clans: [],
     mystery: { chapter: 0, since: 0, path: null, heart: null, ending: null, endingTurn: null },

@@ -1,5 +1,5 @@
 import { player } from './factions';
-import { WEAVE } from '../data/weave';
+import { ORGANS, WEAVE } from '../data/weave';
 import type { ActionResult } from './actions';
 import { chronicle } from './family';
 import { breakPact } from './spores';
@@ -54,7 +54,7 @@ export function plantForests(state: GameState, threshold = WEAVE.forestThreshold
 }
 
 export function newWeave(state: GameState, threshold?: number) {
-  state.weave = { attitude: 0, memory: 0, initialForests: plantForests(state, threshold), lastChange: 0, pactUntil: 0, communedTurn: -99 };
+  state.weave = { attitude: 0, memory: 0, initialForests: plantForests(state, threshold), lastChange: 0, pactUntil: 0, communedTurn: -99, biomass: 0, spores: 0, regard: {}, pacts: {}, touched: {}, calledTurn: -99 };
 }
 
 export function forestCount(state: GameState): number {
@@ -83,7 +83,7 @@ export function forestNeighbours(state: GameState): number[] {
 export function canClear(state: GameState, index: number, burn: boolean): string | null {
   const t = state.tiles[index];
   if (t.terrain !== 'forest') return 'Not forest';
-  if (t.building) return 'Remove the building first';
+  if (t.building && !ORGANS.includes(t.building)) return 'Remove the building first';
   const village = villageBlock(state, index);
   if (village) return village;
   if (state.mystery?.heart === index && !state.mystery.ending) return 'The heart of the Weave is not cut down with axes';
@@ -99,12 +99,20 @@ export function clearForest(state: GameState, index: number, burn: boolean): Act
   const next = structuredClone(state);
   breakPact(next);
   clansHearClearing(next, index);
+  const organ = next.tiles[index].building;
   next.tiles[index].terrain = 'plains';
+  next.tiles[index].building = null;
   player(next).credits -= burn ? WEAVE.burnCost : WEAVE.clearCost;
-  hurt(next, burn ? WEAVE.burnHarm : WEAVE.clearHarm);
+  // Cutting down one of its organs hurts it twice over.
+  hurt(next, (burn ? WEAVE.burnHarm : WEAVE.clearHarm) * (organ ? 2 : 1));
   if (burn) player(next).pollution += WEAVE.burnPollution;
   if (burn && next.weave.memory - WEAVE.burnHarm < 1) chronicle(next, 'Your house burned the Weave for the first time.');
   return { ok: true, state: next };
+}
+
+/** A season's harm from a house's pollution and its buildings at the forest's edge. */
+export function seasonHarm(pollution: number, edge: number): number {
+  return Math.min(WEAVE.maxPollutionHarm, pollution * WEAVE.harmPerPollution) + Math.min(WEAVE.maxEdgeHarm, edge * WEAVE.harmPerNeighbour);
 }
 
 /**
@@ -117,7 +125,7 @@ export function weaveSeason(state: GameState, pollution: number, rand: () => num
   if (weaveDead(state)) return news;
   const w = state.weave;
   const before = w.attitude;
-  const harm = pollution * WEAVE.harmPerPollution + forestNeighbours(state).length * WEAVE.harmPerNeighbour;
+  const harm = seasonHarm(pollution, forestNeighbours(state).length);
   const health = weaveHealth(state);
   hurt(state, harm + (health < WEAVE.desperateHealth ? WEAVE.desperateHarm : 0));
   if (w.attitude < WEAVE.calmCap) w.attitude = Math.min(WEAVE.calmCap, w.attitude + WEAVE.calm);

@@ -237,7 +237,7 @@ export function newGame(seed: number, factionId = 'house', setup: Setup = {}): G
     truces: {},
     federation: [],
     relations: {},
-    weave: { attitude: 0, memory: 0, initialForests: 1, lastChange: 0, pactUntil: 0, communedTurn: -99 },
+    weave: { attitude: 0, memory: 0, initialForests: 1, lastChange: 0, pactUntil: 0, communedTurn: -99, biomass: 0, spores: 0, regard: {}, pacts: {}, touched: {}, calledTurn: -99 },
     spores: { colony: 0, touched: 0, masks: false, familyMasks: false },
     clans: [],
     mystery: newMystery(),

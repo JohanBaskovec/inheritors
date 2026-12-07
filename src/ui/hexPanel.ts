@@ -38,8 +38,9 @@ import { networkOf, networkStock } from '../sim/network';
 import { rivalHead } from '../sim/rivals';
 import { besiege, canBesiege, fieldStrength, warWith } from '../sim/war';
 import { WAR } from '../data/war';
-import { WEAVE } from '../data/weave';
+import { WEAVE, WEAVE_AI } from '../data/weave';
 import { buildingHarm, canClear, clearForest, forestNeighbours } from '../sim/weave';
+import { isOrgan } from '../sim/weaveAI';
 import { recipeAt } from '../sim/recipe';
 import { forecast, produce, type NetSeason } from '../sim/forecast';
 import { neighbors } from '../sim/hex';
@@ -454,6 +455,28 @@ function siege(ctx: Ctx, index: number): Node {
   );
 }
 
+/** What each of the Weave's organs does, seen from a house. */
+const ORGAN_TEXT: Record<string, string> = {
+  spore_tower: `A tall stalk shedding spores. Colonists within ${WEAVE_AI.towerRadius} hexes breathe them, and the Weave earns spores to spend on storms and whispers.`,
+  digester: 'Curled stalks that break down the forest floor into biomass for the Weave to grow with.',
+  den: `A maw in the roots where creatures grow. With dens within ${WEAVE_AI.denRadius} hexes, the Weave's creatures can overgrow holdings at the forest's edge. Houses that cut the forest next to one lose troops.`,
+};
+
+/** One of the Weave's organs, on its forest. */
+function organView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
+  const state = ctx.state();
+  const def = BUILDINGS[state.tiles[index].building!];
+  return [
+    h('header', null, h('h2', null, def.name), close),
+    h('p', { class: 'muted' }, `An organ of the Weave, grown on its forest. ${ORGAN_TEXT[def.id] ?? ''}`),
+    h('h3', null, 'Forest'),
+    optionButton('Cut it down', `${WEAVE.clearCost} cr`, 'Clear the hex to plains and kill the organ. The Weave feels it twice over.', canClear(state, index, false), () =>
+      ctx.apply(clearForest(state, index, false)),
+    ),
+    optionButton('Burn it', `${WEAVE.burnCost} cr`, 'Cheap and quick, and the Weave never forgets it.', canClear(state, index, true), () => ctx.apply(clearForest(state, index, true))),
+  ];
+}
+
 /** A hex nobody of yours has seen. */
 function unknownView(close: HTMLElement): Node[] {
   return [
@@ -488,6 +511,6 @@ export function hexPanel(ctx: Ctx, index: number, onClose: () => void): HTMLElem
   const sight = sightOf(ctx.state(), index, ctx.state().playerId);
   if (sight !== 'visible') return h('div', { class: 'sheet' }, ...(sight === 'unknown' ? unknownView(close) : rememberedView(ctx, index, close)));
   const tile = ctx.state().tiles[index];
-  const view = tile.owner && tile.owner !== ctx.state().playerId && houseDef(ctx.state(), tile.owner) ? rivalView : clanAt(ctx.state(), index) ? villageView : tile.building ? buildingView : emptyView;
+  const view = tile.owner && tile.owner !== ctx.state().playerId && houseDef(ctx.state(), tile.owner) ? rivalView : clanAt(ctx.state(), index) ? villageView : isOrgan(tile.building) && !tile.owner ? organView : tile.building ? buildingView : emptyView;
   return h('div', { class: 'sheet' }, ...view(ctx, index, close));
 }

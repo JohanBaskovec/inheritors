@@ -3,10 +3,10 @@ import { BUILDINGS } from '../data/buildings';
 import { CLANS } from '../data/clans';
 import { hiredWorkers } from './clans';
 import { weaveDead } from './mystery';
-import { SPORES, weaveMood } from '../data/weave';
+import { SPORES, WEAVE_AI, weaveMood } from '../data/weave';
 import type { ActionResult } from './actions';
 import { ageOf, chronicle, fullName, livingFamily } from './family';
-import { neighbors } from './hex';
+import { distance, neighbors, toCoord } from './hex';
 import { recipeAt } from './recipe';
 import { stateRand } from './rng';
 import type { Character, EventChoice, GameState } from './state';
@@ -22,8 +22,17 @@ export function exposureGain(state: GameState): number {
     if (t.building === 'harvester') gain += crew * SPORES.perHarvesterCrew;
     else if (crew && neighbors(i, state.width, state.height).some((n) => state.tiles[n].terrain === 'forest')) gain += crew * SPORES.perEdgeCrew;
   });
+  gain += towerExposure(state);
   // Hired Vael take the forest jobs; the spores are nothing new to them.
   return Math.max(0, gain - hiredWorkers(state) * CLANS.sporesPerHired);
+}
+
+/** The Weave's spore towers near your holdings, in the house campaign. */
+export function towerExposure(state: GameState): number {
+  if (player(state).kind === 'weave') return 0;
+  const held = state.tiles.flatMap((t, i) => (t.owner === state.playerId && t.building ? [toCoord(i, state.width)] : []));
+  const towers = state.tiles.filter((t, i) => t.building === 'spore_tower' && !t.owner && held.some((h) => distance(h, toCoord(i, state.width)) <= WEAVE_AI.towerRadius)).length;
+  return Math.min(WEAVE_AI.towersPerHouse, towers) * WEAVE_AI.towerExposure;
 }
 
 export function maskCost(state: GameState): number {
@@ -112,6 +121,12 @@ export function commune(state: GameState): ActionResult {
   const error = canCommune(state);
   if (error) return { ok: false, error };
   const next = structuredClone(state);
+  communionCard(next);
+  return { ok: true, state: next };
+}
+
+/** Puts a communion card on the table, through the first Touched voice; `opening` when the Weave called. */
+export function communionCard(next: GameState, opening?: string) {
   const voice = voices(next)[0];
   next.weave.communedTurn = next.turn;
   const w = next.weave;
@@ -156,11 +171,10 @@ export function commune(state: GameState): ActionResult {
     id: next.nextEventId++,
     defId: 'commune',
     title: 'Communion',
-    text: `${voice.name}, ${ageOf(voice, next.turn)}, sinks into the spores. The Weave is ${weaveMood(w.attitude)} (${Math.round(w.attitude)}), its forest at ${weaveHealth(next)}%. It ${memory}.`,
+    text: `${opening ? `${opening} ` : ''}${voice.name}, ${ageOf(voice, next.turn)}, sinks into the spores. The Weave is ${weaveMood(w.attitude)} (${Math.round(w.attitude)}), its forest at ${weaveHealth(next)}%. It ${memory}.`,
     subjectId: voice.id,
     choices,
   });
-  return { ok: true, state: next };
 }
 
 /** Breaking the pact of the green. */

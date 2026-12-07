@@ -1,6 +1,6 @@
 import { canLeave, isMember, members, rejoinBlocked } from '../sim/federation';
 import { houseDef, houseDefs } from '../sim/houses';
-import { explored } from '../sim/fog';
+import { explored, fogged } from '../sim/fog';
 import { holdings, player } from '../sim/factions';
 import { RESOURCES } from '../data/resources';
 import type { Faction } from '../sim/state';
@@ -18,7 +18,8 @@ import { canBuildDrones, canDeclareWar, canRecruit, commanders, fieldStrength, f
 import { opinion } from '../sim/relations';
 import { BUILDINGS } from '../data/buildings';
 import { WAR } from '../data/war';
-import { SPORES, WEAVE, sporeStage, weaveMood } from '../data/weave';
+import { SPORES, WEAVE, WEAVE_AI, sporeStage, weaveMood } from '../data/weave';
+import { isOrgan, weavePact, weaveRegard } from '../sim/weaveAI';
 import { canCommune, hearsWeave, maskCost, pactActive, voices } from '../sim/spores';
 import { forestCount, forestNeighbours, weaveHealth } from '../sim/weave';
 import { ageOf, charById, effectiveSkills, findHeir, fullName, livingFamily } from '../sim/family';
@@ -626,7 +627,35 @@ function weavePanel(state: GameState, actions: HouseActions): HTMLElement {
         ? `It is one mind, and it never forgets. Through the Touched you hear it plainly: it holds ${Math.round(w.memory)} harms against your house.`
         : 'It is one mind, and it never forgets what your house has done. Without the Touched, you read its mood only from the outside.',
     ),
+    ...weaveTurnSection(state),
     ...sporesSection(state, actions),
     ...mysterySection(state),
   );
+}
+
+/** The Weave's own year: what it does, what you have seen of its organs, and how it regards the other houses. */
+function weaveTurnSection(state: GameState): HTMLElement[] {
+  const seen = fogged(state).tiles.filter((t) => isOrgan(t.building) && !t.owner);
+  const count = (id: string) => seen.filter((t) => t.building === id).length;
+  const others = Object.values(state.factions).filter((f) => f.kind === 'house' && f.id !== state.playerId && !f.gone);
+  const pacts = others.filter((f) => weavePact(state, f.id));
+  return [
+    h('h3', null, 'Its year'),
+    h(
+      'p',
+      { class: 'muted' },
+      `Each spring the Weave takes its turn, as a house does. It grows forest and organs with biomass, and spends spores on storms and whispers. It sees what touches its forest. A house it hates (${signed(WEAVE_AI.stormAt)} or worse) gets spore storms. Below ${signed(WEAVE_AI.overgrowAt)}, its creatures overgrow that house's works at the forest's edge, though never its seat or its homes. Houses it likes (${signed(WEAVE_AI.whisperAt)} or better) hear its whispers and receive its gifts. It calls you to communion when it has something to say.`,
+    ),
+    h(
+      'p',
+      null,
+      seen.length
+        ? `Organs you have seen: ${count('spore_tower')} spore towers, ${count('digester')} digesting stalks, ${count('den')} creature dens.`
+        : 'You have seen none of its organs yet.',
+      pacts.length ? ` Bound by pacts with it: ${pacts.map((f) => f.name).join(', ')}.` : '',
+    ),
+    hearsWeave(state)
+      ? h('p', null, `The Touched say it is ${others.map((f) => `${weaveMood(weaveRegard(state, f.id))} toward ${f.name}`).join(', ')}.`)
+      : h('p', { class: 'muted' }, 'Without the Touched, you can only guess how it regards the other houses.'),
+  ];
 }

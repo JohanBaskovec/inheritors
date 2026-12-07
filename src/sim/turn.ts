@@ -7,6 +7,7 @@ import { WAR } from '../data/war';
 import { councilSession } from './council';
 import { warSeason } from './war';
 import { weaveSeason } from './weave';
+import { weaveAISeason } from './weaveAI';
 import { sporeSeason } from './spores';
 import { clanSeason } from './clans';
 import { mysterySeason } from './mystery';
@@ -79,7 +80,7 @@ export function endTurn(state: GameState): GameState {
   report.influence = player(next).influence - influenceBefore;
   if (!next.gameOver) report.war = warSeason(next, rand);
   relationsSeason(next);
-  report.weave = [...weaveSeason(next, report.pollution, rand), ...sporeSeason(next, rand)];
+  report.weave = [...weaveSeason(next, report.pollution, rand), ...weaveAISeason(next, rand), ...sporeSeason(next, rand)];
   report.clans = clanSeason(next, rand);
   if (!next.gameOver) report.weave.push(...mysterySeason(next, rand));
   report.creditsAfter = player(next).credits;

@@ -10,7 +10,7 @@ import type { TierId } from '../data/tiers';
 import type { Seen } from './fog';
 import type { HouseDef } from '../data/houses';
 
-export const SAVE_VERSION = 26;
+export const SAVE_VERSION = 27;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -264,6 +264,17 @@ export interface WeaveState {
   pactUntil: number;
   /** Turn of the last communion. */
   communedTurn: number;
+  /** The house campaign: its stores, spent on its own year's moves. */
+  biomass: number;
+  spores: number;
+  /** How it regards each computer-run house, −100 to 100 (yours is `attitude`). */
+  regard: Record<string, number>;
+  /** Pacts with computer-run houses: the turn each runs out. */
+  pacts: Record<string, number>;
+  /** How Touched each house's colonists are, 0 to 100. */
+  touched: Record<string, number>;
+  /** The turn it last called you to communion. */
+  calledTurn: number;
 }
 
 /** A native clan and its village. */

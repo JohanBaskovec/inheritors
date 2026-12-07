@@ -54,7 +54,7 @@ export function clanOpinion(c: Clan, state: GameState, fid: string): number {
   return fid === state.playerId ? c.opinion : (c.relations[fid] ?? 0);
 }
 
-function shiftClan(state: GameState, c: Clan, fid: string, delta: number) {
+export function shiftClan(state: GameState, c: Clan, fid: string, delta: number) {
   if (fid === state.playerId) c.opinion = clamp(c.opinion + delta);
   else c.relations[fid] = clamp((c.relations[fid] ?? 0) + delta);
 }
