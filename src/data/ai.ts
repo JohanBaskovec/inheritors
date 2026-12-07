@@ -33,4 +33,11 @@ export const AI = {
   outpostAt: 5,
   /** Credits it keeps beyond an outpost's price before building one. */
   outpostMargin: 100,
+  /** Known rich ground is worth this many hexes of road (and poor ground costs as many). */
+  richWorth: 2,
+  /** It surveys one hex a season within this many hexes of its land, keeping this much to spare. */
+  surveyReach: 3,
+  surveyMargin: 150,
+  /** Credits it keeps beyond an extractor's price before building one. */
+  extractorMargin: 100,
 };

@@ -10,6 +10,10 @@ import { ROADS, type RoadId } from '../data/transport';
 import { networkOf, networkStock } from './network';
 import type { GameState, MarketOrder } from './state';
 import { villageBlock } from './clans';
+import { DEPOSITS } from '../data/deposits';
+import { knows, rareGood, reveal, surveyArea } from './deposits';
+import { chronicle } from './family';
+import { distance, toCoord } from './hex';
 
 export type ActionResult = { ok: true; state: GameState } | { ok: false; error: string };
 
@@ -30,7 +34,11 @@ export function inPlaceActions<T>(fn: () => T): T {
   }
 }
 
+/** Counts actions taken, so the computer can tell when what it worked out about a state is stale. */
+export let actionCount = 0;
+
 function clone(state: GameState): GameState {
+  actionCount++;
   return inPlace ? state : structuredClone(state);
 }
 
@@ -74,6 +82,9 @@ export function canBuild(state: GameState, index: number, id: BuildingId, fid: s
     const names = def.terrain.map((t) => TERRAIN[t].name.toLowerCase());
     return `Needs ${names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}` : names[0]}`;
   }
+  if (def.deposit) {
+    if (!rareGood(state, index) || !knows(state, index, fid)) return 'Needs a surveyed rare deposit';
+  }
   const cost = buildPrice(state, index, id, fid);
   if (state.factions[fid].credits < cost) return `Costs ${cost} credits, you have ${state.factions[fid].credits}`;
   return null;
@@ -89,6 +100,8 @@ export function build(state: GameState, index: number, id: BuildingId, fid: stri
   tile.tier = 'manual';
   tile.road = null;
   tile.owner = fid;
+  // Building on it shows what the ground is like.
+  reveal(next, fid, [index]);
   next.factions[fid].credits -= buildCost(state, id, fid);
   next.factions[fid].builtThisTurn.push(id);
   return { ok: true, state: next };
@@ -214,6 +227,58 @@ export function demolish(state: GameState, index: number, fid: string = state.pl
     t.road = null;
   }
   releaseIfEmpty(next, index);
+  return { ok: true, state: next };
+}
+
+/** Why a faction can't survey a hex, or null if it can. */
+export function canSurvey(state: GameState, index: number, fid: string = state.playerId): string | null {
+  if (!claimsLand(state, fid)) return 'Your faction does not survey';
+  if (surveyArea(state, index).every((i) => knows(state, i, fid))) return 'Already surveyed';
+  if (state.factions[fid].credits < DEPOSITS.surveyCost) return `Costs ${DEPOSITS.surveyCost} credits, you have ${state.factions[fid].credits}`;
+  return null;
+}
+
+/** Surveys a hex and the hexes around it: their richness and any rare finds become known. */
+export function survey(state: GameState, index: number, fid: string = state.playerId): ActionResult {
+  const error = canSurvey(state, index, fid);
+  if (error) return { ok: false, error };
+  const next = clone(state);
+  next.factions[fid].credits -= DEPOSITS.surveyCost;
+  reveal(next, fid, surveyArea(next, index));
+  return { ok: true, state: next };
+}
+
+/** Why a faction can't salvage a hex, or null if it can. */
+export function canSalvage(state: GameState, index: number, fid: string = state.playerId): string | null {
+  const t = state.tiles[index];
+  if (t.rare !== 'wreck' || !knows(state, index, fid)) return 'No known wreck here';
+  if (t.owner !== fid) return 'Claim the land first';
+  if (state.factions[fid].credits < DEPOSITS.salvageCost) return `Costs ${DEPOSITS.salvageCost} credits, you have ${state.factions[fid].credits}`;
+  return null;
+}
+
+/**
+ * Strips a wreck, once: credits and machine parts, stored at the nearest of
+ * your buildings, and a page of its story in the chronicle.
+ */
+export function salvage(state: GameState, index: number, fid: string = state.playerId): ActionResult {
+  const error = canSalvage(state, index, fid);
+  if (error) return { ok: false, error };
+  const next = clone(state);
+  const f = next.factions[fid];
+  delete next.tiles[index].rare;
+  f.credits += DEPOSITS.salvageCredits - DEPOSITS.salvageCost;
+  const at = toCoord(index, next.width);
+  const store = next.tiles
+    .map((_, i) => i)
+    .filter((i) => next.tiles[i].building && next.tiles[i].owner === fid)
+    .sort((a, b) => distance(at, toCoord(a, next.width)) - distance(at, toCoord(b, next.width)) || a - b)[0];
+  if (store !== undefined) next.tiles[store].stock.parts = (next.tiles[store].stock.parts ?? 0) + DEPOSITS.salvageParts;
+  if (fid === next.playerId) {
+    const lore = DEPOSITS.wreckLore;
+    const n = (f.salvaged = (f.salvaged ?? 0) + 1);
+    chronicle(next, `Salvage crews stripped a wreck from a lost expedition. ${lore[(n - 1) % lore.length]}`);
+  }
   return { ok: true, state: next };
 }
 

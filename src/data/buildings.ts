@@ -11,6 +11,7 @@ export type BuildingId =
   | 'habitat'
   | 'depot'
   | 'outpost'
+  | 'extractor'
   | 'hall'
   | 'harvester'
   | 'biolab'
@@ -38,6 +39,8 @@ export interface BuildingDef {
   tradeCapacity?: number;
   /** Extra output per neighbouring building of a kind, up to a maximum. */
   bonus?: { neighbor: BuildingId; perNeighbor: Amounts; max: number };
+  /** Must stand on a rare deposit, whose goods it makes. */
+  deposit?: boolean;
   /** Whether automation tiers apply. */
   upgradable: boolean;
   description: string;
@@ -173,6 +176,18 @@ export const BUILDING_LIST: BuildingDef[] = [
     outputs: {},
     upgradable: false,
     description: 'A claim office far from home. Land near it is priced from here instead of from your capital.',
+  },
+  {
+    id: 'extractor',
+    name: 'Extractor',
+    cost: 200,
+    terrain: ['plains', 'highlands', 'dust', 'marsh', 'tundra', 'volcanic', 'crater', 'rock', 'ice'],
+    crew: 2,
+    inputs: { power: 3 },
+    outputs: {},
+    upgradable: true,
+    deposit: true,
+    description: 'Works a surveyed rare deposit: crystal, helium-3 or rare earths, 2 a season.',
   },
   {
     id: 'hall',

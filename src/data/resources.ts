@@ -1,6 +1,6 @@
 // Goods and their properties. Balance numbers live here, not in code.
 
-export type ResourceId = 'power' | 'ore' | 'alloy' | 'parts' | 'water' | 'food' | 'biomass' | 'medicine';
+export type ResourceId = 'power' | 'ore' | 'alloy' | 'parts' | 'water' | 'food' | 'biomass' | 'medicine' | 'crystal' | 'helium3' | 'rare_earths';
 
 export interface ResourceDef {
   id: ResourceId;
@@ -24,6 +24,10 @@ export const RESOURCES: Record<ResourceId, ResourceDef> = {
   food: { id: 'food', name: 'Food', storable: true, market: { basePrice: 12, volume: 40 } },
   biomass: { id: 'biomass', name: 'Biomass', storable: true, market: { basePrice: 14, volume: 20 } },
   medicine: { id: 'medicine', name: 'Medicine', storable: true, market: { basePrice: 70, volume: 12 } },
+  // Rare goods: they will feed high-tier goods and rockets; for now they sell well.
+  crystal: { id: 'crystal', name: 'Crystal', storable: true, market: { basePrice: 160, volume: 6 } },
+  helium3: { id: 'helium3', name: 'Helium-3', storable: true, market: { basePrice: 130, volume: 6 } },
+  rare_earths: { id: 'rare_earths', name: 'Rare earths', storable: true, market: { basePrice: 100, volume: 8 } },
 };
 
 export const RESOURCE_IDS = Object.keys(RESOURCES) as ResourceId[];

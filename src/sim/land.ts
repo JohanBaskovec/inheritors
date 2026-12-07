@@ -2,6 +2,7 @@ import { FACTIONS } from '../data/factions';
 import { HOUSE_BY_ID } from '../data/houses';
 import { LAND } from '../data/land';
 import { villageBlock } from './clans';
+import { reveal } from './deposits';
 import { distance, neighbors, toCoord } from './hex';
 import type { GameState } from './state';
 
@@ -35,11 +36,10 @@ export function centres(state: GameState, fid: string): number[] {
   return out;
 }
 
-/** Hexes from a tile to the faction's nearest centre. */
-export function centreDistance(state: GameState, index: number, fid: string): number {
+/** Hexes from a tile to the faction's nearest centre. Pass `from` (its centres) when asking about many hexes. */
+export function centreDistance(state: GameState, index: number, fid: string, from = centres(state, fid)): number {
   const at = toCoord(index, state.width);
-  const c = centres(state, fid);
-  return c.length ? Math.min(...c.map((i) => distance(at, toCoord(i, state.width)))) : 0;
+  return from.length ? Math.min(...from.map((i) => distance(at, toCoord(i, state.width)))) : 0;
 }
 
 /** What a hex costs to claim. */
@@ -86,6 +86,8 @@ export function claimStart(state: GameState, fid: string) {
     if (t.owner || t.terrain === 'forest' || villageBlock(state, i)) return;
     if (distance(at, toCoord(i, state.width)) <= LAND.startRadius) t.owner = fid;
   });
+  // The ships surveyed where they came down.
+  reveal(state, fid, state.tiles.flatMap((_, i) => (distance(at, toCoord(i, state.width)) <= LAND.startRadius ? [i] : [])));
 }
 
 /** Lets go of a hex with nothing left on it, for factions that hold land only by standing on it. */

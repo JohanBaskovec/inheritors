@@ -10,6 +10,10 @@ import { TIERS, nextTier } from '../data/tiers';
 import {
   build,
   buildPrice,
+  canSalvage,
+  canSurvey,
+  salvage,
+  survey,
   buildRoad,
   canClaim,
   claim,
@@ -47,6 +51,8 @@ import { opinionWord } from './houses';
 import { clanCard } from './clans';
 import { clanAt } from '../sim/clans';
 import { LAND } from '../data/land';
+import { DEPOSITS, type Richness } from '../data/deposits';
+import { knows, rareGood } from '../sim/deposits';
 import { centreDistance, claimCost, claimPrice, claimsLand } from '../sim/land';
 
 /** One line on what a building type needs and makes, at the manual tier. */
@@ -88,7 +94,11 @@ function needsView(state: GameState, index: number, id: BuildingId): Node {
   const nets = joinedNets(state, index);
   const spare = (r: string) => nets.reduce((sum, ns) => sum + ns.flow.total(r as never), 0);
   // The season as it would be with this building standing here.
-  const tiles = state.tiles.map((t, i) => (i === index ? { ...t, building: id, tier: 'manual' as const, stock: {} } : t));
+  // Ground you haven't surveyed is reckoned as ordinary.
+  const known = knows(state, index, state.playerId);
+  const tiles = state.tiles.map((t, i) =>
+    i === index ? { ...t, building: id, tier: 'manual' as const, stock: {}, rich: known ? t.rich : undefined, rare: known ? t.rare : undefined } : t,
+  );
   const after = produce({ ...state, tiles });
   const recipe = recipeAt({ ...state, tiles }, index);
   const bits: (Node | string)[] = [];
@@ -215,6 +225,7 @@ function buildingView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
   if (Object.keys(recipe.inputs).length) facts.push(`Uses ${amounts(recipe.inputs)} per season`);
   if (Object.keys(recipe.outputs).length) facts.push(`Makes ${amounts(recipe.outputs)} per season`);
   parts.push(h('p', null, facts.join(' · ') || 'No upkeep.'));
+  if (DEPOSITS.appliesTo.includes(def.id) && knows(state, index, state.playerId) && tile.rich) parts.push(h('p', { class: tile.rich === 'rich' ? 'amber' : 'muted' }, richnessLine(tile.rich)));
   const harm = buildingHarm(state, index);
   if (harm > 0) parts.push(h('p', { class: 'teal' }, `Troubles the Weave: −${Math.round(harm * 100) / 100} attitude a season${forestNeighbours(state).includes(index) ? ' (it stands at the forest edge)' : ''}.`));
   if (Object.keys(recipe.bonus).length) {
@@ -288,11 +299,13 @@ function emptyView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
   const faction = FACTIONS[player(state).kind];
   const land = landSection(ctx, index);
   if (land) parts.push(land);
+  const ground = groundSection(ctx, index);
+  if (ground) parts.push(ground);
   // On open land the price includes the claim.
   const withClaim = claimCost(state, index, state.playerId) ? ' with the land' : '';
   const options = faction.buildable
     .map((id) => BUILDINGS[id])
-    .filter((def) => def.terrain.includes(tile.terrain))
+    .filter((def) => def.terrain.includes(tile.terrain) && (!def.deposit || (rareGood(state, index) && knows(state, index, state.playerId))))
     .map((def) =>
       optionButton(def.name, `${buildPrice(state, index, def.id)} cr${withClaim}`, needsView(state, index, def.id), canBuild(state, index, def.id), () =>
         ctx.apply(build(state, index, def.id)),
@@ -317,6 +330,53 @@ function emptyView(ctx: Ctx, index: number, close: HTMLElement): Node[] {
   }
   if (options.length) parts.push(h('h3', null, 'Build'), h('div', { class: 'options' }, ...options));
   return parts;
+}
+
+/** What you know of the ground: its richness and any rare find, or a Survey button; Salvage for a wreck. */
+function groundSection(ctx: Ctx, index: number): Node | null {
+  const state = ctx.state();
+  if (!claimsLand(state, state.playerId)) return null;
+  const tile = state.tiles[index];
+  if (tile.terrain === 'forest') return null;
+  const parts: (Node | null)[] = [h('h3', null, 'Ground')];
+  if (!knows(state, index, state.playerId)) {
+    parts.push(
+      optionButton(
+        'Survey',
+        `${DEPOSITS.surveyCost} cr`,
+        'Find out how rich the ground is here and around it, and whether anything rare lies under it.',
+        canSurvey(state, index),
+        () => ctx.apply(survey(state, index)),
+      ),
+    );
+    return h('div', null, ...parts);
+  }
+  parts.push(h('p', null, richnessLine(tile.rich)));
+  if (tile.rare) {
+    const def = DEPOSITS.rare[tile.rare];
+    parts.push(h('p', { class: 'amber' }, `${def.name}: ${def.description}`));
+    if (tile.rare === 'wreck') {
+      parts.push(
+        optionButton(
+          'Salvage the wreck',
+          `${DEPOSITS.salvageCost} cr`,
+          `Strip it once: ${DEPOSITS.salvageCredits} credits and ${DEPOSITS.salvageParts} machine parts, and whatever its log still tells.`,
+          canSalvage(state, index),
+          () => ctx.apply(salvage(state, index)),
+        ),
+      );
+    } else if (!tile.building) {
+      parts.push(h('p', { class: 'muted' }, `An extractor here would make ${DEPOSITS.extractorOutput} ${def.name.toLowerCase()} a season (more on rich ground).`));
+    }
+  }
+  return h('div', null, ...parts);
+}
+
+export function richnessLine(rich: Richness | undefined): string {
+  const pct = (f: number) => Math.round(Math.abs(f - 1) * 100);
+  if (rich === 'rich') return `Rich ground: mines, purifiers, farms and extractors here make ${pct(DEPOSITS.richness.rich)}% more.`;
+  if (rich === 'poor') return `Poor ground: mines, purifiers, farms and extractors here make ${pct(DEPOSITS.richness.poor)}% less.`;
+  return 'Ordinary ground.';
 }
 
 /** Whose land a hex is, and the claim button if it is open land you could take. */

@@ -1,9 +1,11 @@
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
   // Relative paths so the build works on GitHub Pages under /inheritors/ and anywhere else.
   base: './',
+  // The simulation tests play whole games on the big map; CI machines are slower than a laptop.
+  test: { testTimeout: 120000 },
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',

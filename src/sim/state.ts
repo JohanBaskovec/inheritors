@@ -1,3 +1,4 @@
+import type { RareId, Richness } from '../data/deposits';
 import type { BuildingId } from '../data/buildings';
 import type { ResourceId } from '../data/resources';
 import type { TerrainId } from '../data/terrain';
@@ -6,7 +7,7 @@ import type { SkillId } from '../data/traits';
 import type { Effect } from './effects';
 import type { TierId } from '../data/tiers';
 
-export const SAVE_VERSION = 16;
+export const SAVE_VERSION = 17;
 
 export type Stock = Partial<Record<ResourceId, number>>;
 
@@ -19,6 +20,12 @@ export interface Tile {
   owner: string | null;
   /** Switched off by the player: no crew, no inputs, no output. */
   paused?: boolean;
+  /** How rich the ground is for mines, purifiers and farms; normal if absent. Hidden until surveyed. */
+  rich?: Richness;
+  /** A rare deposit or a wreck, hidden until surveyed. */
+  rare?: RareId;
+  /** Factions that have surveyed this hex. */
+  surveyed?: string[];
   /**
    * Goods stored on this tile. Each site (group of touching buildings) keeps
    * its leftovers on its first building.
@@ -293,6 +300,8 @@ export interface Faction {
   lastReport: SeasonReport | null;
   /** Seasons left of a scandal that costs council seats. */
   scandal: number;
+  /** Wrecks salvaged, to tell their stories in turn. */
+  salvaged?: number;
   /** Playing the Weave: how Touched its colonists are (0–100), how much it fears and trusts the Weave, and how it ended. */
   touched?: number;
   fear?: number;

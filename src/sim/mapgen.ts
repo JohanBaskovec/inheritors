@@ -1,5 +1,6 @@
 import { WEAVE_PLAY } from '../data/weavePlay';
 import { claimStart } from './land';
+import { placeDeposits } from './deposits';
 import { setupWeave } from './weavePlay';
 import { newWeave } from './weave';
 import { defaultLaws } from '../data/laws';
@@ -209,6 +210,7 @@ export function newGame(seed: number, factionId = 'house'): GameState {
     newWeave(state, WEAVE_PLAY.forestThreshold);
     newRivals(state, rand);
     newClans(state, rand);
+    placeDeposits(state, Object.values(state.factions).map((f) => f.capital));
     setupWeave(state);
     chronicle(state, 'Ships came down out of the sky, and strangers began to cut the forest.');
     return state;
@@ -218,6 +220,7 @@ export function newGame(seed: number, factionId = 'house'): GameState {
   newFamily(state, rand);
   newRivals(state, rand);
   newClans(state, rand);
+  placeDeposits(state, Object.values(state.factions).map((f) => f.capital));
   chronicle(state, `${fullName(state, head(state)!)} brought the house down to the surface.`);
   return state;
 }

@@ -134,5 +134,5 @@ describe('Weave balance', () => {
     expect(passiveWins).toBeLessThanOrEqual(3);
     expect(activeWins).toBeGreaterThanOrEqual(6);
     expect(activeLosses).toBeLessThanOrEqual(3);
-  }, 60000);
+  });
 });

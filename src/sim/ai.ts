@@ -5,11 +5,13 @@ import { HOUSE_BY_ID, type Product } from '../data/houses';
 import { AI } from '../data/ai';
 import { POLITICS } from '../data/politics';
 import { ROADS } from '../data/transport';
-import { build, buildCost, buildRoad, canUpgrade, inPlaceActions, roadCost, setOrder, upgrade, upgradeCost, upgradeRoad, type ActionResult } from './actions';
+import { actionCount, build, buildCost, buildRoad, canUpgrade, claim, inPlaceActions, roadCost, salvage, setOrder, survey, upgrade, upgradeCost, upgradeRoad, type ActionResult } from './actions';
 import { villageBlock } from './clans';
 import { neighbors } from './hex';
 import { holdings } from './factions';
-import { centreDistance, claimCost } from './land';
+import { centreDistance, centres, claimCost, claimPrice } from './land';
+import { DEPOSITS } from '../data/deposits';
+import { knows, rareGood } from './deposits';
 import { tradePrice } from './market';
 import { findNetworks, networkOf, networkStock, totalStock } from './network';
 import { housing, recipeAt } from './recipe';
@@ -23,8 +25,21 @@ import type { GameState, MarketOrder, Stock } from './state';
  * the lines of production its agenda favours.
  */
 
-/** What a faction's buildings would make and use if every one ran, and the crew they need. */
-export function colonyPlan(s: GameState, fid: string) {
+type Plan = { made: Stock; used: Stock; crew: number; trade: number };
+const plans = new WeakMap<GameState, Map<string, { at: number; plan: Plan }>>();
+
+/** What a faction's buildings would make and use if every one ran, and the crew they need. Kept until the next action. */
+export function colonyPlan(s: GameState, fid: string): Plan {
+  let byFaction = plans.get(s);
+  if (!byFaction) plans.set(s, (byFaction = new Map()));
+  const known = byFaction.get(fid);
+  if (known && known.at === actionCount) return known.plan;
+  const plan = workOutPlan(s, fid);
+  byFaction.set(fid, { at: actionCount, plan });
+  return plan;
+}
+
+function workOutPlan(s: GameState, fid: string): Plan {
   const made: Stock = {};
   const used: Stock = {};
   let crew = 0;
@@ -95,6 +110,9 @@ export function wants(s: GameState, fid: string): BuildingId[] {
   // Enough depots for what it sells.
   const selling = (p.made.alloy ?? 0) - (p.used.alloy ?? 0) + (p.made.parts ?? 0) + Math.max(0, spare(p, 'food') - foodNeed);
   if (selling > p.trade) want('depot');
+  // A rare deposit it has found, in reach: worked before anything else grows.
+  const deposit = s.tiles.some((t, i) => !t.building && rareGood(s, i) !== null && knows(s, i, fid) && (!t.owner || t.owner === fid));
+  if (deposit && f.credits >= reserveOf(s, fid) + buildCost(s, 'extractor', fid) + AI.extractorMargin && inReach(s, fid, 'extractor')) want('extractor');
   // Grow its products in turn, the one it has least of first; food if nothing else fits.
   const amount = (x: Product) => (x === 'food' ? spare(p, 'food') - foodNeed : (p.made[x] ?? 0) * (x === 'parts' ? AI.partsWeight : 1));
   for (const x of [...focus].sort((a, b) => amount(a) - amount(b))) want(nextFor(x, p));
@@ -118,11 +136,19 @@ export function decide(s: GameState, fid: string): BuildingId | null {
   return wants(s, fid)[0] ?? null;
 }
 
+/** How a hex suits a building, as hexes of road it is worth: known rich ground counts for, known poor ground against. */
+function groundValue(s: GameState, i: number, id: BuildingId, fid: string): number {
+  const t = s.tiles[i];
+  if (!DEPOSITS.appliesTo.includes(id) || !t.rich || !knows(s, i, fid)) return 0;
+  return t.rich === 'rich' ? AI.richWorth : -AI.richWorth;
+}
+
 /**
  * Builds a building next to the faction's main network, laying roads toward
- * the terrain it needs, claiming the land on the way. Searches outward over
+ * the ground it needs, claiming the land on the way. Searches outward over
  * its own empty land and open land it may claim: it never passes through
- * another faction's hexes, villages or forest.
+ * another faction's hexes, villages or forest. Of the hexes that fit, it
+ * takes the nearest, unless known rich ground lies a little farther.
  */
 export function place(
   s: GameState,
@@ -130,7 +156,7 @@ export function place(
   id: BuildingId,
   opts: { from?: number[]; maxRoad?: number; budget?: number; probe?: boolean } = {},
 ): GameState | null {
-  const terrain = BUILDINGS[id].terrain;
+  const def = BUILDINGS[id];
   const f = s.factions[fid];
   const nets = opts.from ? [] : findNetworks(s, fid);
   const net = nets.find((n) => n.tiles.has(f.capital)) ?? nets[0];
@@ -138,39 +164,53 @@ export function place(
   const from = new Set(opts.from ?? net!.tiles);
   const budget = opts.budget ?? f.credits - reserveOf(s, fid);
   const maxRoad = opts.maxRoad ?? AI.maxRoad;
+  const fits = (n: number) => def.terrain.includes(s.tiles[n].terrain) && (!def.deposit || (rareGood(s, n) !== null && knows(s, n, fid)));
   const prev = new Map<number, number>();
+  const roads = new Map<number, number>();
   const queue = [...from];
   const seen = new Set(from);
+  let best = -1;
+  let bestScore = -Infinity;
+  let nearest = Infinity;
   for (let q = 0; q < queue.length; q++) {
     const i = queue[q];
+    const here = from.has(i) ? -1 : roads.get(i)!;
+    // Past the nearest fit by more than rich ground is worth: stop looking.
+    if (here + 1 > Math.min(maxRoad, nearest + AI.richWorth)) break;
     for (const n of neighbors(i, s.width, s.height)) {
       const t = s.tiles[n];
       if (seen.has(n) || t.building || t.road || (t.owner && t.owner !== fid) || t.terrain === 'forest' || villageBlock(s, n)) continue;
       seen.add(n);
       prev.set(n, i);
-      if (terrain.includes(t.terrain)) {
-        // The road out from the network, nearest hex first, so each claim touches land already held.
-        const path: number[] = [];
-        for (let p = prev.get(n)!; !from.has(p); p = prev.get(p)!) path.unshift(p);
-        if (path.length > maxRoad) return null;
-        const land = [...path, n].reduce((sum, k) => sum + claimCost(s, k, fid), 0);
-        const cost = buildCost(s, id, fid) + path.length * roadCost(s, 'road', fid) + land;
-        if (budget < cost) return null;
-        // Only asking whether there is room: answer without building.
-        if (opts.probe) return s;
-        let next = s;
-        for (const p of path) {
-          const r = buildRoad(next, p, fid);
-          if (!r.ok) return null;
-          next = r.state;
+      roads.set(n, here + 1);
+      if (fits(n)) {
+        nearest = Math.min(nearest, here + 1);
+        const score = groundValue(s, n, id, fid) - (here + 1);
+        if (score > bestScore) {
+          bestScore = score;
+          best = n;
         }
-        const r = build(next, n, id, fid);
-        return r.ok ? r.state : null;
       }
       queue.push(n);
     }
   }
-  return null;
+  if (best < 0) return null;
+  // The road out from the network, nearest hex first, so each claim touches land already held.
+  const path: number[] = [];
+  for (let p = prev.get(best)!; !from.has(p); p = prev.get(p)!) path.unshift(p);
+  const land = [...path, best].reduce((sum, k) => sum + claimCost(s, k, fid), 0);
+  const cost = buildCost(s, id, fid) + path.length * roadCost(s, 'road', fid) + land;
+  if (budget < cost) return null;
+  // Only asking whether there is room: answer without building.
+  if (opts.probe) return s;
+  let next = s;
+  for (const p of path) {
+    const r = buildRoad(next, p, fid);
+    if (!r.ok) return null;
+    next = r.state;
+  }
+  const r = build(next, best, id, fid);
+  return r.ok ? r.state : null;
 }
 
 const ok = (s: GameState, r: ActionResult) => (r.ok ? r.state : s);
@@ -228,11 +268,15 @@ function wantedOrders(s: GameState, fid: string): Partial<Record<'alloy' | 'part
 }
 
 const FOR_SALE = ['alloy', 'parts', 'food'] as const;
+const RARE_GOODS = ['crystal', 'helium3', 'rare_earths'] as const;
 
 /** A site holding goods for sale that no depot there can ship: they can't reach one over full roads. */
 function strandedSite(s: GameState, fid: string): number[] | null {
+  const full = (s.factions[fid].lastReport?.freight ?? []).filter((fr) => fr.used >= fr.capacity);
+  if (!full.length) return null;
   for (const net of findNetworks(s, fid)) {
-    if (net.sites.length < 2) continue;
+    // Only where its roads ran full last season.
+    if (net.sites.length < 2 || !full.some((fr) => fr.roads.some((r) => net.tiles.has(r)))) continue;
     for (const site of net.sites) {
       if (site.some((i) => s.tiles[i].building === 'depot')) continue;
       const goods = site.reduce((sum, i) => sum + FOR_SALE.reduce((g, r) => g + (s.tiles[i].stock[r] ?? 0), 0), 0);
@@ -258,7 +302,10 @@ function movesOn(state: GameState, fid: string): GameState {
   let s = state;
   const f = s.factions[fid];
   if (!f || (f.population <= 0 && !findNetworks(s, fid).length)) return s;
-  for (const [r, order] of Object.entries(wantedOrders(s, fid)) as [keyof typeof f.orders, MarketOrder][]) {
+  // Rare goods it digs up are all for sale.
+  const made = colonyPlan(s, fid).made;
+  const rare = Object.fromEntries(RARE_GOODS.filter((r) => made[r]).map((r) => [r, { mode: 'sell', amount: 0 } as MarketOrder]));
+  for (const [r, order] of Object.entries({ ...wantedOrders(s, fid), ...rare }) as [keyof typeof f.orders, MarketOrder][]) {
     const have = s.factions[fid].orders[r];
     if (!have || have.mode !== order.mode || have.amount !== order.amount) s = ok(s, setOrder(s, r, order, fid));
   }
@@ -273,6 +320,11 @@ function movesOn(state: GameState, fid: string): GameState {
   if (stranded) s = place(s, fid, 'depot', { from: stranded, maxRoad: 0, budget: s.factions[fid].credits - AI.reserve }) ?? s;
   // Short of power, everything stalls: a generator comes first, from the troops' pay if need be.
   if (spare(colonyPlan(s, fid), 'power') < 0) s = place(s, fid, 'generator', { budget: s.factions[fid].credits - AI.reserve }) ?? s;
+  // Hungry colonists come before troop pay, and before any credits kept back.
+  const plan = colonyPlan(s, fid);
+  if ((plan.made.food ?? 0) < Math.ceil(s.factions[fid].population * COLONISTS.foodPerColonist) && s.factions[fid].population > plan.crew) {
+    s = place(s, fid, nextFor('food', plan), { budget: s.factions[fid].credits }) ?? s;
+  }
   const blocked = new Set<BuildingId>();
   for (let tries = 0; tries < AI.buildsPerSeason; tries++) {
     let placed = false;
@@ -292,7 +344,52 @@ function movesOn(state: GameState, fid: string): GameState {
     if (!placed) break;
   }
   s = outpostStep(s, fid);
+  s = surveyStep(s, fid);
+  s = salvageStep(s, fid);
   return upgradeStep(s, fid);
+}
+
+/** Hexes within reach of its land: the ones it can think about. */
+function nearLand(s: GameState, fid: string, reach: number): number[] {
+  const dist = new Map<number, number>();
+  const queue: number[] = [];
+  s.tiles.forEach((t, i) => {
+    if (t.owner === fid) {
+      dist.set(i, 0);
+      queue.push(i);
+    }
+  });
+  for (let q = 0; q < queue.length; q++) {
+    const i = queue[q];
+    const d = dist.get(i)!;
+    if (d >= reach) continue;
+    for (const n of neighbors(i, s.width, s.height)) {
+      if (dist.has(n)) continue;
+      dist.set(n, d + 1);
+      queue.push(n);
+    }
+  }
+  return [...dist.keys()].sort((a, b) => a - b);
+}
+
+/** Surveys the unknown ground nearest its land, one hex a season, when it has credits to spare. */
+function surveyStep(s: GameState, fid: string): GameState {
+  if (s.factions[fid].credits < reserveOf(s, fid) + DEPOSITS.surveyCost + AI.surveyMargin) return s;
+  const from = centres(s, fid);
+  const d = new Map(nearLand(s, fid, AI.surveyReach).filter((i) => s.tiles[i].terrain !== 'forest' && !knows(s, i, fid)).map((i) => [i, centreDistance(s, i, fid, from)]));
+  const target = [...d.keys()].sort((a, b) => d.get(a)! - d.get(b)! || a - b)[0];
+  return target === undefined ? s : ok(s, survey(s, target, fid));
+}
+
+/** Strips a wreck it has found on or next to its land. */
+function salvageStep(s: GameState, fid: string): GameState {
+  const spare = () => s.factions[fid].credits - reserveOf(s, fid);
+  for (const i of nearLand(s, fid, 1)) {
+    if (s.tiles[i].rare !== 'wreck' || !knows(s, i, fid)) continue;
+    if (s.tiles[i].owner !== fid && spare() >= claimPrice(s, i, fid) + DEPOSITS.salvageCost) s = ok(s, claim(s, i, fid));
+    if (s.tiles[i].owner === fid && spare() >= DEPOSITS.salvageCost) s = ok(s, salvage(s, i, fid));
+  }
+  return s;
 }
 
 /** Its land stretching far from every centre: an outpost on its farthest empty hex, so claims there come cheap. */
@@ -300,9 +397,10 @@ function outpostStep(s: GameState, fid: string): GameState {
   if (s.factions[fid].credits < reserveOf(s, fid) + buildCost(s, 'outpost', fid) + AI.outpostMargin) return s;
   let best = -1;
   let far = AI.outpostAt - 1;
+  const from = centres(s, fid);
   s.tiles.forEach((t, i) => {
     if (t.owner !== fid || t.building || t.road || !BUILDINGS.outpost.terrain.includes(t.terrain)) return;
-    const d = centreDistance(s, i, fid);
+    const d = centreDistance(s, i, fid, from);
     if (d > far) {
       far = d;
       best = i;

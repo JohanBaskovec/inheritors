@@ -4,12 +4,21 @@ import { TIER_LIST } from '../data/tiers';
 import { hexAt, hexCenter, inBounds, neighbors, toCoord, toIndex } from '../sim/hex';
 import { forecast } from '../sim/forecast';
 import { claimsLand } from '../sim/land';
+import { knows } from '../sim/deposits';
+import type { RareId } from '../data/deposits';
 import type { BuildingStatus, GameState } from '../sim/state';
 
 const R = 28; // hex radius in world units
 const MIN_SCALE = 0.15;
 const MAX_SCALE = 2.6;
 const TAP_SLOP = 8; // px a pointer can move and still count as a tap
+
+const RARE_COLORS: Record<RareId, string> = {
+  crystal: '#9fe3ff',
+  helium3: '#c9b6ff',
+  rare_earths: '#e8a05a',
+  wreck: '#9a9a9a',
+};
 
 const COLORS = {
   bg: '#06090d',
@@ -608,6 +617,30 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
   }
 
   /** A badge on a building that will stop this season, showing what it lacks. */
+  function drawDeposit(rare: RareId, cx: number, cy: number) {
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = '#0b0d12';
+    ctx.fillStyle = RARE_COLORS[rare];
+    ctx.beginPath();
+    if (rare === 'wreck') {
+      // A broken hull: a slanted wedge with a gap.
+      ctx.moveTo(cx - 5, cy + 2);
+      ctx.lineTo(cx + 1, cy - 3);
+      ctx.lineTo(cx + 5, cy - 1);
+      ctx.lineTo(cx - 1, cy + 4);
+      ctx.closePath();
+    } else {
+      // A cut gem.
+      ctx.moveTo(cx, cy - 5);
+      ctx.lineTo(cx + 4, cy - 1);
+      ctx.lineTo(cx, cy + 5);
+      ctx.lineTo(cx - 4, cy - 1);
+      ctx.closePath();
+    }
+    ctx.fill();
+    ctx.stroke();
+  }
+
   function drawWarning(cx: number, cy: number, kind: Problem) {
     const x = cx + R * 0.48;
     const y = cy - R * 0.48;
@@ -729,6 +762,37 @@ export function createMapView(canvas: HTMLCanvasElement, onTap: (index: number |
       ctx.lineCap = 'round';
       ctx.stroke();
       ctx.globalAlpha = 1;
+    }
+
+    // Ground the player has surveyed: rich ground as three small ticks, a rare find as a gem (or a hull for a wreck).
+    for (let i = 0; i < s.tiles.length; i++) {
+      const t = s.tiles[i];
+      if (!t.rich && !t.rare) continue;
+      if (!knows(s, i, s.playerId)) continue;
+      const { x, y } = center(i);
+      if (!onScreen(x, y)) continue;
+      if (t.rich) {
+        ctx.strokeStyle = t.rich === 'rich' ? '#e9c46a' : '#7a6a5a';
+        ctx.lineWidth = 1.4;
+        ctx.globalAlpha = 0.9;
+        ctx.beginPath();
+        for (let k = -1; k <= 1; k++) {
+          const bx = x + k * 4;
+          const by = y + R * 0.62;
+          if (t.rich === 'rich') {
+            ctx.moveTo(bx - 1.5, by + 1.5);
+            ctx.lineTo(bx, by - 1.5);
+            ctx.lineTo(bx + 1.5, by + 1.5);
+          } else {
+            ctx.moveTo(bx - 1.5, by - 1);
+            ctx.lineTo(bx, by + 1.5);
+            ctx.lineTo(bx + 1.5, by - 1);
+          }
+        }
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      if (t.rare) drawDeposit(t.rare, x + R * 0.48, y - R * 0.45);
     }
 
     // Links: roads and buildings joined to their linked neighbours. Rail is
