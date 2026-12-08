@@ -1032,6 +1032,9 @@ void kill_share(Game *g, int f, int kind, double share);
 bool can_enter(const Game *g, int f, int index);
 /* Half-days to step between two neighbouring hexes. */
 int step_cost(const Game *g, int from, int to);
+/* A hex next to a unit at war with f: its zone of control. Stepping into one ends f's unit's day; stepping
+ * from one into another takes twice as long. */
+bool enemy_zone(const Game *g, int f, int index);
 /* The way a unit would walk to a hex: the hexes after where it stands, `to` last. Returns their count, or -1. */
 int unit_route(const Game *g, int u, int to, int16_t *out, int max);
 /* Days that route would take, -1 if there is none. */

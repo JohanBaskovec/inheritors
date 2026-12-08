@@ -250,6 +250,40 @@ static void test_odds(void) {
     CHECK(!g.units[them].used, "it fell in %d days", d);
 }
 
+static int unit_on(Game *x, int f, int at);
+
+/* An enemy unit's zone of control: stepping into it ends the day, slipping through it is slow. */
+static void test_zones(void) {
+    game_new(&g, 6);
+    int foe = 2;
+    at_war(&g, foe);
+    set_units(&g, foe, -1, 0);
+    set_units(&g, 0, -1, 0);
+    const World *w = &g.world;
+    int a = open_row(&g, 4), by = -1;
+    /* A hex off the row beside both a+1 and a+2. */
+    int nb[6], n = hex_neighbors(a + 1, w->width, w->height, nb);
+    for (int k = 0; k < n && by < 0; k++)
+        if (nb[k] / w->width != a / w->width && hex_distance_i(nb[k], a + 2, w->width) == 1 && open_plain(&g, nb[k])) by = nb[k];
+    CHECK(by >= 0, "a hex beside the row");
+    if (by < 0) return;
+    int them = unit_on(&g, foe, by);
+    CHECK(them >= 0, "theirs beside the row");
+    CHECK(enemy_zone(&g, 0, a + 1) && enemy_zone(&g, 0, a + 2) && !enemy_zone(&g, 0, a + 4), "its zone");
+    CHECK(!enemy_zone(&g, foe, a + 1), "not to its own side");
+    int u = unit_on(&g, 0, a + 1);
+    CHECK(!do_order(&g, u, a + 2), "yours slips past it");
+    days(&g, 1);
+    CHECK(g.units[u].next == a + 2 && g.units[u].cost == 2 * step_cost(&g, a + 1, a + 2), "twice as slow: %d", g.units[u].cost);
+    /* On a road, it would cover a hex a day; stepping into the zone it stops for the day. */
+    set_units(&g, 0, -1, 0);
+    for (int k = 0; k <= 4; k++) g.world.tiles[a + k].road = ROAD_RAIL;
+    u = unit_on(&g, 0, a);
+    CHECK(!do_order(&g, u, a + 4), "along the rail");
+    days(&g, 1);
+    CHECK(g.units[u].at == a + 1, "stopped beside it: at %d, not %d", g.units[u].at - a, 2);
+}
+
 /* An empty, unowned forest hex beside another, the first holding a den; the second, or -1. */
 static int den_beside(Game *x) {
     const World *w = &x->world;
@@ -625,6 +659,7 @@ void test_war(void) {
     test_seat();
     test_peace();
     test_odds();
+    test_zones();
     test_weave_fights();
     test_federation();
     test_ai_war();

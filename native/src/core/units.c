@@ -160,6 +160,23 @@ int step_cost(const Game *g, int from, int to) {
 /* Who stands on each hex, and who is stepping onto it. */
 static int16_t occ[MAP_MAX_TILES], claim[MAP_MAX_TILES];
 
+bool enemy_zone(const Game *g, int f, int index) {
+    int nb[6], n = hex_neighbors(index, g->world.width, g->world.height, nb);
+    for (int k = 0; k < n; k++) {
+        int v = unit_at(g, nb[k]);
+        if (v >= 0 && foes(g, f, g->units[v].owner)) return true;
+    }
+    return false;
+}
+
+/* The same, from who stands where today. */
+static bool in_zone(const Game *g, int f, int index) {
+    int nb[6], n = hex_neighbors(index, g->world.width, g->world.height, nb);
+    for (int k = 0; k < n; k++)
+        if (occ[nb[k]] >= 0 && foes(g, f, g->units[occ[nb[k]]].owner)) return true;
+    return false;
+}
+
 static void look_around(const Game *g) {
     int n = world_size(&g->world);
     memset(occ, 0xff, sizeof(int16_t) * (size_t)n);
@@ -639,7 +656,9 @@ static void steps(Game *g) {
                     else x->wait++;
                     break;
                 }
-                x->next = (int16_t)n, x->cost = (uint8_t)step_cost(g, x->at, n), x->step = 0, x->wait = 0;
+                /* Slipping past an enemy, from beside it to beside it, is slow. */
+                int cost = step_cost(g, x->at, n) * (in_zone(g, x->owner, x->at) && in_zone(g, x->owner, n) ? 2 : 1);
+                x->next = (int16_t)n, x->cost = (uint8_t)imin(255, cost), x->step = 0, x->wait = 0;
                 claim[n] = (int16_t)u;
             }
             int need = x->cost - x->step;
@@ -666,6 +685,8 @@ static void steps(Game *g) {
             claim[x->at] = -1;
             x->next = -1, x->step = 0, x->occupying = 0;
             if (x->at == x->to) x->to = -1;
+            /* Stepping next to an enemy ends its day. */
+            if (in_zone(g, x->owner, x->at)) break;
         }
     }
 }

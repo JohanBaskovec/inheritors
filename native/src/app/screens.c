@@ -444,7 +444,9 @@ static const char *unit_doing(App *a, int u) {
         int v = unit_at(g, x->to);
         bool attack = v >= 0 && g->units[v].owner != x->owner;
         if (days < 0) return ui_str(ui, "Trying to reach hex %d, %d: the way is blocked", c.col, c.row).chars;
-        return ui_str(ui, "%s hex %d, %d: %s", attack ? "Marching to attack at" : "Marching to", c.col, c.row, plural(a, days > 0 ? days : 1, "day")).chars;
+        return ui_str(ui, "%s hex %d, %d: %s%s", attack ? "Marching to attack at" : "Marching to", c.col, c.row, plural(a, days > 0 ? days : 1, "day"),
+                      enemy_zone(g, x->owner, x->at) ? " or more, slowed by the enemy beside it" : "")
+            .chars;
     }
     if (t->owner == x->owner)
         return fortified(x) ? "Dug in and on guard: it fights any enemy that steps onto your land beside it" : "On guard: it fights any enemy that steps onto your land beside it";
@@ -601,7 +603,7 @@ static void unit_sheet(App *a, float max_h) {
             text(ui, CLAY_STRING("A creature den is near. Its creatures leave your units alone while the Weave isn't hostile to you."), FONT_SMALL, COLOR_MUTED);
         if (x->foe >= 0 && g->world.tiles[g->units[x->foe].at].terrain == TERRAIN_FOREST)
             text(ui, CLAY_STRING("Fighting in the forest angers the Weave, on both sides."), FONT_SMALL, COLOR_AMBER);
-        text(ui, ui_str(ui, "Tap a hex to send %s there, an enemy unit to attack it. Roads and rail are quicker than open ground; forest is slowest.", n == 1 ? "it" : "them"),
+        text(ui, ui_str(ui, "Tap a hex to send %s there, an enemy unit to see the odds of attacking it. Roads and rail are quicker than open ground; forest is slowest. Stepping next to an enemy unit ends the day's march, and slipping past it is slow.", n == 1 ? "it" : "them"),
              FONT_SMALL, COLOR_MUTED);
         CLAY({.layout = {.childGap = ui_px(ui, 8), .padding = {0, 0, ui_px(ui, 4), 0}}}) {
             if (near) button(a, ui_str(ui, "Add %d nearby", near), A_NEARBY, 0, true, BTN_NORMAL);
