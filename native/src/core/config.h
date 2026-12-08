@@ -141,6 +141,10 @@
 /* --- How the computer plays a house (starting points to tune) --------------------------- */
 
 #define AI_RESERVE 60            /* credits always kept back */
+#define AI_THINK_DAYS 91         /* a computer house makes its plans once in this many days, */
+#define AI_BUILD_DAYS 30         /* builds once a month, */
+#define AI_ORDER_DAYS 7          /* and looks over its market orders once a week */
+#define AI_THINK_SPREAD 37       /* each on a day of its own: house f on day 1 + f * this (counted in AI_THINK_DAYS - 1) */
 #define AI_FREIGHT_FULL 0.9      /* share of a network's freight in use before it lays rail and adds depots */
 #define AI_BUILDS_PER_SEASON 4   /* most buildings placed in a season */
 #define AI_MAX_ROAD 6            /* longest road laid to reach a new building */

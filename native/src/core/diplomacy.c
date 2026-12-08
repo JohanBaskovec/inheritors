@@ -657,8 +657,10 @@ void diplomacy_season(Game *g, SeasonReport *rep) {
                 shift_opinion(g, x, y, KIN_OPINION);
                 shift_opinion(g, y, x, KIN_OPINION);
             }
-    for (int f = 0; f < g->faction_count; f++)
-        if (deals_with(g, f) && g->factions[f].ai) ai_diplomacy(g, f, rep);
+}
+
+void ai_deals(Game *g, int f, SeasonReport *rep) {
+    if (deals_with(g, f)) ai_diplomacy(g, f, rep);
 }
 
 int house_match(Game *g, int f, int who) {

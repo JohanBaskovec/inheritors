@@ -586,7 +586,7 @@ static bool readmit_waiting(const Game *g, int f) {
     return false;
 }
 
-static void ai_war(Game *g, int f, SeasonReport *rep) {
+void ai_war(Game *g, int f, SeasonReport *rep) {
     Faction *h = &g->factions[f];
     /* At war, its units do the fighting (ai_units). */
     if (wars_of(g, f)) {
@@ -643,8 +643,6 @@ static void ai_war(Game *g, int f, SeasonReport *rep) {
 void war_season(Game *g, SeasonReport *rep) {
     for (int f = 0; f < g->faction_count; f++)
         if (in_play(g, f)) pay_units(g, f, f == g->player ? rep : NULL);
-    for (int f = 0; f < g->faction_count; f++)
-        if (in_play(g, f) && g->factions[f].ai) ai_war(g, f, rep);
     for (int k = 0; k < WAR_MAX; k++) {
         War *w = &g->wars[k];
         if (!w->on) continue;

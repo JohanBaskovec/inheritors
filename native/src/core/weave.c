@@ -403,6 +403,13 @@ static void cut(Game *g, int f, int i) {
 }
 
 /* A computer-run house out of land, or at war with the forest, cuts into it. */
+static void house_cuts(Game *g, int f, SeasonReport *rep);
+
+/* Your house never cuts on its own, even played by the computer. */
+void ai_forest(Game *g, int f, SeasonReport *rep) {
+    if (!weave_dead(g) && ai_house(g, f)) house_cuts(g, f, rep);
+}
+
 static void house_cuts(Game *g, int f, SeasonReport *rep) {
     Faction *h = &g->factions[f];
     if (weave_pact(g, f) || g->weave.touched[f] >= WEAVE_TOUCHED_GENTLE || agenda_of(g, f) == AG_STEWARDS) return;
@@ -780,8 +787,6 @@ void weave_season(Game *g, SeasonReport *rep) {
         }
         if (spread && seen(g, last)) news(rep, "The Weave's forest crept into a new hex.");
     }
-    for (int f = 0; f < g->faction_count; f++)
-        if (ai_house(g, f) && g->factions[f].ai) house_cuts(g, f, rep);
     /* It thinks slowly: once a year, each spring, it takes its turn. */
     if (g->turn % 4 == 0) weave_year(g, rep);
     spore_season(g, rep);

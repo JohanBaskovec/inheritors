@@ -1068,9 +1068,6 @@ static void take_draft(Game *g, SeasonReport *rep) {
 }
 
 static void end_quarter(Game *g) {
-    /* The computer's houses make their moves for the season, as you just did (yours too, when the computer plays it). */
-    for (int f = 0; f < g->faction_count; f++)
-        if (g->factions[f].used && g->factions[f].ai && !g->factions[f].gone) ai_moves(g, f);
     SeasonReport *reports = calloc(FACTION_MAX, sizeof(SeasonReport));
     /* The player's report is the first. */
     int k = 0;
@@ -1126,6 +1123,7 @@ static void people_day(Game *g) {
     }
     if (g->over) return;
     clan_families_day(g, &g->draft);
+    court_day(g, &g->draft);
     /* Offers and cards come on any day. */
     g->draft.new_offers += refresh_offers(g);
     roll_random_event(g);
@@ -1139,6 +1137,7 @@ bool advance_day(Game *g) {
     units_day(g);
     economy_day(g);
     people_day(g);
+    if (!weave_campaign(g) && !g->over) houses_day(g, &g->draft);
     g->day++;
     Date d = date_of(g->day);
     if (d.mday != 1 || d.month % 3) return false;

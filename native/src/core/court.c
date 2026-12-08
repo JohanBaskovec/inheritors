@@ -454,17 +454,6 @@ static void court_of(Game *g, int f, SeasonReport *rep) {
         bool family = in_family(g, who, f);
         full_name(g, c, name, sizeof name);
         lower_post(g, p, post, sizeof post);
-        /* Outsiders grow old and die like anyone. */
-        if (!family && game_rand(g) < yearly_death_chance(c, age_of(c, g->day)) / 4) {
-            c->died = g->day;
-            if (yours) {
-                snprintf(line, sizeof line, "%s, your %s, died.", name, post);
-                news(rep, line);
-                add_chronicle(g, "%s", line);
-            }
-            release_post(g, who);
-            continue;
-        }
         if (p.kind == POST_ENVOY) {
             int gain = ENVOY_OPINION + skill_at(c, p) / ENVOY_PER;
             if (opinion_of(g, p.arg, f) < ENVOY_CAP) shift_opinion(g, p.arg, f, gain);
@@ -550,7 +539,30 @@ static double post_value(const Game *g, int f, int who, Post p) {
 
 /* A computer house fills a post now and then: family first (they cost nothing),
  * notables if it can spare the wage; and it may lure away another house's restless minister. */
-static void ai_court(Game *g, int f, SeasonReport *rep) {
+void court_day(Game *g, SeasonReport *rep) {
+    for (int f = 0; f < g->faction_count; f++) {
+        if (!g->factions[f].used || g->factions[f].gone) continue;
+        int list[COURT_MAX], n = courtiers(g, f, list);
+        for (int k = 0; k < n; k++) {
+            int who = list[k];
+            Person *c = &g->people[who];
+            /* Outsiders grow old and die like anyone; family members die with their family. */
+            if (in_family(g, who, f) || game_rand(g) >= yearly_death_chance(c, age_of(c, g->day)) / DAYS_PER_YEAR) continue;
+            c->died = g->day;
+            if (f == g->player) {
+                char name[48], post[64], line[NEWS_LEN];
+                full_name(g, c, name, sizeof name);
+                lower_post(g, post_of(c), post, sizeof post);
+                snprintf(line, sizeof line, "%s, your %s, died.", name, post);
+                news(rep, line);
+                add_chronicle(g, "%s", line);
+            }
+            release_post(g, who);
+        }
+    }
+}
+
+void ai_court(Game *g, int f, SeasonReport *rep) {
     Faction *h = &g->factions[f];
     int bill = wage_bill(g, f);
     int list[COURT_MAX], n = courtiers(g, f, list), paid = 0;
@@ -677,7 +689,6 @@ void court_season(Game *g, SeasonReport *rep) {
             continue;
         }
         court_of(g, f, rep);
-        if (h->ai) ai_court(g, f, rep);
     }
     refresh_seekers(g);
 }

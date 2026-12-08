@@ -348,6 +348,7 @@ static void test_ai_war(void) {
             if (units_of(&g, a, -1) < 40) set_units(&g, a, -1, 40);
             g.factions[a].credits = 5000;
             g.opinion[a][b] = -100;
+            ai_war(&g, a, NULL);
             war_season(&g, NULL);
             g.event_count = 0;
         }

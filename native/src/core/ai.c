@@ -229,7 +229,8 @@ static void wants(Game *g, int f, Wants *out) {
     int stock[RES_COUNT];
     total_stock(g, f, stock);
     bool fed = p.made[RES_FOOD] >= food_need || stock[RES_FOOD] >= food_need * AI_FOOD_SEASONS_KEPT;
-    if (h->population >= homes - 1 && fed) want(out, B_HABITAT);
+    /* A habitat's worth of free homes, so births never wait for walls. */
+    if (h->population > homes - BUILDINGS[B_HABITAT].housing && fed) want(out, B_HABITAT);
     if (free_crew < 2) return;
     if (spare(&p, RES_POWER) < AI_SPARE_START) want(out, B_GENERATOR);
     /* Somewhere to train its soldiers, once it has credits to pay them. */
@@ -461,6 +462,32 @@ static void outpost_step(Game *g, int f) {
         if (d > far) far = d, best = i;
     }
     if (best >= 0) do_build(g, best, B_OUTPOST, f);
+}
+
+/* --- Its own day ---------------------------------------------------------------------------------- */
+
+void ai_think(Game *g, int f, SeasonReport *rep) {
+    ai_court(g, f, rep);
+    ai_deals(g, f, rep);
+    if (!g->over) ai_war(g, f, rep);
+    ai_forest(g, f, rep);
+}
+
+void houses_day(Game *g, SeasonReport *rep) {
+    for (int f = 0; f < g->faction_count && !g->over; f++) {
+        const Faction *h = &g->factions[f];
+        if (!h->used || !h->ai || h->gone) continue;
+        /* It builds once a month, and settles its court, its dealings and war once a quarter, each on a day of its own. */
+        if (g->day % AI_BUILD_DAYS == h->think_day % AI_BUILD_DAYS) ai_moves(g, f);
+        if (h->gone) continue;
+        if (g->day % AI_THINK_DAYS == h->think_day) ai_think(g, f, rep);
+        /* Its standing orders it looks over every week, as its credits and stores change. */
+        else if ((g->day + f) % AI_ORDER_DAYS == 0 && h->population > 0) {
+            Plan p;
+            work_out_plan(g, f, &p);
+            set_orders(g, f, &p);
+        }
+    }
 }
 
 /* --- The season's moves ------------------------------------------------------------------------- */

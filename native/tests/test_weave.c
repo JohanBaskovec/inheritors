@@ -332,6 +332,7 @@ static void test_house_cuts(void) {
             for (int f = 0; f < g.faction_count; f++)
                 if (f != g.player) g.weave.regard[f] = -70;
             season();
+            for (int f = 0; f < g.faction_count; f++) ai_forest(&g, f, &rep);
             for (int k = 0; k < rep.weave_count; k++) cuts += strstr(rep.weave[k], "the forest at its edge") != NULL;
         }
     }

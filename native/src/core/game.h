@@ -13,7 +13,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 18
+#define SAVE_VERSION 19
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -193,6 +193,7 @@ typedef struct {
     /* Buildings placed this turn, reported as finished when it ends. */
     uint8_t built[BUILT_MAX];
     int built_count;
+    int16_t think_day; /* a computer house makes its plans when the day, counted in AI_THINK_DAYS, comes to this */
     int salvaged;
     /* The person who heads it, or -1. */
     int head;
@@ -887,6 +888,16 @@ void rival_head_died(Game *g, int f, int dead);
 
 /* A house's moves for the season, made with the same actions as the player's. */
 void ai_moves(Game *g, int f);
+/* A computer house's plans of the quarter, on its own day: war, its court, its dealings and the forest. */
+void ai_think(Game *g, int f, SeasonReport *rep);
+/* Each day, the computer's houses whose day it is make their plans. */
+void houses_day(Game *g, SeasonReport *rep);
+void ai_war(Game *g, int f, SeasonReport *rep);
+void ai_court(Game *g, int f, SeasonReport *rep);
+void ai_deals(Game *g, int f, SeasonReport *rep);
+void ai_forest(Game *g, int f, SeasonReport *rep);
+/* Notables at court die on any day, as anyone does. */
+void court_day(Game *g, SeasonReport *rep);
 /* Whether the house still has somewhere to put a habitat. */
 bool ai_room_to_grow(Game *g, int f);
 /* Whether the house wants to build and finds no open land in reach for any of it. */

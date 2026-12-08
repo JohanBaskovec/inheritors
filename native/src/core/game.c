@@ -142,6 +142,7 @@ static void new_house(Game *g, int f, const char *name, uint32_t color, bool ai,
     h->member = true;
     h->army.commander = -1;
     h->army.target = -1;
+    h->think_day = (int16_t)(1 + f * AI_THINK_SPREAD % (AI_THINK_DAYS - 1));
     /* Every house starts out selling its alloy, whatever the price. */
     h->orders[RES_ALLOY].sell = (OrderSide){true, 1, 0, 0};
     if (f >= g->faction_count) g->faction_count = f + 1;
