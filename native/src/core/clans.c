@@ -166,7 +166,7 @@ static int vael(Game *g, int c, int age, int way, int sex) {
     p.house = p.household = (int8_t)CLAN_HOUSE(c);
     p.sex = (uint8_t)(sex >= 0 ? sex : game_rand(g) < 0.5 ? SEX_F : SEX_M);
     snprintf(p.name, sizeof p.name, "%s", VAEL_NAMES[rand_int(g, VAEL_NAME_COUNT)]);
-    p.born = (int16_t)(g->turn - age * 4 - rand_int(g, 4));
+    p.born = g->day - age * DAYS_PER_YEAR - rand_int(g, DAYS_PER_YEAR);
     for (int s = 0; s < SKILL_COUNT; s++) p.skills[s] = (int8_t)(1 + rand_int(g, 6));
     give_trait(&p.traits, rand_int(g, TRAIT_RANDOM));
     give_trait(&p.traits, TR_TOUCHED);
@@ -193,14 +193,14 @@ static int clan_family(Game *g, int c, int way) {
     for (int k = 0; k < CLAN_NAME_COUNT; k++)
         if (!leader_taken(g, CLAN_LEADERS[k])) free[nf++] = CLAN_LEADERS[k];
     snprintf(h->name, sizeof h->name, "%s", nf ? free[rand_int(g, nf)] : CLAN_LEADERS[rand_int(g, CLAN_NAME_COUNT)]);
-    int head_age = age_of(h, g->turn);
+    int head_age = age_of(h, g->day);
     int partner = vael(g, c, imax(20, head_age - 4 + rand_int(g, 8)), game_rand(g) < 0.7 ? way : random_way(g), h->sex == SEX_F ? SEX_M : SEX_F);
     if (partner < 0) return head;
     g->people[head].spouse = (int16_t)partner;
     g->people[partner].spouse = (int16_t)head;
     int kids = 1 + rand_int(g, 3);
     for (int k = 0; k < kids; k++) {
-        int age = imax(1, age_of(&g->people[partner], g->turn) - 20 - rand_int(g, 10));
+        int age = imax(1, age_of(&g->people[partner], g->day) - 20 - rand_int(g, 10));
         int child = vael(g, c, age, game_rand(g) < 0.75 ? way : g->people[partner].belief, -1);
         if (child < 0) break;
         g->people[child].parents[0] = (int16_t)head;
@@ -270,22 +270,22 @@ static int in_clan(const Game *g, int c, int k) { return g->people[k].household 
 
 /* The old die and the leader's heir takes over (the clan then acts as the new
  * leader does); children are born and grow up, and the grown marry within the clan. */
-static void clan_family_season(Game *g, int c, SeasonReport *rep) {
+static void clan_family_day(Game *g, int c, SeasonReport *rep) {
     Clan *k = &g->clans[c];
     int way = clan_way(g, c);
     int count = g->people_count;
     for (int p = 0; p < count; p++) {
         if (!in_clan(g, c, p)) continue;
         Person *x = &g->people[p];
-        if (game_rand(g) >= yearly_death_chance(x, age_of(x, g->turn)) / 4) continue;
-        x->died = (int16_t)g->turn;
+        if (game_rand(g) >= yearly_death_chance(x, age_of(x, g->day)) / DAYS_PER_YEAR) continue;
+        x->died = g->day;
         if (p != k->head) continue;
         int heir = find_heir(g, p);
         if (heir >= 0 && clan_of(&g->people[heir]) != c) heir = -1;
         if (heir < 0) {
             /* The eldest grown member, else a new family. */
             for (int q = 0; q < g->people_count; q++)
-                if (in_clan(g, c, q) && age_of(&g->people[q], g->turn) >= ADULT_AGE && (heir < 0 || g->people[q].born < g->people[heir].born)) heir = q;
+                if (in_clan(g, c, q) && age_of(&g->people[q], g->day) >= ADULT_AGE && (heir < 0 || g->people[q].born < g->people[heir].born)) heir = q;
         }
         if (heir < 0) heir = clan_family(g, c, way);
         if (heir < 0) continue;
@@ -312,14 +312,19 @@ static void clan_family_season(Game *g, int c, SeasonReport *rep) {
     for (int p = 0; p < count; p++) {
         if (!in_clan(g, c, p)) continue;
         Person *x = &g->people[p];
-        int age = age_of(x, g->turn);
+        int age = age_of(x, g->day);
         if (age >= ADULT_AGE) x->educated = true;
-        if (age < ADULT_AGE + 2 || age > 45 || (x->spouse >= 0 && alive(&g->people[x->spouse])) || game_rand(g) >= CLAN_MATCH_CHANCE) continue;
+        if (age < ADULT_AGE + 2 || age > 45 || (x->spouse >= 0 && alive(&g->people[x->spouse])) || game_rand(g) * QUARTER_DAYS >= CLAN_MATCH_CHANCE) continue;
         int partner = vael(g, c, imax(ADULT_AGE + 2, age - 3 + rand_int(g, 6)), game_rand(g) < 0.6 ? x->belief : random_way(g), x->sex == SEX_F ? SEX_M : SEX_F);
         if (partner < 0) return;
         g->people[partner].spouse = (int16_t)p;
         g->people[p].spouse = (int16_t)partner;
     }
+}
+
+void clan_families_day(Game *g, SeasonReport *rep) {
+    for (int c = 0; c < g->clan_count; c++)
+        if (clan_alive(g, c)) clan_family_day(g, c, rep);
 }
 
 /* --- Among the houses ----------------------------------------------------------------------------- */
@@ -505,7 +510,6 @@ void clan_season(Game *g, SeasonReport *rep) {
     }
     for (int c = 0; c < g->clan_count; c++) {
         if (!clan_alive(g, c)) continue;
-        clan_family_season(g, c, rep);
         clan_life(g, c, rep);
     }
 }

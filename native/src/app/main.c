@@ -454,7 +454,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         start(a);
     }
     if (kill >= 0 && kill < a->game->people_count && alive(&a->game->people[kill])) {
-        a->game->people[kill].died = (int16_t)a->game->turn;
+        a->game->people[kill].died = a->game->day;
         handle_death(a->game, kill, NULL);
         start(a);
     }
@@ -473,7 +473,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         int h = player(g)->head;
         player(g)->credits += robot_cost(g);
         g->world.tiles[player(g)->capital].stock[RES_PARTS] += ROBOT_PARTS + 8;
-        g->people[h].died = (int16_t)g->turn;
+        g->people[h].died = g->day;
         g->event_count = 0;
         handle_death(g, h, NULL);
         resolve_event(g, 2);

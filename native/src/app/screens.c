@@ -839,7 +839,9 @@ static void contract_box(App *a, const Contract *c, bool offer) {
             CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) { text(ui, ui_str(ui, "%s", h->name), FONT_BOLD, h->color); }
             if (offer) {
                 int o = opinion_of(g, c->house, g->player);
-                text(ui, ui_str(ui, "%s" DOT "open %s", opinion_word(o), plural(a, c->expires - g->turn, "quarter")), FONT_SMALL, COLOR_MUTED);
+                char until[48];
+                date_text(c->expires, until, sizeof until);
+                text(ui, ui_str(ui, "%s" DOT "open until %s", opinion_word(o), until), FONT_SMALL, COLOR_MUTED);
             } else {
                 text(ui, ui_str(ui, "%s left", plural(a, c->left, "quarter")), FONT_SMALL, COLOR_MUTED);
             }
@@ -1122,7 +1124,7 @@ static const char *person_name(App *a, const Person *c) {
 static const char *subtitle(App *a, int id) {
     const Game *g = a->game;
     const Person *c = &g->people[id];
-    int age = age_of(c, g->turn);
+    int age = age_of(c, g->day);
     if (!alive(c)) return ui_str(&a->ui, "%s at %d", c->fate == FATE_UPLOADED ? "Uploaded mind" : "Died", age).chars;
     char out[192];
     snprintf(out, sizeof out, "%d", age);
@@ -1261,7 +1263,7 @@ static void court_section(App *a) {
         for (int k = 0; k < nf; k++) {
             const Person *c = &g->people[fam[k]];
             option_button(a, A_POST_PICK, fam[k], ui_str(ui, "%s", person_name(a, c)).chars, "unpaid",
-                          ui_str(ui, "%d" DOT "best at %s. Choose a post.", age_of(c, g->turn), best_skill_text(a, c)).chars, NULL);
+                          ui_str(ui, "%d" DOT "best at %s. Choose a post.", age_of(c, g->day), best_skill_text(a, c)).chars, NULL);
         }
     }
     int seek[PEOPLE_MAX], ns = seekers(g, seek);
@@ -1270,7 +1272,7 @@ static void court_section(App *a) {
         const Person *c = &g->people[seek[k]];
         int left = SEEKER_SEASONS - (g->turn - c->seeking);
         person_row(a, seek[k],
-                   ui_str(ui, "%d" DOT "best at %s" DOT "asks %d cr a quarter" DOT "%s", age_of(c, g->turn), best_skill_text(a, c), fair_wage(c),
+                   ui_str(ui, "%d" DOT "best at %s" DOT "asks %d cr a quarter" DOT "%s", age_of(c, g->day), best_skill_text(a, c), fair_wage(c),
                           left <= 1 ? "leaves soon" : ui_str(ui, "%d quarters left", left).chars)
                        .chars);
         CLAY({.layout = {.childGap = ui_px(ui, 8), .padding = {ui_px(ui, 64), 0, 0, ui_px(ui, 4)}}}) {
@@ -1389,7 +1391,7 @@ static void family(App *a, float max_h) {
             if (fx.mood) lines++, text(ui, ui_str(ui, "Colonist mood %s", signed_num(ui, fx.mood)), FONT_BODY, COLOR_TEXT);
             if (!lines) text(ui, CLAY_STRING("None yet."), FONT_BODY, COLOR_MUTED);
             int heir = find_heir(g, lead);
-            if (heir >= 0) text(ui, ui_str(ui, "Heir: %s, %d.", person_name(a, &g->people[heir]), age_of(&g->people[heir], g->turn)), FONT_BODY, COLOR_MUTED);
+            if (heir >= 0) text(ui, ui_str(ui, "Heir: %s, %d.", person_name(a, &g->people[heir]), age_of(&g->people[heir], g->day)), FONT_BODY, COLOR_MUTED);
             else text(ui, CLAY_STRING("No heir! If the head dies, the line ends."), FONT_BOLD, COLOR_BAD);
             divider(ui);
         }
@@ -1614,7 +1616,7 @@ static void event_card(App *a, float max_h) {
         if (e->heir >= 0 && !from_clan) {
             const Person *h = &g->people[e->heir];
             const char *traits = trait_list(a, h);
-            text(ui, ui_str(ui, "%s, %d", h->name, age_of(h, g->turn)), FONT_BOLD, COLOR_TEXT);
+            text(ui, ui_str(ui, "%s, %d", h->name, age_of(h, g->day)), FONT_BOLD, COLOR_TEXT);
             text(ui, ui_str(ui, "%s", traits[0] ? traits : "No traits yet"), FONT_SMALL, COLOR_MUTED);
         }
         if (e->def == EV_PROPOSAL) {
@@ -1698,13 +1700,13 @@ static void council(App *a) {
     Game *g = a->game;
     const Faction *me = player_c(g);
     text(ui, CLAY_STRING("The council"), FONT_TITLE, COLOR_TEXT);
-    int session = next_session(g->turn);
+    int session = next_session(g->day);
     CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
         stat(a, ui_str(ui, "%d/%d", seats_of(g, g->player), total_seats(g)).chars, "your seats");
         stat(a, ui_str(ui, "%d (+%d)", me->influence, influence_income(g, g->player)).chars, "influence");
-        stat(a, date_str(ui, quarter_day(session)).chars, "next session");
+        stat(a, date_str(ui, session).chars, "next session");
     }
-    text(ui, ui_str(ui, "Seats come from credits, land and influence (up to %d). Every spring the council votes on one law. Proposing a change costs %d influence; lobbying wavering houses during a vote costs %d.", SEAT_CAP, PROPOSE_COST, LOBBY_COST), FONT_SMALL, COLOR_MUTED);
+    text(ui, ui_str(ui, "Seats come from credits, land and influence (up to %d). Every 1 March the council votes on one law. Proposing a change costs %d influence; lobbying wavering houses during a vote costs %d.", SEAT_CAP, PROPOSE_COST, LOBBY_COST), FONT_SMALL, COLOR_MUTED);
     if (!me->member)
         text(ui, CLAY_STRING("Outside the federation, your house has no seat on the council and cannot propose laws."), FONT_SMALL, COLOR_AMBER);
     else if (g->proposal_law >= 0)
@@ -2204,7 +2206,7 @@ static void option_button(App *a, int action, int arg, const char *name, const c
 }
 
 static bool free_to_wed(const Game *g, const Person *c) {
-    int age = age_of(c, g->turn);
+    int age = age_of(c, g->day);
     return alive(c) && !(c->spouse >= 0 && alive(&g->people[c->spouse])) && age >= ADULT_AGE + 2 && (age <= ROBOT_MATCH_AGE || is_robot(c));
 }
 
@@ -2253,7 +2255,7 @@ static void diplomacy_section(App *a, int f) {
             char name[48], hint[200] = "", detail[300];
             full_name(g, theirs, name, sizeof name);
             if (!why) answer_hint(g, f, &o, hint, sizeof hint);
-            snprintf(detail, sizeof detail, "%s, %d, with %s, %d.%s%s", mine->name, age_of(mine, g->turn), name, age_of(theirs, g->turn), hint[0] ? " " : "", hint);
+            snprintf(detail, sizeof detail, "%s, %d, with %s, %d.%s%s", mine->name, age_of(mine, g->day), name, age_of(theirs, g->day), hint[0] ? " " : "", hint);
             if (hint[0]) snprintf(detail + strlen(detail), sizeof detail - strlen(detail), ".");
             option_button(a, A_OFFER_MATCH, f * 1000000 + x * 1000 + y, ui_str(ui, "Propose: %s & %s", mine->name, theirs->name).chars, "", detail, why);
             shown++;
@@ -2383,8 +2385,8 @@ static void house_card(App *a, float max_h) {
         schemes_section(a, f);
         heading(ui, "Family");
         int heir = lead ? find_heir(g, h->head) : -1;
-        if (lead) person_row(a, h->head, ui_str(ui, "Head of the house" DOT "%d" DOT "%s", age_of(lead, g->turn), agenda_lower(a, lead->belief)).chars);
-        if (heir >= 0) person_row(a, heir, ui_str(ui, "Heir" DOT "%d" DOT "%s", age_of(&g->people[heir], g->turn), agenda_lower(a, g->people[heir].belief)).chars);
+        if (lead) person_row(a, h->head, ui_str(ui, "Head of the house" DOT "%d" DOT "%s", age_of(lead, g->day), agenda_lower(a, lead->belief)).chars);
+        if (heir >= 0) person_row(a, heir, ui_str(ui, "Heir" DOT "%d" DOT "%s", age_of(&g->people[heir], g->day), agenda_lower(a, g->people[heir].belief)).chars);
         int order[PEOPLE_MAX], n = 0;
         for (int k = 0; k < g->people_count; k++)
             if (k != h->head && k != heir && g->people[k].household == f && alive(&g->people[k])) order[n++] = k;
@@ -2396,7 +2398,7 @@ static void house_card(App *a, float max_h) {
         for (int k = 0; k < n; k++) {
             const Person *c = &g->people[order[k]];
             const char *role = lead && order[k] == lead->spouse ? "Spouse of the head" : c->house == f ? "Of the blood" : "Married in";
-            person_row(a, order[k], ui_str(ui, "%s" DOT "%d" DOT "%s", role, age_of(c, g->turn), agenda_lower(a, c->belief)).chars);
+            person_row(a, order[k], ui_str(ui, "%s" DOT "%d" DOT "%s", role, age_of(c, g->day), agenda_lower(a, c->belief)).chars);
         }
         int court[COURT_MAX], nc = courtiers(g, f, court);
         if (nc) {
@@ -2496,7 +2498,7 @@ static void clan_card(App *a, float max_h) {
         if (views[0]) text(ui, ui_str(ui, "What they think of the other houses: %s.", views), FONT_SMALL, COLOR_MUTED);
 
         heading(ui, "Their family");
-        if (lead) person_row(a, k->head, ui_str(ui, "Leader" DOT "%d" DOT "%s", age_of(lead, g->turn), way->name).chars);
+        if (lead) person_row(a, k->head, ui_str(ui, "Leader" DOT "%d" DOT "%s", age_of(lead, g->day), way->name).chars);
         int order[PEOPLE_MAX], n = 0;
         for (int p = 0; p < g->people_count; p++)
             if (p != k->head && g->people[p].household == CLAN_HOUSE(c) && alive(&g->people[p])) order[n++] = p;
@@ -2507,8 +2509,8 @@ static void clan_card(App *a, float max_h) {
             }
         for (int j = 0; j < n; j++) {
             const Person *x = &g->people[order[j]];
-            const char *role = lead && order[j] == lead->spouse ? "Partner of the leader" : age_of(x, g->turn) < ADULT_AGE ? "Child" : "Of the clan";
-            person_row(a, order[j], ui_str(ui, "%s" DOT "%d" DOT "%s", role, age_of(x, g->turn), VAEL_WAYS[x->belief % WAY_COUNT].name).chars);
+            const char *role = lead && order[j] == lead->spouse ? "Partner of the leader" : age_of(x, g->day) < ADULT_AGE ? "Child" : "Of the clan";
+            person_row(a, order[j], ui_str(ui, "%s" DOT "%d" DOT "%s", role, age_of(x, g->day), VAEL_WAYS[x->belief % WAY_COUNT].name).chars);
         }
     }
 }
@@ -2547,7 +2549,7 @@ static void setup_screen(App *a, float max_h) {
             CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 12), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
                 portrait_of(a, h, 72);
                 CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 2)}}) {
-                    text(ui, ui_str(ui, "%s, %d", person_name(a, h), age_of(h, g->turn)), FONT_BOLD, COLOR_TEXT);
+                    text(ui, ui_str(ui, "%s, %d", person_name(a, h), age_of(h, g->day)), FONT_BOLD, COLOR_TEXT);
                     text(ui,
                          ui_str(ui, "Head of the house. %s%sbest at %s %d, %s %d. Of the %s: %s", traits[0] ? traits : "", traits[0] ? "; " : "",
                                 lower_first(a, SKILLS[best].name), h->skills[best], lower_first(a, SKILLS[second].name), h->skills[second],
@@ -2561,7 +2563,7 @@ static void setup_screen(App *a, float max_h) {
             if (c->household != g->player || !alive(c) || k == me->head) continue;
             const char *traits = trait_list(a, c);
             bool spouse = me->head >= 0 && g->people[me->head].spouse == k;
-            text(ui, ui_str(ui, "%s, %d%s%s%s", c->name, age_of(c, g->turn), spouse ? " (spouse)" : "", traits[0] ? DOT : "", traits), FONT_BODY, COLOR_TEXT);
+            text(ui, ui_str(ui, "%s, %d%s%s%s", c->name, age_of(c, g->day), spouse ? " (spouse)" : "", traits[0] ? DOT : "", traits), FONT_BODY, COLOR_TEXT);
         }
         heading(ui, "The other houses");
         for (int f = 0; f < g->faction_count; f++) {

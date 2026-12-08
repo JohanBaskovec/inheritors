@@ -28,7 +28,7 @@ static int robot_head(unsigned seed) {
     player(&g)->credits = 5000;
     give_parts(40);
     int h = player(&g)->head;
-    g.people[h].died = (int16_t)g.turn;
+    g.people[h].died = g.day;
     handle_death(&g, h, NULL);
     int keep = choice_named(&g.events[0], "A robot body, and keep the house");
     if (keep < 0 || resolve_event(&g, keep)) return -1;
@@ -41,7 +41,7 @@ static void test_bodies(void) {
     player(&g)->credits = 5000;
     give_parts(40);
     int h = player(&g)->head;
-    g.people[h].died = (int16_t)g.turn;
+    g.people[h].died = g.day;
     handle_death(&g, h, NULL);
     int heir = player(&g)->head;
     CHECK(heir != h && g.event_count == 1 && g.events[0].def == EV_FATE, "succession");
@@ -65,12 +65,13 @@ static void test_bodies(void) {
     robot_season(&g, &rep);
     CHECK(c->wear == ROBOT_WEAR + ROBOT_WEAR_UNFED && rep.family_count == 1, "unfed: wear %d", c->wear);
     /* The undying do not die of age. */
-    c->born = (int16_t)(g.turn - 4 * 140);
+    c->born = g.day - 140 * DAYS_PER_YEAR;
     give_parts(1000);
-    for (int t = 0; t < 40; t++) {
+    for (int t = 0; t < 10 * DAYS_PER_YEAR; t++) {
         c->wear = 0;
         g.event_count = 0;
-        family_season(&g, NULL);
+        g.day++;
+        family_day(&g, NULL);
     }
     CHECK(alive(c) && player(&g)->head == h, "140 and still here");
     /* A worn-out body fails: the fate card comes again, and the heir leads. */
@@ -87,7 +88,7 @@ static void test_bodies(void) {
     player(&g)->credits = 5000;
     give_parts(40);
     h = player(&g)->head;
-    g.people[h].died = (int16_t)g.turn;
+    g.people[h].died = g.day;
     handle_death(&g, h, NULL);
     heir = player(&g)->head;
     CHECK(resolve_event(&g, choice_named(&g.events[0], "A robot body; the heir leads")) == NULL && is_robot(&g.people[h]) && player(&g)->head == heir, "heir leads");
@@ -117,13 +118,13 @@ static void test_law(void) {
     g.event_count = 0;
     g.laws[LAW_UNDYING] = UNDYING_LIMITED;
     int k = player(&g)->head;
-    g.people[k].died = (int16_t)g.turn;
+    g.people[k].died = g.day;
     handle_death(&g, k, NULL);
     CHECK(g.events[0].choice_count == 3 && choice_named(&g.events[0], "A robot body, and keep the house") < 0, "no keeping the house");
     g.laws[LAW_ROBOTICS] = ROBOTICS_BANNED;
     g.event_count = 0;
     k = player(&g)->head;
-    g.people[k].died = (int16_t)g.turn;
+    g.people[k].died = g.day;
     handle_death(&g, k, NULL);
     int body = choice_named(&g.events[0], "A robot body; the heir leads");
     CHECK(body >= 0 && g.events[0].choices[body].locked[0], "locked by the ban");
@@ -171,7 +172,7 @@ static void test_cards(void) {
         h = robot_head(seed);
         if (h < 0) continue;
         int x = find_heir(&g, h);
-        if (x >= 0) g.people[x].born = (int16_t)(g.turn - 4 * 35);
+        if (x >= 0) g.people[x].born = g.day - 35 * DAYS_PER_YEAR;
         for (int t = 0; t < 200; t++) {
             g.event_count = 0;
             roll_random_event(&g);

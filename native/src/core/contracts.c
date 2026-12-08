@@ -36,7 +36,7 @@ static bool house_open(const Game *g, int f) { return f != g->player && f < g->f
 int refresh_offers(Game *g) {
     int kept = 0;
     for (int k = 0; k < g->offer_count; k++)
-        if (g->offers[k].expires > g->turn && house_open(g, g->offers[k].house)) g->offers[kept++] = g->offers[k];
+        if (g->offers[k].expires > g->day && house_open(g, g->offers[k].house)) g->offers[kept++] = g->offers[k];
     g->offer_count = kept;
     /* A house that is gone takes its contracts with it. */
     kept = 0;
@@ -46,7 +46,8 @@ int refresh_offers(Game *g) {
     if (g->turn < CONTRACT_FIRST_TURN || g->offer_count >= CONTRACT_OFFERS) return 0;
     HouseEffects e;
     house_effects(g, g->player, &e);
-    if (game_rand(g) >= CONTRACT_OFFER_CHANCE + e.skills[SK_DIPLOMACY] * CONTRACT_OFFER_PER_DIPLOMACY) return 0;
+    /* A quarter's chance, spread over its days. */
+    if (game_rand(g) * QUARTER_DAYS >= CONTRACT_OFFER_CHANCE + e.skills[SK_DIPLOMACY] * CONTRACT_OFFER_PER_DIPLOMACY) return 0;
     int houses[FACTION_MAX], n = 0;
     for (int f = 0; f < g->faction_count; f++)
         if (house_open(g, f)) houses[n++] = f;
@@ -72,7 +73,7 @@ int refresh_offers(Game *g) {
         .price = (int16_t)price,
         .seasons = (int16_t)seasons,
         .left = (int16_t)seasons,
-        .expires = (int16_t)(g->turn + CONTRACT_OFFER_SEASONS),
+        .expires = g->day + CONTRACT_OFFER_DAYS,
     };
     return 1;
 }

@@ -63,7 +63,7 @@ static bool free_to_serve(const Game *g, int who, int f) {
     const Person *c = &g->people[who];
     const Faction *h = &g->factions[f];
     return c->household == f && alive(c) && c->fate == FATE_NONE && who != h->head && who != h->army.commander && c->post == POST_NONE &&
-           age_of(c, g->turn) >= ADULT_AGE;
+           age_of(c, g->day) >= ADULT_AGE;
 }
 
 int free_family(const Game *g, int f, int *out) {
@@ -455,8 +455,8 @@ static void court_of(Game *g, int f, SeasonReport *rep) {
         full_name(g, c, name, sizeof name);
         lower_post(g, p, post, sizeof post);
         /* Outsiders grow old and die like anyone. */
-        if (!family && game_rand(g) < yearly_death_chance(c, age_of(c, g->turn)) / 4) {
-            c->died = (int16_t)g->turn;
+        if (!family && game_rand(g) < yearly_death_chance(c, age_of(c, g->day)) / 4) {
+            c->died = g->day;
             if (yours) {
                 snprintf(line, sizeof line, "%s, your %s, died.", name, post);
                 news(rep, line);

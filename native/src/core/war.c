@@ -127,7 +127,7 @@ static const char *say(const char *fmt, ...) {
 bool can_command(const Game *g, int who) {
     if (who < 0 || who >= g->people_count) return false;
     const Person *c = &g->people[who];
-    return alive(c) && c->household == g->player && age_of(c, g->turn) >= ADULT_AGE && (c->fate != FATE_ROBOT || g->laws[LAW_UNDYING] != UNDYING_NONE);
+    return alive(c) && c->household == g->player && age_of(c, g->day) >= ADULT_AGE && (c->fate != FATE_ROBOT || g->laws[LAW_UNDYING] != UNDYING_NONE);
 }
 
 const char *do_set_commander(Game *g, int who) {
@@ -358,7 +358,7 @@ void commander_risk(Game *g, int f) {
     int id = g->factions[f].army.commander;
     char name[48];
     full_name(g, c, name, sizeof name);
-    g->people[id].died = (int16_t)g->turn;
+    g->people[id].died = g->day;
     g->factions[f].army.commander = -1;
     /* A computer house's commander may hold a post too. */
     if (g->people[id].post) release_post(g, id);
@@ -571,7 +571,7 @@ static void pick_commander(Game *g, int f) {
     for (int k = 0; k < g->people_count; k++) {
         const Person *c = &g->people[k];
         if (!alive(c) || c->household != f) continue;
-        int age = age_of(c, g->turn);
+        int age = age_of(c, g->day);
         if (age < ADULT_AGE || age > 65) continue;
         int s[SKILL_COUNT];
         effective_skills(c, s);

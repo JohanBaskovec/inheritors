@@ -67,21 +67,21 @@ static void test_temper(void) {
 static void test_succession(void) {
     game_new(&g, 3);
     int f = 1, head = g.factions[f].head;
-    g.people[head].died = (int16_t)g.turn;
+    g.people[head].died = g.day;
     /* Its death is found in the season; kill everyone of the blood to get a cousin. */
     for (int k = 0; k < g.people_count; k++)
-        if (g.people[k].household == f) g.people[k].died = (int16_t)g.turn;
+        if (g.people[k].household == f) g.people[k].died = g.day;
     g.people[head].died = NOT_DEAD;
     /* The head now dies in the house's season: force it with a very old head. */
-    g.people[head].born = (int16_t)(g.turn - 140 * 4);
+    g.people[head].born = g.day - 140 * DAYS_PER_YEAR;
     int chronicle = g.chronicle_count, tries = 0;
-    while (g.factions[f].head == head && tries++ < 400) {
-        g.turn++;
-        rival_family_season(&g, f);
+    while (g.factions[f].head == head && tries++ < 400 * 91) {
+        g.day++;
+        rival_family_day(&g, f);
     }
     int heir = g.factions[f].head;
     CHECK(heir != head && heir >= 0 && alive(&g.people[heir]) && g.people[heir].household == f, "a cousin leads");
-    CHECK(age_of(&g.people[heir], g.turn) >= RIVAL_COUSIN_AGE, "a grown cousin");
+    CHECK(age_of(&g.people[heir], g.day) >= RIVAL_COUSIN_AGE, "a grown cousin");
     CHECK(g.chronicle_count > chronicle && strstr(chronicle_at(&g, g.chronicle_count - 1)->text, "leads the house now"), "written down: %s",
           chronicle_at(&g, g.chronicle_count - 1)->text);
     /* An heir of the blood comes first. */
@@ -89,11 +89,11 @@ static void test_succession(void) {
     head = g.factions[f].head;
     int expected = find_heir(&g, head);
     CHECK(expected >= 0 && g.people[expected].household == f, "an heir by blood");
-    g.people[head].born = (int16_t)(g.turn - 140 * 4);
+    g.people[head].born = g.day - 140 * DAYS_PER_YEAR;
     tries = 0;
-    while (g.factions[f].head == head && tries++ < 400) {
-        g.turn++;
-        rival_family_season(&g, f);
+    while (g.factions[f].head == head && tries++ < 400 * 91) {
+        g.day++;
+        rival_family_day(&g, f);
     }
     CHECK(!alive(&g.people[head]), "the old head died");
 }

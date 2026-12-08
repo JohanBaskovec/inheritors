@@ -30,7 +30,7 @@ static int single(Game *x, int f, int sex) {
     int head = x->factions[f].head, heir = head >= 0 ? find_heir(x, head) : -1;
     for (int k = 0; k < x->people_count; k++) {
         Person *c = &x->people[k];
-        int age = age_of(c, x->turn);
+        int age = age_of(c, x->day);
         if (c->household != f || !alive(c) || c->sex != sex || k == head || k == heir || age < 18 || age > 50) continue;
         if (c->spouse >= 0 && alive(&x->people[c->spouse])) continue;
         return k;
@@ -157,6 +157,7 @@ static void test_marriage(void) {
         game_new(&g, seed);
         /* Grow the children up. */
         g.turn = 40;
+        g.day = quarter_day(40);
         for (int to = 1; to < g.faction_count; to++)
             for (int sex = 0; sex < 2; sex++) {
                 int a = single(&g, 0, sex), b = single(&g, to, 1 - sex);

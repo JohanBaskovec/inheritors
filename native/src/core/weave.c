@@ -348,7 +348,7 @@ static void communion_card(Game *g, const char *opening) {
     snprintf(e->title, sizeof e->title, "Communion");
     const char *memory = w->memory[you] < 20 ? "barely knows your house" : w->memory[you] < 80 ? "remembers every cut your house has made" : "remembers your house as a fire that walks";
     snprintf(e->text, sizeof e->text, "%s%s%s, %d, sinks into the spores. The Weave is %s (%d), its forest at %d%%. It %s.", opening ? opening : "", opening ? " " : "",
-             g->people[voice].name, age_of(&g->people[voice], g->turn), weave_mood(r), (int)js_round(r), weave_health(g), memory);
+             g->people[voice].name, age_of(&g->people[voice], g->day), weave_mood(r), (int)js_round(r), weave_health(g), memory);
     if (!weave_pact(g, you)) {
         Choice *c = add_choice(e, "Swear the pact of the green");
         add_effect(c, (Effect){.kind = EF_WEAVE, .amount = SPORES_PACT_GAIN});

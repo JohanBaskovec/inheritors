@@ -15,7 +15,7 @@ static int add_member(int sex, int age, int parent_a, int parent_b) {
     p.sex = (uint8_t)sex;
     p.house = 0;
     p.household = 0;
-    p.born = (int16_t)(g.turn - age * 4);
+    p.born = g.day - age * DAYS_PER_YEAR;
     p.died = NOT_DEAD;
     p.employer = -1;
     p.seeking = -1;
@@ -51,7 +51,7 @@ static void test_founding(void) {
         const Person *head = head_of(&g, 0);
         CHECK(head && g.factions[0].head == 0, "seed %u: a head", seed);
         if (!head) continue;
-        int age = age_of(head, g.turn);
+        int age = age_of(head, g.day);
         CHECK(age >= FOUND_HEAD_AGE_MIN && age <= FOUND_HEAD_AGE_MAX, "seed %u: head age %d", seed, age);
         CHECK(head->spouse == 1 && g.people[1].spouse == 0 && g.people[1].sex != head->sex, "seed %u: married", seed);
         /* The player's family comes first in the book, the rival houses' after. */
@@ -62,9 +62,9 @@ static void test_founding(void) {
         for (int k = 2; k < fam; k++) {
             const Person *c = &g.people[k];
             CHECK(c->parents[0] == 0 && c->parents[1] == 1, "seed %u: child %d's parents", seed, k);
-            CHECK(age_of(c, g.turn) <= age_of(&g.people[1], g.turn) - 20 || age_of(c, g.turn) <= age - 20, "seed %u: child age", seed);
-            if (k > 2) CHECK(age_of(c, g.turn) <= age_of(&g.people[k - 1], g.turn), "seed %u: eldest first", seed);
-            CHECK(c->educated == (age_of(c, g.turn) >= ADULT_AGE), "seed %u: education by age", seed);
+            CHECK(age_of(c, g.day) <= age_of(&g.people[1], g.day) - 20 || age_of(c, g.day) <= age - 20, "seed %u: child age", seed);
+            if (k > 2) CHECK(age_of(c, g.day) <= age_of(&g.people[k - 1], g.day), "seed %u: eldest first", seed);
+            CHECK(c->educated == (age_of(c, g.day) >= ADULT_AGE), "seed %u: education by age", seed);
             for (int j = 0; j < k; j++) CHECK(strcmp(c->name, g.people[j].name) != 0, "seed %u: names differ", seed);
         }
         for (int k = 0; k < g.people_count; k++) {
@@ -92,9 +92,9 @@ static void test_heirs(void) {
     CHECK(find_heir(&g, 0) == c1, "eldest child: %d", find_heir(&g, 0));
     /* The eldest died, leaving a child: the claim passes down that line. */
     int grandchild = add_member(SEX_F, 1, c1, NOBODY);
-    g.people[c1].died = (int16_t)g.turn;
+    g.people[c1].died = g.day;
     CHECK(find_heir(&g, 0) == grandchild, "grandchild through the eldest: %d", find_heir(&g, 0));
-    g.people[grandchild].died = (int16_t)g.turn;
+    g.people[grandchild].died = g.day;
     CHECK(find_heir(&g, 0) == c2, "then the next child: %d", find_heir(&g, 0));
     /* No children: siblings through the parents. */
     couple(2);
@@ -122,7 +122,7 @@ static void test_succession(void) {
     int heir = add_member(SEX_F, 20, 0, 1);
     SeasonReport rep;
     memset(&rep, 0, sizeof rep);
-    g.people[0].died = (int16_t)g.turn;
+    g.people[0].died = g.day;
     handle_death(&g, 0, &rep);
     CHECK(g.factions[0].head == heir && !g.over, "heir leads: %d", g.factions[0].head);
     CHECK(rep.family_count == 2, "death and succession in the news: %d", rep.family_count);
@@ -142,7 +142,7 @@ static void test_succession(void) {
     /* Uploading is refused without the credits. */
     couple(6);
     add_member(SEX_F, 20, 0, 1);
-    g.people[1].died = (int16_t)g.turn; /* the spouse: not the head */
+    g.people[1].died = g.day; /* the spouse: not the head */
     handle_death(&g, 1, NULL);
     CHECK(g.factions[0].head == 0 && g.event_count == 1 && g.events[0].heir == -1, "a spouse's death");
     player(&g)->credits = 10;
@@ -151,7 +151,7 @@ static void test_succession(void) {
     /* The line ends. */
     couple(7);
     g.people[1].house = HOUSE_COLONY;
-    g.people[0].died = (int16_t)g.turn;
+    g.people[0].died = g.day;
     handle_death(&g, 0, NULL);
     CHECK(g.over && strstr(g.over_reason, "line has ended"), "game over: %s", g.over_reason);
     int turn = g.turn;
@@ -161,14 +161,14 @@ static void test_succession(void) {
 
 static void test_births_and_coming_of_age(void) {
     couple(8);
-    g.people[0].born = (int16_t)(g.turn - 25 * 4);
-    g.people[1].born = (int16_t)(g.turn - 26 * 4);
+    g.people[0].born = g.day - 25 * DAYS_PER_YEAR;
+    g.people[1].born = g.day - 26 * DAYS_PER_YEAR;
     int born = 0;
-    for (int season = 0; season < 40 && !born; season++) {
+    for (int day = 0; day < 10 * DAYS_PER_YEAR && !born; day++) {
         SeasonReport rep;
         memset(&rep, 0, sizeof rep);
-        g.turn++;
-        family_season(&g, &rep);
+        g.day++;
+        family_day(&g, &rep);
         born = g.people_count > 2;
         if (born) CHECK(rep.family_count >= 1 && strstr(rep.family[rep.family_count - 1], "was born"), "birth news");
     }
@@ -180,12 +180,13 @@ static void test_births_and_coming_of_age(void) {
     /* At 16 a child gets a teacher card. */
     couple(9);
     int child = add_member(SEX_M, 15, 0, 1);
-    g.people[child].born = (int16_t)(g.turn + 1 - ADULT_AGE * 4);
-    g.turn++;
+    g.people[child].born = g.day + 1 - ADULT_AGE * DAYS_PER_YEAR;
+    g.day++;
     SeasonReport rep;
     memset(&rep, 0, sizeof rep);
-    for (int k = 0; k < 2; k++) g.people[k].born = (int16_t)(g.turn - 30 * 4 - 1); /* no birthdays, deaths are rare */
-    family_season(&g, &rep);
+    for (int k = 0; k < 2; k++) g.people[k].born = g.day - 30 * DAYS_PER_YEAR - 1; /* no birthdays, deaths are rare */
+    family_day(&g, &rep);
+    CHECK(age_of(&g.people[child], g.day) == ADULT_AGE && age_of(&g.people[child], g.day - 1) == ADULT_AGE - 1, "sixteen today");
     CHECK(count_events(EV_EDUCATION) == 1, "a teacher card");
     int e = -1;
     for (int k = 0; k < g.event_count; k++)
@@ -234,7 +235,7 @@ static void test_cards(void) {
     CHECK(do_seek_match(&g, single) == NULL && player(&g)->credits == credits - MATCHMAKER_FEE, "a matchmaker");
     CHECK(count_events(EV_PROPOSAL) == 1 && can_seek_match(&g, single) != NULL, "one proposal at a time");
     Person suitor = g.events[0].suitor;
-    CHECK(suitor.sex == SEX_M && suitor.house == HOUSE_COLONY && age_of(&suitor, g.turn) >= ADULT_AGE, "a suitor");
+    CHECK(suitor.sex == SEX_M && suitor.house == HOUSE_COLONY && age_of(&suitor, g.day) >= ADULT_AGE, "a suitor");
     int count = g.people_count;
     CHECK(resolve_event(&g, 0) == NULL && g.people_count == count + 1, "accepted");
     CHECK(g.people[single].spouse == count && g.people[count].spouse == single && g.people[count].household == 0, "married");

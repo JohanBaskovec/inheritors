@@ -1,7 +1,7 @@
 /* The federation's council, influence and what the houses think of each
  * other (src/sim/council.ts, relations.ts and the politics half of
  * rivals.ts in the TypeScript game). Every member sits on the council with
- * seats from its wealth, land and influence; each spring it votes on one
+ * seats from its wealth, land and influence; each 1 March it votes on one
  * change to the colony's laws, put by you or by the house with the most
  * influence to spend. Leaving the federation, readmission and calls to war
  * come with the wars. */
@@ -85,7 +85,11 @@ int law_preference(const Game *g, int f, int law, int option) {
     return AGENDAS[agenda_of(g, f)].laws[law][option];
 }
 
-int next_session(int turn) { return imax(SESSION_EVERY, turn / SESSION_EVERY * SESSION_EVERY + SESSION_EVERY); }
+int next_session(int day) {
+    int d = imax(day, 0) / DAYS_PER_YEAR * DAYS_PER_YEAR + SESSION_YEAR_DAY;
+    if (d < day) d += DAYS_PER_YEAR;
+    return imax(d, DAYS_PER_YEAR + SESSION_YEAR_DAY);
+}
 
 /* --- Motions ------------------------------------------------------------------------------- */
 
@@ -307,7 +311,6 @@ static void news(SeasonReport *rep, const char *fmt, ...) {
 static void motion_title(const Motion *m, char *out, int n) { snprintf(out, n, "%s: %s", LAWS[m->law].name, LAWS[m->law].options[m->option].name); }
 
 static void council_session(Game *g, SeasonReport *rep) {
-    if (g->turn < SESSION_EVERY || g->turn % SESSION_EVERY) return;
     if (!player_c(g)->member) g->proposal_law = -1;
     Motion m;
     bool have = false;
@@ -351,6 +354,10 @@ static void council_session(Game *g, SeasonReport *rep) {
     news(rep, "The council meets on %s.", title);
 }
 
+void council_day(Game *g, SeasonReport *rep) {
+    if (g->day == next_session(g->day)) council_session(g, rep);
+}
+
 void politics_season(Game *g, SeasonReport *rep) {
     int before = player_c(g)->influence;
     /* The council pays out the trade tax by seats. */
@@ -364,7 +371,6 @@ void politics_season(Game *g, SeasonReport *rep) {
         if (h->scandal > 0) h->scandal--;
         h->influence = imin(INFLUENCE_MAX, h->influence + influence_income(g, f));
     }
-    council_session(g, rep);
     /* What happened between houses fades, a little each season. */
     for (int a = 0; a < FACTION_MAX; a++)
         for (int b = 0; b < FACTION_MAX; b++) {

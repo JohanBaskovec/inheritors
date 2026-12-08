@@ -13,7 +13,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 17
+#define SAVE_VERSION 18
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -61,8 +61,8 @@ typedef struct {
     bool supply;
     int8_t res;
     int16_t amount, price, seasons, left;
-    /* An offer: the turn it is withdrawn. */
-    int16_t expires;
+    /* An offer: the day it is withdrawn. */
+    int32_t expires;
     /* This quarter so far: due, moved and paid, a day's share at a time. */
     double due_q, moved_q, credits_q;
 } Contract;
@@ -217,7 +217,7 @@ typedef struct {
 
 #define PEOPLE_MAX 800
 #define NOBODY (-1)
-#define NOT_DEAD (-32768)
+#define NOT_DEAD INT32_MIN
 /* Whose blood: a faction index, or the colony's notable families, or a Vael clan's (CLAN_HOUSE). */
 #define HOUSE_COLONY (-2)
 #define CLAN_HOUSE(c) (-3 - (c))
@@ -235,8 +235,8 @@ typedef struct {
     uint8_t wear;
     int8_t house;     /* faction of the blood, or HOUSE_COLONY */
     int8_t household; /* faction whose household they belong to, or -1 */
-    int16_t born;     /* turn of birth, negative before landing */
-    int16_t died;     /* NOT_DEAD while alive */
+    int32_t born;     /* day of birth, negative before landing */
+    int32_t died;     /* day of death, NOT_DEAD while alive */
     uint32_t traits;  /* bit per TraitId */
     int8_t skills[SKILL_COUNT];
     int16_t parents[2];
@@ -541,6 +541,8 @@ typedef struct {
     /* The player's last season. */
     SeasonReport report;
     bool has_report;
+    /* The news of the quarter so far, written as it happens and moved into the report when the quarter ends. */
+    SeasonReport draft;
     /* Every faction's quarter so far. */
     Ledger ledger[FACTION_MAX];
 
@@ -829,7 +831,7 @@ void do_set_order(Game *g, int r, MarketOrder order, int f);
 
 /* Seats a random founding family as faction f's household; its first member heads it. */
 void found_family(Game *g, int f, int belief);
-int age_of(const Person *c, int turn);
+int age_of(const Person *c, int day);
 /* "Mara Varga": the given name and the house's family name. */
 void full_name(const Game *g, const Person *c, char *out, int n);
 const char *family_name(const Game *g, int house);
@@ -849,7 +851,9 @@ typedef struct {
 } HouseEffects;
 void house_effects(const Game *g, int f, HouseEffects *out);
 
-/* Deaths, births and birthdays for the player's family; news goes into the report. */
+/* Your family's day: deaths, births and birthdays on their days; news goes into the report. */
+void family_day(Game *g, SeasonReport *rep);
+/* Robot bodies wear, once a quarter. */
 void family_season(Game *g, SeasonReport *rep);
 /* Announces a family death, settles succession and asks what becomes of an adult. */
 void handle_death(Game *g, int who, SeasonReport *rep);
@@ -874,8 +878,8 @@ double temper_cunning(const Person *c);
 void temper_word(double aggression, double cunning, char *out, int n);
 /* How two beliefs sit together: 1 shared, -1 opposed, 0 otherwise. */
 int belief_affinity(int a, int b);
-/* Deaths and succession, births, schooling and marriages in a rival house. */
-void rival_family_season(Game *g, int f);
+/* A rival house's day: deaths and succession, births, schooling and marriages. */
+void rival_family_day(Game *g, int f);
 /* A rival head has died (already marked) outside the family season: the heir takes over. */
 void rival_head_died(Game *g, int f, int dead);
 
@@ -902,12 +906,14 @@ int total_seats(const Game *g);
 int influence_income(const Game *g, int f);
 /* How much a faction's head likes a law's option. */
 int law_preference(const Game *g, int f, int law, int option);
-/* Turn of the next council session. */
-int next_session(int turn);
+/* The day of the next council session, today's included. */
+int next_session(int day);
+/* The council meets when its day comes. */
+void council_day(Game *g, SeasonReport *rep);
 /* Why you can't put this change to the council now, or NULL. */
 const char *can_propose(const Game *g, int law, int option);
 const char *do_propose(Game *g, int law, int option);
-/* Opinion drifts, influence and dividends, then the council's spring session. News goes into the report. */
+/* Each quarter: opinion drifts, influence and dividends. News goes into the report. */
 void politics_season(Game *g, SeasonReport *rep);
 /* Seats for and against with your vote and, when lobbying, the waverers on your side. */
 void tally_motion(const Motion *m, int yours, bool lobby, int *for_seats, int *against_seats);
@@ -1208,6 +1214,8 @@ int clan_trade_cost(const Game *g);
 int voices(const Game *g);
 /* Opinion, trade, wages and alliances, then each clan's family and its life among the houses. */
 void clan_season(Game *g, SeasonReport *rep);
+/* The clans' families, each day: the old die and leaders are succeeded, children are born, the grown marry. */
+void clan_families_day(Game *g, SeasonReport *rep);
 /* A house drives a clan out by force: the village and its forest are gone, and every other clan turns on that house. */
 void drive_out(Game *g, int c, int f);
 
@@ -1323,6 +1331,8 @@ static inline bool weave_campaign(const Game *g) { return g->campaign == CAMPAIG
 static inline int years_played(const Game *g) { return g->turn / 4; }
 /* Sets up the Weave's side of a new campaign: the heart, its stores, what the houses feel. */
 void setup_weave_campaign(Game *g);
+/* The newcomers' families, each day. */
+void newcomer_families_day(Game *g);
 /* Forest joined to the heart through forest: marks out[] (if given) and returns how many. */
 int weave_core(const Game *g, uint8_t *out);
 /* Forest cut off from the heart, not counting what broke away: each hex's lobe in label[] (or -1),

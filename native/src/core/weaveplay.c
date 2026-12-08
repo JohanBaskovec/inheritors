@@ -615,27 +615,29 @@ static void outcome(Game *g) {
     wlog(g, WLOG_BODY, "%s", text);
 }
 
-void weave_quarter(Game *g) {
-    if (g->over) return;
-    WeavePlay *p = &g->play;
-    /* The newcomers' quarter: each house makes its moves, its colony works, its family lives. */
-    int heads[FACTION_MAX];
-    for (int f = 0; f < g->faction_count; f++) heads[f] = g->factions[f].head;
-    newcomer_season(g);
-    g->turn += 1;
+/* The newcomers' families live day by day; the year's report notes a new head. */
+void newcomer_families_day(Game *g) {
     for (int f = 0; f < g->faction_count; f++) {
         if (!on_planet(g, f)) continue;
-        pay_units(g, f, NULL);
-        rival_family_season(g, f);
-    }
-    fog_look(g);
-    for (int f = 0; f < g->faction_count; f++) {
-        if (!on_planet(g, f) || g->factions[f].head == heads[f]) continue;
+        int head = g->factions[f].head;
+        rival_family_day(g, f);
+        if (g->factions[f].head == head) continue;
         const Person *lead = head_of(g, f);
         char name[48] = "no one";
         if (lead) full_name(g, lead, name, sizeof name);
         wlog(g, WLOG_HOUSES, "The head of %s died; %s leads it now.", g->factions[f].name, name);
     }
+}
+
+void weave_quarter(Game *g) {
+    if (g->over) return;
+    WeavePlay *p = &g->play;
+    /* The newcomers' quarter: each house makes its moves, its colony works, its family lives. */
+    newcomer_season(g);
+    g->turn += 1;
+    for (int f = 0; f < g->faction_count; f++)
+        if (on_planet(g, f)) pay_units(g, f, NULL);
+    fog_look(g);
     if (g->turn % 4) return;
 
     /* The Weave's own year. */

@@ -1052,6 +1052,21 @@ void newcomer_season(Game *g) {
 
 /* A quarter's rules: what the turn-based game did at the end of a season.
  * Each part moves to its own time in later parts of stage 6. */
+/* The news written as the quarter went by heads its report; the next quarter's draft starts empty. */
+static void take_draft(Game *g, SeasonReport *rep) {
+    const SeasonReport *d = &g->draft;
+#define TAKE(list, count)                                                           \
+    for (int i = 0; i < d->count && rep->count < REPORT_NEWS; i++) memcpy(rep->list[rep->count++], d->list[i], NEWS_LEN);
+    TAKE(family, family_count)
+    TAKE(politics, politics_count)
+    TAKE(war, war_count)
+    TAKE(clans, clans_count)
+    TAKE(weave, weave_count)
+#undef TAKE
+    rep->new_offers += d->new_offers;
+    memset(&g->draft, 0, sizeof g->draft);
+}
+
 static void end_quarter(Game *g) {
     /* The computer's houses make their moves for the season, as you just did (yours too, when the computer plays it). */
     for (int f = 0; f < g->faction_count; f++)
@@ -1060,6 +1075,7 @@ static void end_quarter(Game *g) {
     /* The player's report is the first. */
     int k = 0;
     blank_report(g, g->player, &reports[k++]);
+    take_draft(g, &reports[0]);
     for (int f = 0; f < g->faction_count; f++) {
         if (f != g->player && g->factions[f].used && !g->factions[f].gone) blank_report(g, f, &reports[k++]);
     }
@@ -1082,10 +1098,7 @@ static void end_quarter(Game *g) {
     rep->credits_after = player(g)->credits;
     g->turn += 1;
     for (int f = 0; f < g->faction_count; f++) g->factions[f].built_count = 0;
-    rep->new_offers = refresh_offers(g);
     family_season(g, rep);
-    for (int f = 0; f < g->faction_count; f++)
-        if (f != g->player) rival_family_season(g, f);
     politics_season(g, rep);
     court_season(g, rep);
     diplomacy_season(g, rep);
@@ -1093,12 +1106,30 @@ static void end_quarter(Game *g) {
     weave_season(g, rep);
     clan_season(g, rep);
     mystery_season(g, rep);
-    if (!g->over) roll_random_event(g);
     rep->credits_after = player(g)->credits;
     g->report = *rep;
     g->has_report = true;
     fog_look(g);
     free(reports);
+}
+
+/* What falls on its own day: deaths, births and birthdays as they come; offers and cards; the council on its date. */
+static void people_day(Game *g) {
+    if (weave_campaign(g)) {
+        newcomer_families_day(g);
+        return;
+    }
+    for (int f = 0; f < g->faction_count && !g->over; f++) {
+        if (!g->factions[f].used || g->factions[f].gone) continue;
+        if (f == g->player) family_day(g, &g->draft);
+        else rival_family_day(g, f);
+    }
+    if (g->over) return;
+    clan_families_day(g, &g->draft);
+    /* Offers and cards come on any day. */
+    g->draft.new_offers += refresh_offers(g);
+    roll_random_event(g);
+    council_day(g, &g->draft);
 }
 
 bool advance_day(Game *g) {
@@ -1107,6 +1138,7 @@ bool advance_day(Game *g) {
     work_day(g);
     units_day(g);
     economy_day(g);
+    people_day(g);
     g->day++;
     Date d = date_of(g->day);
     if (d.mday != 1 || d.month % 3) return false;

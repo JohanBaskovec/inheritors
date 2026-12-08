@@ -105,7 +105,7 @@ static void test_laws(void) {
     for (int k = 0; k < g.people_count; k++)
         if (g.people[k].household == 0 && k != g.factions[0].head) mind = k;
     g.people[mind].fate = FATE_UPLOADED;
-    g.people[mind].died = (int16_t)g.turn;
+    g.people[mind].died = g.day;
     for (int s = 0; s < SKILL_COUNT; s++) g.people[mind].skills[s] = 10;
     HouseEffects full, quarter, none;
     house_effects(&g, 0, &full);
@@ -152,13 +152,16 @@ static void test_your_motion(void) {
     CHECK(do_propose(&g, LAW_TAX, TAX_TITHE) == NULL, "proposed");
     CHECK(g.factions[0].influence == 20 && g.proposal_law == LAW_TAX, "paid and waiting");
     CHECK(can_propose(&g, LAW_ROBOTICS, ROBOTICS_BANNED) != NULL, "one motion at a time");
-    /* The session is in spring of year 2. */
-    CHECK(next_session(0) == SESSION_EVERY && next_session(SESSION_EVERY) == 2 * SESSION_EVERY, "sessions every spring");
-    g.turn = SESSION_EVERY;
+    /* The session is on 1 March of year 2, then every year. */
+    int first = next_session(0);
+    Date d = date_of(first);
+    CHECK(d.year == 2 && d.month == 2 && d.mday == 1, "the first session on 1 March, year 2");
+    CHECK(next_session(first) == first && next_session(first + 1) == first + DAYS_PER_YEAR, "sessions every year");
+    g.day = first;
     g.event_count = 0;
     SeasonReport rep;
     memset(&rep, 0, sizeof rep);
-    politics_season(&g, &rep);
+    council_day(&g, &rep);
     CHECK(g.event_count == 1 && g.events[0].def == EV_COUNCIL, "the council meets on a card");
     CHECK(g.proposal_law == -1, "the motion is before it");
     const PendingEvent *e = &g.events[0];
@@ -190,9 +193,9 @@ static void test_rival_motion(void) {
             if (agenda_of(&g, f) != AG_INDUSTRIALISTS && agenda_of(&g, f) != AG_MERCHANTS) proposer = f;
         g.factions[proposer].influence = 40;
         g.factions[0].influence = 40;
-        g.turn = SESSION_EVERY;
+        g.day = next_session(0);
         g.event_count = 0;
-        politics_season(&g, NULL);
+        council_day(&g, NULL);
         CHECK(g.event_count == 1 && g.events[0].def == EV_COUNCIL, "seed %u: a motion", seed);
         if (!g.event_count) continue;
         const PendingEvent *e = &g.events[0];
@@ -211,9 +214,9 @@ static void test_rival_motion(void) {
     game_new(&g, 3);
     g.factions[0].influence = 30;
     do_propose(&g, LAW_ROBOTICS, ROBOTICS_BANNED);
-    g.turn = SESSION_EVERY;
+    g.day = next_session(0);
     g.event_count = 0;
-    politics_season(&g, NULL);
+    council_day(&g, NULL);
     int lobby = find_choice(&g.events[0], "Lobby the waverers, then vote");
     if (lobby >= 0) {
         int influence = g.factions[0].influence;

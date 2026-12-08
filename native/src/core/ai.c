@@ -36,11 +36,14 @@ static int spare(const Plan *p, int r) { return p->made[r] - p->used[r]; }
 static int product_good(int x) { return x == PROD_ALLOY ? RES_ALLOY : x == PROD_PARTS ? RES_PARTS : RES_FOOD; }
 
 /* The next building one line of production needs. */
-static int next_for(int product, const Plan *p) {
+static bool in_reach(Game *g, int f, int b);
+
+/* The next building one line of production needs. A house with no ice or marsh in reach farms on bought water. */
+static int next_for(Game *g, int f, int product, const Plan *p) {
     switch (product) {
     case PROD_ALLOY: return spare(p, RES_ORE) < BUILDINGS[B_SMELTER].inputs[RES_ORE] ? B_MINE : B_SMELTER;
-    case PROD_PARTS: return spare(p, RES_ALLOY) < BUILDINGS[B_FABRICATOR].inputs[RES_ALLOY] ? next_for(PROD_ALLOY, p) : B_FABRICATOR;
-    default: return spare(p, RES_WATER) < BUILDINGS[B_HYDROPONICS].inputs[RES_WATER] ? B_PURIFIER : B_HYDROPONICS;
+    case PROD_PARTS: return spare(p, RES_ALLOY) < BUILDINGS[B_FABRICATOR].inputs[RES_ALLOY] ? next_for(g, f, PROD_ALLOY, p) : B_FABRICATOR;
+    default: return spare(p, RES_WATER) < BUILDINGS[B_HYDROPONICS].inputs[RES_WATER] && in_reach(g, f, B_PURIFIER) ? B_PURIFIER : B_HYDROPONICS;
     }
 }
 
@@ -180,7 +183,7 @@ static int lines_of(Game *g, int f, const Plan *p, int *out) {
     int n = 0;
     for (int k = 0; k < a->focus_count; k++) {
         int x = a->focus[k];
-        if (x == PROD_FOOD || p->made[product_good(x)] > 0 || in_reach(g, f, next_for(x, p))) out[n++] = x;
+        if (x == PROD_FOOD || p->made[product_good(x)] > 0 || in_reach(g, f, next_for(g, f, x, p))) out[n++] = x;
     }
     if (!n) out[n++] = PROD_FOOD;
     return n;
@@ -219,9 +222,9 @@ static void wants(Game *g, int f, Wants *out) {
     if (!count_owned(g, f, B_DEPOT)) want(out, B_DEPOT);
     /* One working line of its first product before anything else. */
     int first = focus[0];
-    if (first != PROD_FOOD && !p.made[product_good(first)]) want(out, next_for(first, &p));
-    /* Feed everyone, then grow. */
-    if (p.made[RES_FOOD] < food_need + (first == PROD_FOOD ? AI_FOOD_TO_SELL : 0) && free_crew >= 1) want(out, next_for(PROD_FOOD, &p));
+    if (first != PROD_FOOD && !p.made[product_good(first)]) want(out, next_for(g, f, first, &p));
+    /* Feed everyone, then grow. Farms are crewed first, so a hungry house builds one even when its industry is short of hands. */
+    if (p.made[RES_FOOD] < food_need || (first == PROD_FOOD && p.made[RES_FOOD] < food_need + AI_FOOD_TO_SELL && free_crew >= 1)) want(out, next_for(g, f, PROD_FOOD, &p));
     /* Births need everyone fed, from farms or stores, and free homes. */
     int stock[RES_COUNT];
     total_stock(g, f, stock);
@@ -255,8 +258,10 @@ static void wants(Game *g, int f, Wants *out) {
                 t = focus[a];
                 focus[a] = focus[b], focus[b] = t;
             }
-    for (int k = 0; k < nf; k++) want(out, next_for(focus[k], &p));
-    want(out, next_for(PROD_FOOD, &p));
+    /* A glutted good, selling below what it would take for it, is not worth more of. */
+    for (int k = 0; k < nf; k++)
+        if (g->market.prices[product_good(focus[k])] >= RESOURCES[product_good(focus[k])].base_price * AI_SELL_FLOOR) want(out, next_for(g, f, focus[k], &p));
+    want(out, next_for(g, f, PROD_FOOD, &p));
 }
 
 bool ai_land_short(Game *g, int f) {
@@ -329,6 +334,8 @@ static void set_orders(Game *g, int f, const Plan *p) {
     int raw[2] = {RES_ORE, RES_WATER};
     for (int k = 0; k < 2; k++)
         if (p->made[raw[k]]) want_[raw[k]] = sell_order(raw[k], p->used[raw[k]] * AI_FOOD_SEASONS_KEPT);
+    /* Farms with more thirst than its purifiers quench drink bought water. */
+    if (spare(p, RES_WATER) < 0) want_[RES_WATER] = buy_order(RES_WATER, p->used[RES_WATER] * AI_FOOD_SEASONS_KEPT);
     want_[RES_ALLOY] = sell_order(RES_ALLOY, parts_line && p->used[RES_ALLOY] > 0 ? AI_ALLOY_KEPT : 0);
     if (parts_line) {
         want_[RES_PARTS] = sell_order(RES_PARTS, AI_PARTS_FOR_UPGRADE);
@@ -346,8 +353,9 @@ static void set_orders(Game *g, int f, const Plan *p) {
     /* Surplus food is sold past a few seasons of meals; a house that can't feed itself buys. */
     int m = meals(g, f);
     want_[RES_FOOD] = p->made[RES_FOOD] < m ? buy_order(RES_FOOD, m * AI_FOOD_SEASONS_KEPT) : sell_order(RES_FOOD, m * AI_FOOD_SEASONS_KEPT);
-    /* Short of power and of credits for a generator: buying half its shortfall, it saves for one. */
-    if (p->made[RES_FOOD] < m && spare(p, RES_POWER) < 0 && g->factions[f].credits < build_cost(g, B_GENERATOR, f))
+    /* Hungry, without the credits for its next farm (a generator first if power is short): buying half its shortfall, it saves for one. */
+    int farm = spare(p, RES_POWER) < 0 ? B_GENERATOR : next_for(g, f, PROD_FOOD, p);
+    if (p->made[RES_FOOD] < m && !place(g, f, farm, (PlaceOpts){.probe = true, .use_budget = true, .budget = g->factions[f].credits}))
         want_[RES_FOOD].buy.per_season = imax(1, (m - p->made[RES_FOOD]) / 2);
     /* Rare goods it digs up are all for sale. */
     int rare[3] = {RES_CRYSTAL, RES_HELIUM3, RES_RARE_EARTHS};
@@ -363,13 +371,13 @@ static void set_orders(Game *g, int f, const Plan *p) {
 
 static bool for_sale(int r) { return r == RES_ALLOY || r == RES_PARTS || r == RES_FOOD; }
 
-/* Where its roads would run full this season: rail on them, and a depot for goods stranded behind them. */
+/* Where its roads are close to running full this season: rail on them, and a depot for goods stranded behind them. */
 static void freight_step(Game *g, int f) {
     static Production p;
     produce(g, f, &p, 1.0);
     for (int k = 0; k < p.net_count; k++) {
         const Net *net = &p.nets[k];
-        if (!net->roads || net->freight_used < net->capacity) continue;
+        if (!net->roads || net->freight_used < net->capacity * AI_FREIGHT_FULL) continue;
         for (int i = 0; i < world_size(&g->world); i++)
             if (p.net_of[i] == k && g->world.tiles[i].road == ROAD_ROAD) do_upgrade_road(g, i, f);
         if (net->site_count < 2) continue;
@@ -385,7 +393,8 @@ static void freight_step(Game *g, int f) {
                     if (for_sale(r)) goods += g->world.tiles[i].stock[r];
             }
             if (depot || goods < AI_STRANDED_GOODS) continue;
-            place(g, f, B_DEPOT, (PlaceOpts){.from = members, .from_count = n, .max_road = -1, .use_budget = true, .budget = g->factions[f].credits - AI_RESERVE});
+            /* Without it nothing sells: worth the reserve. */
+            place(g, f, B_DEPOT, (PlaceOpts){.from = members, .from_count = n, .max_road = -1, .use_budget = true, .budget = g->factions[f].credits});
             return;
         }
     }
@@ -468,8 +477,7 @@ void ai_moves(Game *g, int f) {
     if (spare(&p, RES_POWER) < 0) place(g, f, B_GENERATOR, (PlaceOpts){.use_budget = true, .budget = h->credits});
     /* Hungry colonists come before any credits kept back. */
     work_out_plan(g, f, &p);
-    if (p.made[RES_FOOD] < meals(g, f) && h->population > p.crew)
-        place(g, f, next_for(PROD_FOOD, &p), (PlaceOpts){.use_budget = true, .budget = h->credits});
+    if (p.made[RES_FOOD] < meals(g, f)) place(g, f, next_for(g, f, PROD_FOOD, &p), (PlaceOpts){.use_budget = true, .budget = h->credits});
     bool blocked[B_COUNT] = {false};
     for (int tries = 0; tries < AI_BUILDS_PER_SEASON; tries++) {
         Wants w;

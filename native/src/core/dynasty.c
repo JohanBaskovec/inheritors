@@ -19,9 +19,9 @@ static int rand_int(Game *g, int n) { return n > 0 ? (int)floor(game_rand(g) * n
 
 /* --- Who is who ----------------------------------------------------------------------- */
 
-int age_of(const Person *c, int turn) {
-    int until = alive(c) ? turn : c->died;
-    return (int)floor((until - c->born) / 4.0);
+int age_of(const Person *c, int day) {
+    int until = alive(c) ? day : c->died;
+    return (int)floor((until - c->born) / (double)DAYS_PER_YEAR);
 }
 
 const char *family_name(const Game *g, int house) {
@@ -162,7 +162,7 @@ static void make_suitor(Game *g, const Person *c, Person *out) {
     blank_person(out);
     out->sex = c->sex == SEX_F ? SEX_M : SEX_F;
     /* The undying court the young. */
-    int own = c->fate == FATE_ROBOT ? ROBOT_SUITOR_AGE : age_of(c, g->turn);
+    int own = c->fate == FATE_ROBOT ? ROBOT_SUITOR_AGE : age_of(c, g->day);
     int age = imax(ADULT_AGE, own - 4 + rand_int(g, 9));
     int picks = 1 + rand_int(g, 2);
     for (int k = 0; k < picks; k++) add_trait(&out->traits, rand_int(g, TRAIT_RANDOM));
@@ -171,7 +171,7 @@ static void make_suitor(Game *g, const Person *c, Person *out) {
     free_name(g, out->sex, c->household, out->name);
     out->belief = (int8_t)random_belief(g);
     out->house = HOUSE_COLONY;
-    out->born = (int16_t)(g->turn - age * 4 - rand_int(g, 4));
+    out->born = g->day - age * DAYS_PER_YEAR - rand_int(g, DAYS_PER_YEAR);
     out->educated = true;
     random_genes(g, out->genes);
 }
@@ -189,7 +189,7 @@ void make_notable(Game *g, int age, Person *out) {
     out->skills[focus] = (int8_t)imin(MAX_SKILL, out->skills[focus] + SEEKER_FOCUS);
     free_name(g, out->sex, -1, out->name);
     out->house = HOUSE_COLONY;
-    out->born = (int16_t)(g->turn - age * 4 - rand_int(g, 4));
+    out->born = g->day - age * DAYS_PER_YEAR - rand_int(g, DAYS_PER_YEAR);
     out->belief = (int8_t)random_belief(g);
     out->educated = true;
     out->notable = true;
@@ -208,7 +208,7 @@ static void make_child(Game *g, const Person *a, const Person *b, int house, Per
     free_name(g, out->sex, house, out->name);
     out->belief = (int8_t)inherit_belief(g, a->belief, b->belief);
     out->house = (int8_t)house;
-    out->born = (int16_t)g->turn;
+    out->born = g->day;
     for (int k = 0; k < GENE_COUNT; k++) {
         if (game_rand(g) < 0.08) out->genes[k] = (uint8_t)rand_int(g, GENE_RANGES[k]);
         else out->genes[k] = game_rand(g) < 0.5 ? a->genes[k] : b->genes[k];
@@ -302,7 +302,7 @@ void found_family(Game *g, int f, int belief) {
         p.house = (int8_t)f;
         p.household = (int8_t)f;
         /* Birthdays spread over the year. */
-        p.born = (int16_t)(-m[k].age * 4 - (1 + rand_int(g, 3)));
+        p.born = -m[k].age * DAYS_PER_YEAR - (1 + rand_int(g, DAYS_PER_YEAR - 1));
         p.traits = m[k].traits;
         for (int s = 0; s < SKILL_COUNT; s++) p.skills[s] = (int8_t)m[k].skills[s];
         p.educated = m[k].educated;
@@ -375,13 +375,13 @@ static void fate_event(Game *g, int who, int heir) {
     full_name(g, c, name, sizeof name);
     const char *her = c->sex == SEX_F ? "her" : "him";
     const char *hers = c->sex == SEX_F ? "her" : "his";
-    int age = age_of(c, g->turn);
+    int age = age_of(c, g->day);
     e->heir = heir;
     if (heir >= 0) {
         full_name(g, &g->people[heir], heir_name, sizeof heir_name);
         snprintf(e->title, sizeof e->title, "Succession");
         snprintf(e->text, sizeof e->text, "%s has died at %d. %s, %d, now leads the house. What becomes of %s?", name, age, heir_name,
-                 age_of(&g->people[heir], g->turn), c->name);
+                 age_of(&g->people[heir], g->day), c->name);
     } else {
         snprintf(e->title, sizeof e->title, "%s has died", c->name);
         snprintf(e->text, sizeof e->text, "%s has died at %d. What becomes of %s?", name, age, her);
@@ -416,7 +416,7 @@ void handle_death(Game *g, int who, SeasonReport *rep) {
     if (c->fate == FATE_ROBOT) c->fate = FATE_NONE, c->wear = 0;
     char name[48], line[NEWS_LEN];
     full_name(g, c, name, sizeof name);
-    int age = age_of(c, g->turn);
+    int age = age_of(c, g->day);
     snprintf(line, sizeof line, "%s died at %d.", name, age);
     add_chronicle(g, "%s", line);
     news(rep, line);
@@ -433,7 +433,7 @@ void handle_death(Game *g, int who, SeasonReport *rep) {
         if (g->people[heir].post) release_post(g, heir);
         char heir_name[48];
         full_name(g, &g->people[heir], heir_name, sizeof heir_name);
-        add_chronicle(g, "%s became head of the house at %d.", heir_name, age_of(&g->people[heir], g->turn));
+        add_chronicle(g, "%s became head of the house at %d.", heir_name, age_of(&g->people[heir], g->day));
         snprintf(line, sizeof line, "%s is the new head of the house.", heir_name);
         news(rep, line);
         fate_event(g, who, heir);
@@ -467,16 +467,18 @@ static void births(Game *g, int f, SeasonReport *rep) {
         Person *spouse = &g->people[c->spouse];
         /* Each couple once. */
         if (!alive(spouse) || (spouse->household == f && c->spouse < k)) continue;
-        int younger = imin(age_of(c, g->turn), age_of(spouse, g->turn));
+        int younger = imin(age_of(c, g->day), age_of(spouse, g->day));
         if (younger < ADULT_AGE || younger > FERTILE_UP_TO) continue;
+        /* A quarter's chance, spread over its days. */
+        double roll = game_rand(g) * QUARTER_DAYS;
+        if (roll >= BIRTH_CHANCE) continue;
         int kids = 0;
         for (int j = 0; j < g->people_count; j++) {
             const Person *x = &g->people[j];
             bool of_c = x->parents[0] == k || x->parents[1] == k, of_s = x->parents[0] == c->spouse || x->parents[1] == c->spouse;
             kids += of_c && of_s;
         }
-        double chance = BIRTH_CHANCE * (kids >= BIRTH_SLOWDOWN ? BIRTH_SLOW_FACTOR : 1);
-        if (game_rand(g) >= chance) continue;
+        if (kids >= BIRTH_SLOWDOWN && roll >= BIRTH_CHANCE * BIRTH_SLOW_FACTOR) continue;
         /* Children carry the house name of whichever parent is of the blood. */
         const Person *blood = c->house == f ? c : spouse->house == f ? spouse : c;
         const Person *other = blood == c ? spouse : c;
@@ -501,44 +503,51 @@ void household_births(Game *g, int f) { births(g, f, NULL); }
 
 void give_trait(uint32_t *traits, int t) { add_trait(traits, t); }
 
+/* Robot bodies wear out once a quarter; the undying do not die of age. */
 void family_season(Game *g, SeasonReport *rep) {
-    int f = g->player;
-    if (g->factions[f].head < 0) return;
-    /* Robot bodies wear out; the undying do not die of age. */
+    if (g->factions[g->player].head < 0) return;
     robot_season(g, rep);
-    if (g->over) return;
+}
+
+/* A birthday: skills grow, and a child coming of age is schooled (a card for yours). */
+static void birthday(Game *g, int f, int k) {
+    Person *c = &g->people[k];
+    int age = age_of(c, g->day);
+    if (age > ADULT_AGE && age <= GROWTH_UNTIL && game_rand(g) < GROWTH_CHANCE) {
+        int s = rand_int(g, SKILL_COUNT);
+        c->skills[s] = (int8_t)imin(MAX_SKILL, c->skills[s] + 1);
+    }
+    if (age != ADULT_AGE || c->educated) return;
+    if (f == g->player && !g->factions[f].ai) {
+        queue_event(g, EV_EDUCATION, k);
+        return;
+    }
+    /* Schooled at home, in what the house prizes. */
+    c->educated = true;
+    int s = rand_int(g, SKILL_COUNT);
+    c->skills[s] = (int8_t)imin(MAX_SKILL, c->skills[s] + RIVAL_SCHOOLING);
+}
+
+static bool birthday_today(const Game *g, const Person *c) { return g->day > c->born && (g->day - c->born) % DAYS_PER_YEAR == 0; }
+
+/* Your family's day: deaths come on their day (a year's chance spread over its days), then births and birthdays. */
+void family_day(Game *g, SeasonReport *rep) {
+    int f = g->player;
+    if (g->factions[f].head < 0 || g->over) return;
     int count = g->people_count;
     for (int k = 0; k < count; k++) {
         Person *c = &g->people[k];
         if (!in_household(c, f) || is_robot(c)) continue;
-        if (game_rand(g) < yearly_death_chance(c, age_of(c, g->turn)) / 4) {
-            c->died = (int16_t)g->turn;
+        if (game_rand(g) < yearly_death_chance(c, age_of(c, g->day)) / DAYS_PER_YEAR) {
+            c->died = g->day;
             handle_death(g, k, rep);
             if (g->over) return;
         }
     }
     births(g, f, rep);
-    /* Birthdays: skills grow, and children of age choose a teacher. */
     count = g->people_count;
-    for (int k = 0; k < count; k++) {
-        Person *c = &g->people[k];
-        if (!in_household(c, f) || g->turn <= c->born || (g->turn - c->born) % 4 != 0) continue;
-        int age = age_of(c, g->turn);
-        if (age > ADULT_AGE && age <= GROWTH_UNTIL && game_rand(g) < GROWTH_CHANCE) {
-            int s = rand_int(g, SKILL_COUNT);
-            c->skills[s] = (int8_t)imin(MAX_SKILL, c->skills[s] + 1);
-        }
-        if (age == ADULT_AGE && !c->educated) {
-            if (!g->factions[f].ai) {
-                queue_event(g, EV_EDUCATION, k);
-                continue;
-            }
-            /* Played by the computer, your house schools its children as the others do. */
-            c->educated = true;
-            int s = rand_int(g, SKILL_COUNT);
-            c->skills[s] = (int8_t)imin(MAX_SKILL, c->skills[s] + RIVAL_SCHOOLING);
-        }
-    }
+    for (int k = 0; k < count; k++)
+        if (in_household(&g->people[k], f) && birthday_today(g, &g->people[k])) birthday(g, f, k);
     if (g->factions[f].ai) matches(g, f);
 }
 
@@ -597,7 +606,7 @@ static void succeed(Game *g, int f, int dead) {
         free_name(g, cousin.sex, f, cousin.name);
         cousin.house = (int8_t)f;
         cousin.household = (int8_t)f;
-        cousin.born = (int16_t)(g->turn - age * 4 - rand_int(g, 4));
+        cousin.born = g->day - age * DAYS_PER_YEAR - rand_int(g, DAYS_PER_YEAR);
         for (int k = 0; k < 2; k++) add_trait(&cousin.traits, rand_int(g, TRAIT_RANDOM));
         for (int s = 0; s < SKILL_COUNT; s++) cousin.skills[s] = (int8_t)(2 + rand_int(g, 6));
         cousin.educated = true;
@@ -621,7 +630,7 @@ static void succeed(Game *g, int f, int dead) {
     now[0] = (char)(now[0] + 32), before[0] = (char)(before[0] + 32);
     if (d->belief == h->belief) snprintf(turn, sizeof turn, "%s keeps to the %s", h->name, now);
     else snprintf(turn, sizeof turn, "%s is of the %s, not the %s", h->name, now, before);
-    add_chronicle(g, "%s of %s died at %d. %s leads the house now: %s, %s.", dname, house->name, age_of(d, g->turn), hname, turn, temper);
+    add_chronicle(g, "%s of %s died at %d. %s leads the house now: %s, %s.", dname, house->name, age_of(d, g->day), hname, turn, temper);
 }
 
 /* Grown children of the blood marry, mostly into the colony's notable families, now and then into a friendly house's. */
@@ -629,10 +638,10 @@ static void matches(Game *g, int f) {
     int count = g->people_count;
     for (int k = 0; k < count; k++) {
         Person *c = &g->people[k];
-        int age = age_of(c, g->turn);
+        int age = age_of(c, g->day);
         if (!in_household(c, f) || c->house != f || age < ADULT_AGE + 2 || age > 45) continue;
         if (c->spouse >= 0 && alive(&g->people[c->spouse])) continue;
-        if (game_rand(g) >= RIVAL_MATCH_CHANCE) continue;
+        if (game_rand(g) * QUARTER_DAYS >= RIVAL_MATCH_CHANCE) continue;
         int match = house_match(g, f, k);
         if (match >= 0) {
             Offer o = {.kind = OFFER_MARRIAGE, .who = (int16_t)k, .spouse = (int16_t)match};
@@ -653,34 +662,21 @@ void rival_head_died(Game *g, int f, int dead) {
     if (f >= 0 && f < g->faction_count && g->factions[f].head == dead) succeed(g, f, dead);
 }
 
-void rival_family_season(Game *g, int f) {
+void rival_family_day(Game *g, int f) {
     Faction *house = &g->factions[f];
     if (!house->used || house->gone || house->head < 0) return;
     int count = g->people_count;
     for (int k = 0; k < count; k++) {
         Person *c = &g->people[k];
         if (!in_household(c, f)) continue;
-        if (game_rand(g) < yearly_death_chance(c, age_of(c, g->turn)) / 4) {
-            c->died = (int16_t)g->turn;
+        if (game_rand(g) < yearly_death_chance(c, age_of(c, g->day)) / DAYS_PER_YEAR) {
+            c->died = g->day;
             if (k == house->head) succeed(g, f, k);
         }
     }
     births(g, f, NULL);
     count = g->people_count;
-    for (int k = 0; k < count; k++) {
-        Person *c = &g->people[k];
-        if (!in_household(c, f) || g->turn <= c->born || (g->turn - c->born) % 4 != 0) continue;
-        int age = age_of(c, g->turn);
-        if (age > ADULT_AGE && age <= GROWTH_UNTIL && game_rand(g) < GROWTH_CHANCE) {
-            int s = rand_int(g, SKILL_COUNT);
-            c->skills[s] = (int8_t)imin(MAX_SKILL, c->skills[s] + 1);
-        }
-        /* Schooled at home, in what the house prizes. */
-        if (age == ADULT_AGE && !c->educated) {
-            c->educated = true;
-            int s = rand_int(g, SKILL_COUNT);
-            c->skills[s] = (int8_t)imin(MAX_SKILL, c->skills[s] + RIVAL_SCHOOLING);
-        }
-    }
+    for (int k = 0; k < count; k++)
+        if (in_household(&g->people[k], f) && birthday_today(g, &g->people[k])) birthday(g, f, k);
     matches(g, f);
 }

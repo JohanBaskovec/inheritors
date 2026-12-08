@@ -62,7 +62,7 @@ int step_down(Game *g) {
     me->head = heir;
     if (g->people[heir].post) release_post(g, heir);
     if (me->army.commander == heir) me->army.commander = -1;
-    add_chronicle(g, "%s handed the house to %s, %d.", name, heir_name, age_of(&g->people[heir], g->turn));
+    add_chronicle(g, "%s handed the house to %s, %d.", name, heir_name, age_of(&g->people[heir], g->day));
     return heir;
 }
 
@@ -90,7 +90,7 @@ void robot_season(Game *g, SeasonReport *rep) {
         full_name(g, c, name, sizeof name);
         snprintf(line, sizeof line, "The robot body of %s has failed.", name);
         report_news(rep, line);
-        c->died = (int16_t)g->turn;
+        c->died = g->day;
         handle_death(g, k, rep);
     }
 }

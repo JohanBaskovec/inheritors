@@ -107,7 +107,8 @@
 #define FOUND_CHILD_AGE_MIN 3
 #define FOUND_CHILD_AGE_MAX 17
 #define FOUND_HEAD_FOCUS 4
-#define BIRTH_CHANCE 0.05     /* a season, while the younger partner is of age */
+#define QUARTER_DAYS 91.25   /* a quarter's chances are spread over its days */
+#define BIRTH_CHANCE 0.05     /* a quarter, while the younger partner is of age */
 #define BIRTH_SLOWDOWN 3      /* children before births get rarer */
 #define BIRTH_SLOW_FACTOR 0.35
 #define FERTILE_UP_TO 43
@@ -140,6 +141,7 @@
 /* --- How the computer plays a house (starting points to tune) --------------------------- */
 
 #define AI_RESERVE 60            /* credits always kept back */
+#define AI_FREIGHT_FULL 0.9      /* share of a network's freight in use before it lays rail and adds depots */
 #define AI_BUILDS_PER_SEASON 4   /* most buildings placed in a season */
 #define AI_MAX_ROAD 6            /* longest road laid to reach a new building */
 #define AI_STRANDED_GOODS 8      /* goods for sale piled at a site without a depot before one is built there */
@@ -173,7 +175,7 @@
 #define LAND_PER_SEAT 40
 #define INFLUENCE_PER_SEAT 15
 #define SCANDAL_SEATS 1
-#define SESSION_EVERY 4         /* the council meets every spring from year 2 */
+#define SESSION_YEAR_DAY 59     /* the council meets on 1 March, every year from year 2 */
 #define PROPOSE_COST 10
 #define LOBBY_COST 6
 #define AI_PROPOSE_ABOVE 10     /* a house proposes once it can spend this much influence */
@@ -243,8 +245,8 @@
 #define HALL_LOOT_SHARE 0.3
 
 /* How the computer's houses make war. */
-#define AI_DECLARE_CHANCE 0.15    /* a season, at aggression 1 with one reason */
-#define AI_WAR_STRENGTH 1.2       /* its army against the target's, before it dares */
+#define AI_DECLARE_CHANCE 0.08    /* a season, at aggression 1 with one reason */
+#define AI_WAR_STRENGTH 1.6       /* its army against the target's, before it dares */
 #define AI_WAR_MIN_TROOPS 6
 #define AI_WAR_REACH 4            /* the target's land within this many hexes of its own */
 #define AI_HATRED (-40)           /* hatred enough to be a reason on its own */
@@ -581,7 +583,7 @@
 #define CONTRACT_OFFER_CHANCE 0.3     /* a season, while fewer than CONTRACT_OFFERS are open */
 #define CONTRACT_OFFER_PER_DIPLOMACY 0.02
 #define CONTRACT_FIRST_TURN 3         /* no offers before, so the first seasons stay simple */
-#define CONTRACT_OFFER_SEASONS 2      /* an offer stays open */
+#define CONTRACT_OFFER_DAYS 182       /* an offer stays open half a year */
 #define CONTRACT_SUPPLY_SHARE 0.7     /* offers where you supply; the rest, you buy */
 #define CONTRACT_SUPPLY_LOW 1.05      /* fixed price as a share of the market price when offered */
 #define CONTRACT_SUPPLY_HIGH 1.3

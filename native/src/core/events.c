@@ -78,7 +78,7 @@ static void make_illness(Game *g, PendingEvent *e) {
     char name[48];
     full_name(g, c, name, sizeof name);
     double r = roll(g);
-    int age = age_of(c, g->turn);
+    int age = age_of(c, g->day);
     int doctors = age > 70 ? 75 : 95, rest = age > 70 ? 45 : 75;
     snprintf(e->title, sizeof e->title, "%s falls ill", c->name);
     snprintf(e->text, sizeof e->text, "A fever has taken %s, %d. The colony's doctors are few and expensive.", name, age);
@@ -105,7 +105,7 @@ static void make_proposal(Game *g, PendingEvent *e) {
     snprintf(e->text, sizeof e->text,
              "One of the colony's notable families proposes %s, %d, %s, as a spouse for %s. The colony's best are specialists: a "
              "match brings their gifts into the house.",
-             e->suitor.name, age_of(&e->suitor, g->turn), traits, name);
+             e->suitor.name, age_of(&e->suitor, g->day), traits, name);
     Choice *yes = add_choice(e, "Accept the match");
     add_effect(yes, (Effect){.kind = EF_MARRY, .who = (int16_t)e->subject});
     Choice *no = add_choice(e, "Decline politely");
@@ -139,7 +139,7 @@ static void make_prodigy(Game *g, PendingEvent *e) {
     static const int SOME[4] = {SK_INDUSTRY, SK_TRADE, SK_DIPLOMACY, SK_SCIENCE};
     int skill = game_rand(g) < 0.5 ? best_skill(c) : SOME[rand_int(g, 4)];
     snprintf(e->title, sizeof e->title, "%s shows promise", c->name);
-    snprintf(e->text, sizeof e->text, "%s, %d, has a gift for %s. A tutor from the colony could nurture it.", c->name, age_of(c, g->turn),
+    snprintf(e->text, sizeof e->text, "%s, %d, has a gift for %s. A tutor from the colony could nurture it.", c->name, age_of(c, g->day),
              SKILLS[skill].lower);
     Choice *tutor = add_choice(e, "Hire a tutor");
     add_effect(tutor, (Effect){.kind = EF_CREDITS, .amount = -60});
@@ -297,7 +297,7 @@ static void make_clan_beasts(Game *g, PendingEvent *e) {
 }
 
 static bool young_member(const Game *g, int k) {
-    int age = age_of(&g->people[k], g->turn);
+    int age = age_of(&g->people[k], g->day);
     return family_member(g, k) && g->people[k].fate == FATE_NONE && age >= 10 && age < 30 && !has_trait(&g->people[k], TR_TOUCHED);
 }
 
@@ -444,7 +444,7 @@ static void make_heir_impatient(Game *g, PendingEvent *e) {
     const Person *heir = &g->people[e->subject];
     const Person *lead = &g->people[player(g)->head];
     bool again = has_trait(heir, TR_RESENTFUL);
-    int age = age_of(heir, g->turn);
+    int age = age_of(heir, g->day);
     snprintf(e->title, sizeof e->title, "The heir waits");
     if (again)
         snprintf(e->text, sizeof e->text, "%s is %d and no longer hides it: \"You died. The house is mine.\" The other houses are watching.", heir->name, age);
@@ -572,7 +572,7 @@ static int pick_illness(Game *g) {
     int weighted[PEOPLE_MAX * 8], n = 0;
     for (int k = 0; k < g->people_count; k++) {
         if (!family_member(g, k) || is_robot(&g->people[k])) continue;
-        int age = age_of(&g->people[k], g->turn);
+        int age = age_of(&g->people[k], g->day);
         if (age < 30) continue;
         for (int c = 0; c < imax(1, age / 15) && n < PEOPLE_MAX * 8; c++) weighted[n++] = k;
     }
@@ -583,7 +583,7 @@ static int pick_proposal(Game *g) {
     int single[PEOPLE_MAX], n = 0;
     for (int k = 0; k < g->people_count; k++) {
         const Person *c = &g->people[k];
-        int age = age_of(c, g->turn);
+        int age = age_of(c, g->day);
         if (family_member(g, k) && c->spouse < 0 && age >= 18 && age <= 45) single[n++] = k;
     }
     return pick_from(g, single, n);
@@ -606,7 +606,7 @@ static int pick_festival(Game *g) {
 static int pick_prodigy(Game *g) {
     int kids[PEOPLE_MAX], n = 0;
     for (int k = 0; k < g->people_count; k++)
-        if (family_member(g, k) && !g->people[k].educated && age_of(&g->people[k], g->turn) >= 6) kids[n++] = k;
+        if (family_member(g, k) && !g->people[k].educated && age_of(&g->people[k], g->day) >= 6) kids[n++] = k;
     return pick_from(g, kids, n);
 }
 
@@ -738,7 +738,7 @@ static int pick_heir_impatient(Game *g) {
     int head = player(g)->head;
     if (head < 0 || !is_robot(&g->people[head])) return CANNOT;
     int heir = find_heir(g, head);
-    return heir >= 0 && age_of(&g->people[heir], g->turn) >= ROBOT_IMPATIENT_AGE ? heir : CANNOT;
+    return heir >= 0 && age_of(&g->people[heir], g->day) >= ROBOT_IMPATIENT_AGE ? heir : CANNOT;
 }
 
 /* Old uploads and worn robot bodies glitch more often. */
@@ -814,7 +814,8 @@ PendingEvent *queue_event(Game *g, int def, int subject) {
 }
 
 void roll_random_event(Game *g) {
-    if (player(g)->head < 0 || game_rand(g) >= RANDOM_EVENT_CHANCE) return;
+    /* A quarter's chance, spread over its days. */
+    if (player(g)->head < 0 || game_rand(g) * QUARTER_DAYS >= RANDOM_EVENT_CHANCE) return;
     int ids[EV_COUNT], subjects[EV_COUNT], weights[EV_COUNT], n = 0, total = 0;
     for (int d = 0; d < EV_COUNT; d++) {
         if (!DEFS[d].weight || !DEFS[d].pick) continue;
@@ -1096,7 +1097,7 @@ static void apply(Game *g, PendingEvent *e, const Choice *ch) {
             break;
         case EF_ENDING: apply_ending(g, x->what); break;
         case EF_DIE:
-            if (c && alive(c)) c->died = (int16_t)g->turn;
+            if (c && alive(c)) c->died = g->day;
             break;
         case EF_MARRY:
             if (c && alive(c) && (c->spouse < 0 || !alive(&g->people[c->spouse]))) {
@@ -1141,7 +1142,7 @@ static void apply(Game *g, PendingEvent *e, const Choice *ch) {
             else if (x->what == RIVAL_WEALTH) h->credits = imax(0, h->credits + x->amount);
             else if (x->what == RIVAL_TROOPS) kill_units(g, x->who, UNIT_TROOP, (int)js_round(units_of(g, x->who, UNIT_TROOP) * x->amount / 100.0), h->capital);
             else if (h->head >= 0 && alive(&g->people[h->head])) {
-                g->people[h->head].died = (int16_t)g->turn;
+                g->people[h->head].died = g->day;
                 rival_head_died(g, x->who, h->head);
             }
             break;
@@ -1236,7 +1237,7 @@ const char *can_seek_match(const Game *g, int who) {
     if (who < 0 || who >= g->people_count || !family_member(g, who)) return "Not a living member of the family";
     const Person *c = &g->people[who];
     if (c->spouse >= 0 && alive(&g->people[c->spouse])) return "Already married";
-    int age = age_of(c, g->turn);
+    int age = age_of(c, g->day);
     if (age < 18) return "Too young to marry";
     if (age > 60 && c->fate != FATE_ROBOT) return "Past the age of matches";
     for (int k = 0; k < g->event_count; k++)

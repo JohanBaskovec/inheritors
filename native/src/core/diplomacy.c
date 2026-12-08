@@ -115,7 +115,7 @@ static bool shared_foe(const Game *g, int a, int b) {
 
 static bool wed_block(const Game *g, const Person *c, const char **why) {
     if (c->spouse >= 0 && alive(&g->people[c->spouse])) return *why = say("%s is married", c->name), true;
-    int age = age_of(c, g->turn);
+    int age = age_of(c, g->day);
     if (age < ADULT_AGE + 2) return *why = say("%s is too young", c->name), true;
     if (age > ROBOT_MATCH_AGE && c->fate != FATE_ROBOT) return *why = say("%s is past the age of matches", c->name), true;
     return false;

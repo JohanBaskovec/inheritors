@@ -371,7 +371,7 @@ static void test_cards(void) {
         g.world.tiles[j].building = B_HYDROPONICS;
         g.world.tiles[j].stock[RES_FOOD] = 50;
         g.people[player(&g)->head].traits |= 1u << TR_TOUCHED;
-        for (int t = 0; t < 120; t++) {
+        for (int t = 0; t < 120 * 91; t++) {
             g.weave.regard[g.player] = t % 2 ? 60 : -60;
             g.event_count = 0;
             roll_random_event(&g);

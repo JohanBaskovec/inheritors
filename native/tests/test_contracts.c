@@ -62,11 +62,11 @@ static void test_offers(void) {
             CHECK(o->house != g.player && g.factions[o->house].used, "seed %u: offer from house %d", seed, o->house);
             CHECK(o->amount >= 1 && o->amount <= 12 && o->price >= 1, "seed %u: %d at %d", seed, o->amount, o->price);
             CHECK(o->seasons == 8 || o->seasons == 12 || o->seasons == 20, "seed %u: %d seasons", seed, o->seasons);
-            CHECK(o->expires == g.turn + CONTRACT_OFFER_SEASONS, "seed %u: expires %d at %d", seed, o->expires, g.turn);
-            CHECK(g.report.new_offers == 1, "seed %u: report counts %d new offers", seed, g.report.new_offers);
+            CHECK(o->expires > g.day && o->expires <= g.day + CONTRACT_OFFER_DAYS, "seed %u: expires %d on day %d", seed, o->expires, g.day);
+            CHECK(g.report.new_offers >= g.offer_count - before, "seed %u: report counts %d new offers", seed, g.report.new_offers);
         }
         /* Offers lapse unanswered. */
-        for (int k = 0; k < g.offer_count; k++) CHECK(g.offers[k].expires > g.turn, "seed %u: a lapsed offer still open", seed);
+        for (int k = 0; k < g.offer_count; k++) CHECK(g.offers[k].expires > g.day, "seed %u: a lapsed offer still open", seed);
     }
     CHECK(seen >= 20, "%d offers in 240 seasons", seen);
     CHECK(supply * 2 > seen, "%d of %d offers to supply", supply, seen);
@@ -148,7 +148,7 @@ static void test_cancel(void) {
 
     /* A house that is gone takes its contracts and offers with it. */
     add_contract(house, true, RES_ALLOY, 4, 25, 12);
-    g.offers[g.offer_count++] = (Contract){.id = 99, .house = (int8_t)house, .supply = true, .res = RES_ORE, .amount = 5, .price = 10, .seasons = 8, .left = 8, .expires = (int16_t)(g.turn + 2)};
+    g.offers[g.offer_count++] = (Contract){.id = 99, .house = (int8_t)house, .supply = true, .res = RES_ORE, .amount = 5, .price = 10, .seasons = 8, .left = 8, .expires = g.day + CONTRACT_OFFER_DAYS};
     g.factions[house].gone = true;
     refresh_offers(&g);
     for (int k = 0; k < g.offer_count; k++) CHECK(g.offers[k].house != house, "an offer from a house that is gone");

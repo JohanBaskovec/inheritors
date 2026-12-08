@@ -130,7 +130,7 @@ static void test_house_cards(void) {
     for (unsigned seed = 1; seed <= 8; seed++) {
         game_new(&g, seed);
         for (int k = 1; k < g.faction_count; k++) g.opinion[k][0] = (int8_t)(k % 2 ? 40 : -60);
-        for (int t = 0; t < 120; t++) {
+        for (int t = 0; t < 120 * 91; t++) {
             g.event_count = 0;
             roll_random_event(&g);
             if (g.event_count) seen[g.events[0].def]++;
@@ -144,10 +144,11 @@ static void test_marriage_claim(void) {
     for (unsigned seed = 20; seed < 60; seed++) {
         game_new(&g, seed);
         g.turn = 40;
+        g.day = quarter_day(40);
         for (int to = 1; to < g.faction_count; to++)
             for (int a = 0; a < g.people_count; a++) {
                 const Person *x = &g.people[a];
-                if (x->household != 0 || a == g.factions[0].head || !alive(x) || age_of(x, g.turn) < 18 || age_of(x, g.turn) > 50 || x->spouse >= 0) continue;
+                if (x->household != 0 || a == g.factions[0].head || !alive(x) || age_of(x, g.day) < 18 || age_of(x, g.day) > 50 || x->spouse >= 0) continue;
                 for (int b = 0; b < g.people_count; b++) {
                     Offer o = {.kind = OFFER_MARRIAGE, .who = (int16_t)a, .spouse = (int16_t)b};
                     if (g.people[b].household != to || offer_block(&g, 0, to, &o)) continue;

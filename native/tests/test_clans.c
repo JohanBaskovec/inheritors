@@ -190,7 +190,11 @@ static void test_generations(void) {
     for (unsigned seed = 1; seed <= 4; seed++) {
         game_new(&g, seed);
         SeasonReport rep;
-        for (int t = 0; t < 200; t++) {
+        memset(&rep, 0, sizeof rep);
+        for (int day = 1; day <= 200 * 91; day++) {
+            g.day = day;
+            clan_families_day(&g, &rep);
+            if (day % 91) continue;
             memset(&rep, 0, sizeof rep);
             g.turn++;
             clan_season(&g, &rep);
