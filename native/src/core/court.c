@@ -210,7 +210,8 @@ const char *can_appoint(const Game *g, int f, int who, Post p) {
         snprintf(why, sizeof why, "%s holds that post", g->people[holder].name);
         return why;
     }
-    if (!mine && g->factions[f].court_count >= COURT_MAX) return "Your court is full";
+    int court[COURT_MAX];
+    if (!mine && courtiers(g, f, court) >= COURT_MAX) return "Your court is full";
     if (!mine && !in_family(g, who, f) && g->factions[f].credits < fair_wage(c)) {
         snprintf(why, sizeof why, "Asks %d credits a quarter, you have %d", fair_wage(c), g->factions[f].credits);
         return why;
@@ -239,8 +240,12 @@ void appoint_in(Game *g, int f, int who, Post p) {
     }
     c->post = p.kind;
     c->post_arg = p.arg;
+    /* The list keeps those who left or died until the court's day: they make room now. */
     Faction *h = &g->factions[f];
-    drop_from_court(g, f, who);
+    int m = 0;
+    for (int k = 0; k < h->court_count; k++)
+        if (h->court[k] != who && serves(g, h->court[k], f)) h->court[m++] = h->court[k];
+    h->court_count = m;
     if (h->court_count < COURT_MAX) h->court[h->court_count++] = (int16_t)who;
 }
 
@@ -679,16 +684,18 @@ void refresh_seekers(Game *g) {
     }
 }
 
-void court_season(Game *g, SeasonReport *rep) {
-    for (int f = 0; f < g->faction_count; f++) {
-        Faction *h = &g->factions[f];
-        if (!h->used) continue;
-        if (h->gone) {
-            int list[COURT_MAX], n = courtiers(g, f, list);
-            for (int k = 0; k < n; k++) release_post(g, list[k]);
-            continue;
-        }
-        court_of(g, f, rep);
+void court_house(Game *g, int f, SeasonReport *rep) {
+    Faction *h = &g->factions[f];
+    if (!h->used) return;
+    if (h->gone) {
+        int list[COURT_MAX], n = courtiers(g, f, list);
+        for (int k = 0; k < n; k++) release_post(g, list[k]);
+        return;
     }
+    court_of(g, f, rep);
+}
+
+void court_season(Game *g, SeasonReport *rep) {
+    for (int f = 0; f < g->faction_count; f++) court_house(g, f, rep);
     refresh_seekers(g);
 }

@@ -392,7 +392,7 @@ static void clan_life(Game *g, int c, SeasonReport *rep) {
         int near = clan_near_buildings(g, c, f);
         shift_clan(g, c, f, weave_regard(g, f) * CLAN_WEAVE_SHARE - near * CLAN_PER_NEAR_BUILDING * way->reverence + (near ? 0 : 0.2));
     }
-    if (g->turn % CLAN_GROW_EVERY == 0 && k->people < CLAN_PEOPLE_CAP) k->people++;
+    if (g->day / QUARTER_CYCLE % CLAN_GROW_EVERY == 0 && k->people < CLAN_PEOPLE_CAP) k->people++;
     /* Trade with the computer's houses that think well of them. */
     if (way->trade > 0 && game_rand(g) < way->trade) {
         int partners[FACTION_MAX], np = 0;
@@ -461,11 +461,11 @@ static void clan_life(Game *g, int c, SeasonReport *rep) {
     }
 }
 
-void clan_season(Game *g, SeasonReport *rep) {
+void clan_quarter(Game *g, int c, SeasonReport *rep) {
+    if (!clan_alive(g, c)) return;
     Faction *me = player(g);
     int you = g->player;
-    for (int c = 0; c < g->clan_count; c++) {
-        if (!clan_alive(g, c)) continue;
+    {
         Clan *k = &g->clans[c];
         double delta = weave_regard(g, you) * CLAN_WEAVE_SHARE - clan_near_buildings(g, c, you) * CLAN_PER_NEAR_BUILDING;
         if (k->guarded) delta += CLAN_PROTECT_GROWTH;
@@ -508,10 +508,11 @@ void clan_season(Game *g, SeasonReport *rep) {
         /* The houses' memory of a clan fades, a little each season. */
         for (int f = 0; f < FACTION_MAX; f++) k->regard[f] = (int8_t)(k->regard[f] > 0 ? k->regard[f] - 1 : k->regard[f] < 0 ? k->regard[f] + 1 : 0);
     }
-    for (int c = 0; c < g->clan_count; c++) {
-        if (!clan_alive(g, c)) continue;
-        clan_life(g, c, rep);
-    }
+    if (clan_alive(g, c)) clan_life(g, c, rep);
+}
+
+void clan_season(Game *g, SeasonReport *rep) {
+    for (int c = 0; c < g->clan_count; c++) clan_quarter(g, c, rep);
 }
 
 /* --- What you can do ------------------------------------------------------------------------------ */

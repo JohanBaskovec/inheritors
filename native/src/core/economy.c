@@ -567,33 +567,6 @@ static void deliver(Game *g, Desk *d, bool supply, double scale, bool forecast) 
     }
 }
 
-/* At the end of a quarter: each contract's shortfall is paid for, and the houses remember. */
-static void settle_contracts(Game *g, SeasonReport *rep) {
-    Faction *h = player(g);
-    for (int k = 0; k < g->contract_count; k++) {
-        Contract *c = &g->contracts[k];
-        ContractLine line = {.id = c->id, .house = c->house, .supply = c->supply, .res = c->res};
-        line.due = (int16_t)whole(c->due_q);
-        line.moved = (int16_t)whole(c->moved_q);
-        line.credits = whole(c->credits_q);
-        double short_ = c->due_q - c->moved_q;
-        if (short_ > 0.5) {
-            line.penalty = imin(h->credits, (int)ceil(short_ * c->price * CONTRACT_SHORT_PENALTY - 1e-6));
-            h->credits -= line.penalty;
-            shift_opinion(g, c->house, g->player, CONTRACT_OPINION_SHORT);
-        } else {
-            shift_opinion(g, c->house, g->player, CONTRACT_OPINION_KEPT);
-        }
-        if (--c->left <= 0) {
-            line.completed = true;
-            shift_opinion(g, c->house, g->player, CONTRACT_OPINION_COMPLETED);
-        }
-        c->due_q = c->moved_q = c->credits_q = 0;
-        if (rep->contract_count < CONTRACT_MAX) rep->contracts[rep->contract_count++] = line;
-    }
-    end_contracts(g);
-}
-
 static const OrderSide *side_of(const Game *g, int f, int r, bool buy) {
     const MarketOrder *o = &g->factions[f].orders[r];
     const OrderSide *s = buy ? &o->buy : &o->sell;
@@ -861,6 +834,10 @@ static void finish_day(Game *g, Production *p, const Desk *buying, const Desk *s
     l->food_eaten += p->food_eaten;
     l->pollution += p->pollution;
     l->days++;
+    h->month_needed += p->food_needed;
+    h->month_eaten += p->food_eaten;
+    h->month_pollution += p->pollution;
+    h->month_days++;
     /* What the other houses know of its hands, for deals. */
     h->idle = imax(0, p->workers - p->employed);
     h->short_handed = false;
@@ -885,6 +862,14 @@ void economy_day(Game *g) {
     int fids[FACTION_MAX];
     int nd = colony_factions(g, fids);
     if (!nd) return;
+    /* Wars drive up demand for alloy and parts. */
+    memset(g->market.spent, 0, sizeof g->market.spent);
+    bool war = false;
+    for (int k = 0; k < WAR_MAX && !weave_campaign(g); k++) war |= g->wars[k].on;
+    if (war) {
+        g->market.spent[RES_ALLOY] += (int)js_round(RESOURCES[RES_ALLOY].volume * WAR_DEMAND);
+        g->market.spent[RES_PARTS] += (int)js_round(RESOURCES[RES_PARTS].volume * WAR_DEMAND);
+    }
     double s = day_share(g);
     Desk *buying = calloc(nd, sizeof(Desk));
     Desk *selling = calloc(nd, sizeof(Desk));
@@ -944,97 +929,141 @@ void economy_day(Game *g) {
     free(work);
 }
 
-/* The quarter's end for every house with a colony: its ledger becomes its
- * report, and its population moves: mood, births, departures and survivor
- * pods, from how well it ate over the quarter. */
+/* What the report says of a house's colony: its quarter's ledger, and how things stand today. */
+static void colony_report(Game *g, int f, SeasonReport *rep) {
+    static Production p;
+    Ledger *l = &g->ledger[f];
+    for (int r = 0; r < RES_COUNT; r++) {
+        rep->produced[r] = whole(l->produced[r]);
+        rep->consumed[r] = whole(l->consumed[r]);
+        rep->wasted[r] = whole(l->wasted[r]);
+        rep->bought[r] = l->bought[r];
+        rep->sold[r] = l->sold[r];
+    }
+    rep->pollution = whole(l->pollution);
+    /* How things stand today: what has stopped, how full the roads are. */
+    produce(g, f, &p, day_share(g));
+    for (int s = 0; s < p.stop_count && rep->stopped_count < REPORT_STOPS; s++) rep->stopped[rep->stopped_count++] = p.stops[s];
+    for (int n = 0; n < p.net_count && rep->freight_count < REPORT_FREIGHT; n++) {
+        if (!p.nets[n].roads) continue;
+        rep->freight[rep->freight_count].roads = p.nets[n].roads;
+        rep->freight[rep->freight_count].used = (int)js_round(p.nets[n].freight_used / p.scale);
+        rep->freight[rep->freight_count].capacity = (int)js_round(p.nets[n].capacity / p.scale);
+        rep->freight_count++;
+    }
+    rep->colonists.food_needed = (int)ceil(l->food_needed - 1e-6);
+    rep->colonists.food_eaten = whole(l->food_eaten);
+    rep->colonists.workers = p.workers;
+    rep->colonists.employed = p.employed;
+    rep->colonists.striking = p.striking;
+    rep->colonists.after = g->factions[f].population;
+    rep->colonists.mood = g->factions[f].mood;
+}
+
+/* A house's colony moves, from how well it ate over the time gone by, `share`
+ * of a quarter: its mood drifts toward what its lot deserves (halfway in a
+ * quarter), the hungry and the unhappy leave, a fed and content colony with
+ * homes to spare grows, and now and then survivors of the lost expedition
+ * arrive. Over a quarter it is what the turn-based game did at a season's
+ * end; a month is a third of it, with chance deciding the fractions. */
+static void colony_moves(Game *g, int f, double needed, double eaten, double share, SeasonReport *rep) {
+    static Production p;
+    Faction *h = &g->factions[f];
+    if (rep) rep->colonists.reason_count = 0;
+    produce(g, f, &p, day_share(g));
+    int pop = h->population;
+    int homes = housing(g, f);
+    double shortfall = needed - eaten > 0.5 * share ? needed - eaten : 0;
+    int target = COL_MOOD_BASE;
+    if (needed > 0 && shortfall > 0) {
+        int hit = (int)js_round(COL_MOOD_HUNGRY * shortfall / needed);
+        target -= hit;
+        if (rep) reason(rep, "hungry " MINUS "%d", hit);
+    } else {
+        target += COL_MOOD_FED;
+        if (rep) reason(rep, "well fed +%d", COL_MOOD_FED);
+    }
+    if (pop > homes) {
+        target -= COL_MOOD_CROWDED;
+        if (rep) reason(rep, "crowded " MINUS "%d", COL_MOOD_CROWDED);
+    }
+    if (pop > 0 && (double)(p.colonist_workers - imax(0, p.employed)) / pop > COL_IDLE_SHARE) {
+        target -= COL_MOOD_IDLE;
+        if (rep) reason(rep, "not enough work " MINUS "%d", COL_MOOD_IDLE);
+    }
+    int fear = f == g->player ? touched_mood(g) : 0;
+    if (fear) {
+        target -= fear;
+        if (rep) reason(rep, "fear of the Touched " MINUS "%d", fear);
+    }
+    /* Your colonists fear for their own while your house is at war. */
+    if (f == g->player && !weave_campaign(g) && wars_of(g, f)) {
+        target += WAR_MOOD;
+        if (rep) reason(rep, "at war " MINUS "%d", -WAR_MOOD);
+    }
+    HouseEffects fx;
+    house_effects(g, f, &fx);
+    if (fx.mood) {
+        const Person *lead = head_of(g, f);
+        target += fx.mood;
+        if (rep) reason(rep, "%s's manner %s%d", lead ? lead->name : "The head", fx.mood > 0 ? "+" : MINUS, abs(fx.mood));
+    }
+    int mood;
+    if (share >= 1) mood = (int)js_round(h->mood + (target - h->mood) / 2.0);
+    else {
+        int gap = target - h->mood, step = (int)js_round(gap * (1 - pow(0.5, share)));
+        if (!step && gap) step = gap > 0 ? 1 : -1;
+        mood = h->mood + step;
+    }
+    h->mood = imin(100, imax(0, mood));
+
+    int left = 0;
+    if (shortfall > 0) left += (int)ceil(shortfall / COL_FOOD_EACH * COL_STARVE_LOSS);
+    if (h->mood < COL_LEAVE_MOOD && (share >= 1 || game_rand(g) < share)) left += 1;
+    left = imin(left, pop);
+    /* A month short of food holds births back for a quarter, as a hungry quarter did. */
+    h->fed_months = shortfall > 0 ? 0 : (int8_t)imin(COL_FED_MONTHS, h->fed_months + 1);
+    int born = 0;
+    if (shortfall == 0 && (share >= 1 || h->fed_months >= COL_FED_MONTHS) && h->mood >= COL_GROWTH_MOOD && pop > 0 && pop < homes) {
+        double x = fmax(1, pop * COL_GROWTH_RATE) * share;
+        born = (int)floor(x + 1e-9);
+        if (share < 1 && game_rand(g) < x - born) born++;
+        born = imin(homes - pop, born);
+    }
+    int arrived = game_rand(g) < COL_POD_CHANCE * share ? COL_POD_SIZE : 0;
+    h->population = pop - left + born + arrived;
+    if (!rep) return;
+    rep->colonists.born += born;
+    rep->colonists.arrived += arrived;
+    rep->colonists.left += left;
+    rep->colonists.after = h->population;
+    rep->colonists.mood = h->mood;
+}
+
+/* The Weave campaign's quarter for every house: its ledger becomes its report, and its colony moves. */
 static void colonies_quarter(Game *g, SeasonReport *reports) {
     int fids[FACTION_MAX];
     int nd = colony_factions(g, fids);
-    static Production p;
     for (int k = 0; k < nd; k++) {
         int f = fids[k];
         Faction *h = &g->factions[f];
         Ledger *l = &g->ledger[f];
-        SeasonReport *rep = &reports[k];
-        for (int r = 0; r < RES_COUNT; r++) {
-            rep->produced[r] = whole(l->produced[r]);
-            rep->consumed[r] = whole(l->consumed[r]);
-            rep->wasted[r] = whole(l->wasted[r]);
-            rep->bought[r] = l->bought[r];
-            rep->sold[r] = l->sold[r];
-        }
-        rep->pollution = whole(l->pollution);
-        /* How things stand today: what has stopped, how full the roads are. */
-        produce(g, f, &p, day_share(g));
-        for (int s = 0; s < p.stop_count && rep->stopped_count < REPORT_STOPS; s++) rep->stopped[rep->stopped_count++] = p.stops[s];
-        for (int n = 0; n < p.net_count && rep->freight_count < REPORT_FREIGHT; n++) {
-            if (!p.nets[n].roads) continue;
-            rep->freight[rep->freight_count].roads = p.nets[n].roads;
-            rep->freight[rep->freight_count].used = (int)js_round(p.nets[n].freight_used / p.scale);
-            rep->freight[rep->freight_count].capacity = (int)js_round(p.nets[n].capacity / p.scale);
-            rep->freight_count++;
-        }
-
-        int pop = h->population;
-        int homes = housing(g, f);
-        double needed = l->food_needed, eaten = l->food_eaten;
-        double shortfall = needed - eaten > 0.5 ? needed - eaten : 0;
-        int target = COL_MOOD_BASE;
-        if (needed > 0 && shortfall > 0) {
-            int hit = (int)js_round(COL_MOOD_HUNGRY * shortfall / needed);
-            target -= hit;
-            reason(rep, "hungry " MINUS "%d", hit);
-        } else {
-            target += COL_MOOD_FED;
-            reason(rep, "well fed +%d", COL_MOOD_FED);
-        }
-        if (pop > homes) {
-            target -= COL_MOOD_CROWDED;
-            reason(rep, "crowded " MINUS "%d", COL_MOOD_CROWDED);
-        }
-        if (pop > 0 && (double)(p.colonist_workers - imax(0, p.employed)) / pop > COL_IDLE_SHARE) {
-            target -= COL_MOOD_IDLE;
-            reason(rep, "not enough work " MINUS "%d", COL_MOOD_IDLE);
-        }
-        int fear = f == g->player ? touched_mood(g) : 0;
-        if (fear) {
-            target -= fear;
-            reason(rep, "fear of the Touched " MINUS "%d", fear);
-        }
-        HouseEffects fx;
-        house_effects(g, f, &fx);
-        if (fx.mood) {
-            const Person *lead = head_of(g, f);
-            target += fx.mood;
-            reason(rep, "%s's manner %s%d", lead ? lead->name : "The head", fx.mood > 0 ? "+" : MINUS, abs(fx.mood));
-        }
-        int mood = (int)js_round(h->mood + (target - h->mood) / 2.0);
-        h->mood = imin(100, imax(0, mood));
-
-        int left = 0;
-        if (shortfall > 0) left += (int)ceil(shortfall / COL_FOOD_EACH * COL_STARVE_LOSS);
-        if (h->mood < COL_LEAVE_MOOD) left += 1;
-        left = imin(left, pop);
-        int born = 0;
-        if (shortfall == 0 && h->mood >= COL_GROWTH_MOOD && pop > 0 && pop < homes) {
-            born = imin(homes - pop, imax(1, (int)floor(pop * COL_GROWTH_RATE)));
-        }
-        int arrived = game_rand(g) < COL_POD_CHANCE ? COL_POD_SIZE : 0;
-        h->population = pop - left + born + arrived;
-        rep->colonists.after = h->population;
-        rep->colonists.born = born;
-        rep->colonists.arrived = arrived;
-        rep->colonists.left = left;
-        rep->colonists.food_needed = (int)ceil(needed - 1e-6);
-        rep->colonists.food_eaten = whole(eaten);
-        rep->colonists.workers = p.workers;
-        rep->colonists.employed = p.employed;
-        rep->colonists.striking = p.striking;
-        rep->colonists.mood = h->mood;
-        h->pollution += rep->pollution;
-        h->last_pollution = rep->pollution;
+        colony_report(g, f, &reports[k]);
+        colony_moves(g, f, l->food_needed, l->food_eaten, 1, &reports[k]);
+        h->pollution += reports[k].pollution;
+        h->last_pollution = reports[k].pollution;
         memset(l, 0, sizeof *l);
     }
+}
+
+/* A house's month: its colony moves on what it ate (yours into the quarter's report). */
+static void colony_month(Game *g, int f) {
+    Faction *h = &g->factions[f];
+    if (h->month_days) colony_moves(g, f, h->month_needed, h->month_eaten, h->month_days / QUARTER_DAYS, f == g->player ? &g->draft : NULL);
+    h->pollution += whole(h->month_pollution);
+    h->smoke += h->month_pollution;
+    h->month_needed = h->month_eaten = h->month_pollution = 0;
+    h->month_days = 0;
 }
 
 void newcomer_season(Game *g) {
@@ -1050,11 +1079,11 @@ void newcomer_season(Game *g) {
     free(reports);
 }
 
-/* A quarter's rules: what the turn-based game did at the end of a season.
- * Each part moves to its own time in later parts of stage 6. */
-/* The news written as the quarter went by heads its report; the next quarter's draft starts empty. */
+/* The news written as the quarter went by heads its report, with your colony's
+ * comings and goings, your contracts' settlements and the influence gained;
+ * the next quarter's draft starts empty. */
 static void take_draft(Game *g, SeasonReport *rep) {
-    const SeasonReport *d = &g->draft;
+    SeasonReport *d = &g->draft;
 #define TAKE(list, count)                                                           \
     for (int i = 0; i < d->count && rep->count < REPORT_NEWS; i++) memcpy(rep->list[rep->count++], d->list[i], NEWS_LEN);
     TAKE(family, family_count)
@@ -1064,29 +1093,27 @@ static void take_draft(Game *g, SeasonReport *rep) {
     TAKE(weave, weave_count)
 #undef TAKE
     rep->new_offers += d->new_offers;
-    memset(&g->draft, 0, sizeof g->draft);
+    rep->influence += d->influence;
+    for (int i = 0; i < d->contract_count && rep->contract_count < CONTRACT_MAX; i++) rep->contracts[rep->contract_count++] = d->contracts[i];
+    rep->credits_before = d->credits_before;
+    rep->colonists.before = d->colonists.before;
+    rep->colonists.born = d->colonists.born;
+    rep->colonists.arrived = d->colonists.arrived;
+    rep->colonists.left = d->colonists.left;
+    rep->colonists.reason_count = d->colonists.reason_count;
+    memcpy(rep->colonists.reasons, d->colonists.reasons, sizeof d->colonists.reasons);
+    memset(d, 0, sizeof *d);
+    d->credits_before = player(g)->credits;
+    d->colonists.before = player(g)->population;
 }
 
-static void end_quarter(Game *g) {
-    SeasonReport *reports = calloc(FACTION_MAX, sizeof(SeasonReport));
-    /* The player's report is the first. */
-    int k = 0;
-    blank_report(g, g->player, &reports[k++]);
-    take_draft(g, &reports[0]);
-    for (int f = 0; f < g->faction_count; f++) {
-        if (f != g->player && g->factions[f].used && !g->factions[f].gone) blank_report(g, f, &reports[k++]);
-    }
-    /* Wars drive up demand for alloy and parts, over the coming quarter. */
-    memset(g->market.spent, 0, sizeof g->market.spent);
-    bool war = false;
-    for (int k = 0; k < WAR_MAX; k++) war |= g->wars[k].on;
-    if (war) {
-        g->market.spent[RES_ALLOY] += (int)js_round(RESOURCES[RES_ALLOY].volume * WAR_DEMAND);
-        g->market.spent[RES_PARTS] += (int)js_round(RESOURCES[RES_PARTS].volume * WAR_DEMAND);
-    }
-    colonies_quarter(g, reports);
-    SeasonReport *rep = &reports[0];
-    settle_contracts(g, rep);
+/* Every three months, a report of the quarter: only a summary now, as what
+ * it tells of came on days of its own. */
+static void quarter_report(Game *g) {
+    SeasonReport *rep = calloc(1, sizeof *rep);
+    blank_report(g, g->player, rep);
+    if (!player_c(g)->gone) colony_report(g, g->player, rep);
+    take_draft(g, rep);
     for (int r = 0; r < RES_COUNT; r++) {
         rep->price[r] = trade_price(&g->market, r);
         rep->price_change[r] = rep->price[r] - g->market.quarter_price[r];
@@ -1094,20 +1121,88 @@ static void end_quarter(Game *g) {
     }
     rep->credits_after = player(g)->credits;
     g->turn += 1;
-    for (int f = 0; f < g->faction_count; f++) g->factions[f].built_count = 0;
-    family_season(g, rep);
-    politics_season(g, rep);
-    court_season(g, rep);
-    diplomacy_season(g, rep);
-    if (!g->over) war_season(g, rep);
-    weave_season(g, rep);
-    clan_season(g, rep);
-    mystery_season(g, rep);
-    rep->credits_after = player(g)->credits;
+    for (int f = 0; f < g->faction_count; f++) {
+        g->factions[f].built_count = 0;
+        memset(&g->ledger[f], 0, sizeof g->ledger[f]);
+    }
     g->report = *rep;
     g->has_report = true;
     fog_look(g);
-    free(reports);
+    free(rep);
+}
+
+/* A contract settles every quarter from the day it was taken: its shortfall is paid for, and the house remembers. */
+static void settle_contract(Game *g, Contract *c, SeasonReport *rep) {
+    Faction *h = player(g);
+    ContractLine line = {.id = c->id, .house = c->house, .supply = c->supply, .res = c->res};
+    line.due = (int16_t)whole(c->due_q);
+    line.moved = (int16_t)whole(c->moved_q);
+    line.credits = whole(c->credits_q);
+    double short_ = c->due_q - c->moved_q;
+    if (short_ > 0.5) {
+        line.penalty = imin(h->credits, (int)ceil(short_ * c->price * CONTRACT_SHORT_PENALTY - 1e-6));
+        h->credits -= line.penalty;
+        shift_opinion(g, c->house, g->player, CONTRACT_OPINION_SHORT);
+    } else {
+        shift_opinion(g, c->house, g->player, CONTRACT_OPINION_KEPT);
+    }
+    if (--c->left <= 0) {
+        line.completed = true;
+        shift_opinion(g, c->house, g->player, CONTRACT_OPINION_COMPLETED);
+    }
+    c->due_q = c->moved_q = c->credits_q = 0;
+    if (rep->contract_count < CONTRACT_MAX) rep->contracts[rep->contract_count++] = line;
+}
+
+/* Whether something that comes once a quarter, counted from `since`, comes today. */
+static bool quarter_from(const Game *g, int since) { return g->day > since && (g->day - since) % QUARTER_CYCLE == 0; }
+
+/* What once came all at once at a season's end, each on a day of its own:
+ * - each house's colony at the end of every month;
+ * - each house's court, troops' pay and quarter with the council every 91 days on its own day (yours with your robots' wear);
+ * - each agreement, war and contract every 91 days from the day it began;
+ * - each Vael clan every 91 days on its own day;
+ * - the Weave on the 21st of March, June, September and December (its own turn in March), and the mystery after it. */
+static void seasons_day(Game *g) {
+    SeasonReport *rep = &g->draft;
+    bool month_end = date_of(g->day + 1).mday == 1;
+    int cycle = g->day % QUARTER_CYCLE;
+    for (int f = 0; f < g->faction_count && !g->over; f++) {
+        Faction *h = &g->factions[f];
+        if (!h->used) continue;
+        if (h->gone) {
+            if (cycle == h->think_day) court_house(g, f, rep);
+            continue;
+        }
+        if (month_end) colony_month(g, f);
+        if (cycle != h->think_day) continue;
+        pay_units(g, f, f == g->player ? rep : NULL);
+        court_house(g, f, rep);
+        politics_house(g, f, rep);
+        kin_warm(g, f);
+        if (f == g->player && h->head >= 0) robot_season(g, rep);
+    }
+    if (g->over) return;
+    for (int k = 0; k < DEAL_MAX; k++) deal_day(g, &g->deals[k], g->deals[k].on && quarter_from(g, g->deals[k].since), rep);
+    for (int k = 0; k < WAR_MAX && !g->over; k++)
+        if (g->wars[k].on && quarter_from(g, g->wars[k].since)) war_quarter(g, &g->wars[k], rep);
+    bool settled = false;
+    for (int k = 0; k < g->contract_count; k++)
+        if (quarter_from(g, g->contracts[k].since)) settle_contract(g, &g->contracts[k], rep), settled = true;
+    if (settled) end_contracts(g);
+    for (int c = 0; c < g->clan_count && !g->over; c++)
+        if (cycle == (CLAN_DAY + c * CLAN_DAY_SPREAD) % QUARTER_CYCLE) clan_quarter(g, c, rep);
+    if (date_of(g->day + 1).mday == 1) refresh_seekers(g);
+    Date d = date_of(g->day);
+    if (d.mday == WEAVE_SEASON_MDAY && d.month % 3 == 2 && !g->over) {
+        for (int f = 0; f < g->faction_count; f++) {
+            Faction *h = &g->factions[f];
+            h->last_pollution = whole(h->smoke);
+            h->smoke = 0;
+        }
+        weave_season(g, rep);
+        mystery_season(g, rep);
+    }
 }
 
 /* What falls on its own day: deaths, births and birthdays as they come; offers and cards; the council on its date. */
@@ -1137,12 +1232,15 @@ bool advance_day(Game *g) {
     units_day(g);
     economy_day(g);
     people_day(g);
-    if (!weave_campaign(g) && !g->over) houses_day(g, &g->draft);
+    if (!weave_campaign(g) && !g->over) {
+        houses_day(g, &g->draft);
+        seasons_day(g);
+    }
     g->day++;
     Date d = date_of(g->day);
     if (d.mday != 1 || d.month % 3) return false;
     if (weave_campaign(g)) weave_quarter(g);
-    else end_quarter(g);
+    else quarter_report(g);
     return true;
 }
 

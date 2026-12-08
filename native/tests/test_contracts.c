@@ -29,8 +29,11 @@ static int rival(void) {
     return -1;
 }
 
+/* A held contract, falling due every QUARTER_CYCLE days. It is taken on the first of April,
+ * so that its first full cycle ends on the last day of that 91-day quarter. */
 static void add_contract(int house, bool supply, int res, int amount, int price, int left) {
-    g.contracts[g.contract_count++] = (Contract){.id = (int16_t)g.next_contract_id++, .house = (int8_t)house, .supply = supply, .res = (int8_t)res, .amount = (int16_t)amount, .price = (int16_t)price, .seasons = (int16_t)left, .left = (int16_t)left};
+    if (g.day < quarter_day(1)) g.day = quarter_day(++g.turn);
+    g.contracts[g.contract_count++] = (Contract){.since = g.day - 1, .id = (int16_t)g.next_contract_id++, .house = (int8_t)house, .supply = supply, .res = (int8_t)res, .amount = (int16_t)amount, .price = (int16_t)price, .seasons = (int16_t)left, .left = (int16_t)left};
 }
 
 /* Whether a shift in opinion is the one expected; the season's fading can take a point off it. */
@@ -112,7 +115,7 @@ static void test_deliveries(void) {
     CHECK(l && l->moved == 0 && l->penalty == 50, "short: moved %d, penalty %d", l ? l->moved : -1, l ? l->penalty : -1);
     CHECK(about(shift, CONTRACT_OPINION_SHORT), "short: opinion %+d", shift);
 
-    /* A purchase arrives before the season's work, and is paid for. */
+    /* A purchase arrives on its day, and is paid for. */
     game_new(&g, 4);
     g.event_count = 0;
     give_depot();

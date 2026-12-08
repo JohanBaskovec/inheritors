@@ -319,6 +319,8 @@ void game_new_campaign(Game *g, uint32_t seed, int campaign) {
         setup_weave_campaign(g);
         add_chronicle(g, "Ships came down out of the sky, and strangers began to cut the forest.");
     } else refresh_seekers(g);
+    g->draft.credits_before = player(g)->credits;
+    g->draft.colonists.before = player(g)->population;
     fog_look(g);
 }
 

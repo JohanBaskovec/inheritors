@@ -215,7 +215,7 @@ static void test_years(void) {
             g.event_count = 0;
             for (int f = 0; f < g.faction_count; f++) {
                 int list[COURT_MAX], n = courtiers(&g, f, list);
-                CHECK(g.factions[f].court_count <= COURT_MAX && n == g.factions[f].court_count, "the court list is sound");
+                CHECK(g.factions[f].court_count <= COURT_MAX && n <= g.factions[f].court_count, "the court list is sound");
                 for (int k = 0; k < n; k++) {
                     const Person *c = &g.people[list[k]];
                     /* A building lost in this season's war gives up its post next season. */

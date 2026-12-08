@@ -358,25 +358,25 @@ void council_day(Game *g, SeasonReport *rep) {
     if (g->day == next_session(g->day)) council_session(g, rep);
 }
 
-void politics_season(Game *g, SeasonReport *rep) {
-    int before = player_c(g)->influence;
+void politics_house(Game *g, int f, SeasonReport *rep) {
+    if (!in_play(g, f)) return;
+    Faction *h = &g->factions[f];
+    int before = h->influence;
     /* The council pays out the trade tax by seats. */
-    int dividend = LAW_DIVIDEND_PER_SEAT[g->laws[LAW_TAX]];
-    for (int f = 0; f < g->faction_count; f++) {
-        if (!in_play(g, f)) continue;
-        Faction *h = &g->factions[f];
-        int paid = dividend * seats_of(g, f);
-        h->credits += paid;
-        if (paid && f == g->player) news(rep, "The council paid you %d credits from the trade tax.", paid);
-        h->influence = imin(INFLUENCE_MAX, h->influence + influence_income(g, f));
+    int paid = LAW_DIVIDEND_PER_SEAT[g->laws[LAW_TAX]] * seats_of(g, f);
+    h->credits += paid;
+    if (paid && f == g->player) news(rep, "The council paid you %d credits from the trade tax.", paid);
+    h->influence = imin(INFLUENCE_MAX, h->influence + influence_income(g, f));
+    if (rep && f == g->player) rep->influence += h->influence - before;
+    /* What happened with other houses fades from its memory, a little each quarter. */
+    for (int b = 0; b < FACTION_MAX; b++) {
+        int8_t *o = &g->opinion[f][b];
+        *o = (int8_t)(*o > 0 ? *o - 1 : *o < 0 ? *o + 1 : 0);
     }
-    /* What happened between houses fades, a little each season. */
-    for (int a = 0; a < FACTION_MAX; a++)
-        for (int b = 0; b < FACTION_MAX; b++) {
-            int8_t *o = &g->opinion[a][b];
-            *o = (int8_t)(*o > 0 ? *o - 1 : *o < 0 ? *o + 1 : 0);
-        }
-    if (rep) rep->influence = player_c(g)->influence - before;
+}
+
+void politics_season(Game *g, SeasonReport *rep) {
+    for (int f = 0; f < g->faction_count; f++) politics_house(g, f, rep);
 }
 
 /* --- Your motions -------------------------------------------------------------------------- */

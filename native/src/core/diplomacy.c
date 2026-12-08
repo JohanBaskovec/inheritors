@@ -605,17 +605,16 @@ static void ai_diplomacy(Game *g, int f, SeasonReport *rep) {
     if (offer_answer(g, f, pick->to, &pick->offer, NULL, 0) >= 0) make_deal(g, f, pick->to, &pick->offer, NULL, 0);
 }
 
-void diplomacy_season(Game *g, SeasonReport *rep) {
+void deal_day(Game *g, Deal *d, bool pays, SeasonReport *rep) {
+    if (!d->on) return;
     char line[NEWS_LEN];
-    for (int k = 0; k < DEAL_MAX; k++) {
-        Deal *d = &g->deals[k];
-        if (!d->on) continue;
-        Faction *a = &g->factions[d->a], *b = &g->factions[d->b];
-        bool yours = d->a == g->player || d->b == g->player;
-        if (a->gone || b->gone) {
-            end_deal(g, d->id);
-            continue;
-        }
+    Faction *a = &g->factions[d->a], *b = &g->factions[d->b];
+    bool yours = d->a == g->player || d->b == g->player;
+    if (a->gone || b->gone) {
+        end_deal(g, d->id);
+        return;
+    }
+    if (pays) {
         if (d->kind == DEAL_TRADE) {
             a->credits += TRADE_INCOME;
             b->credits += TRADE_INCOME;
@@ -629,7 +628,7 @@ void diplomacy_season(Game *g, SeasonReport *rep) {
                     else snprintf(line, sizeof line, "%s could not pay for the lent workers; they went home.", b->name);
                     politics_news(rep, line);
                 }
-                continue;
+                return;
             }
             b->credits -= pay;
             a->credits += pay;
@@ -641,7 +640,7 @@ void diplomacy_season(Game *g, SeasonReport *rep) {
                     snprintf(line, sizeof line, "%s could not pay %s its tribute: the protection is over.", name_of(g, d->b, true), name_of(g, d->a, false));
                     politics_news(rep, line);
                 }
-                continue;
+                return;
             }
             b->credits -= PROTECTION_TRIBUTE;
             a->credits += PROTECTION_TRIBUTE;
@@ -651,15 +650,19 @@ void diplomacy_season(Game *g, SeasonReport *rep) {
             shift_opinion(g, d->a, d->b, PACT_OPINION);
             shift_opinion(g, d->b, d->a, PACT_OPINION);
         }
-        if (d->until >= 0 && g->day >= d->until) {
-            int kind = d->kind, o = other(d, g->player);
-            end_deal(g, d->id);
-            if (yours) {
-                snprintf(line, sizeof line, "Your %s with %s has run its course.", deal_name(kind), g->factions[o].name);
-                politics_news(rep, line);
-            }
+    }
+    if (d->until >= 0 && g->day >= d->until) {
+        int kind = d->kind, o = other(d, g->player);
+        end_deal(g, d->id);
+        if (yours) {
+            snprintf(line, sizeof line, "Your %s with %s has run its course.", deal_name(kind), g->factions[o].name);
+            politics_news(rep, line);
         }
     }
+}
+
+void diplomacy_season(Game *g, SeasonReport *rep) {
+    for (int k = 0; k < DEAL_MAX; k++) deal_day(g, &g->deals[k], true, rep);
     /* Houses joined by marriage warm to each other. */
     for (int x = 0; x < g->faction_count; x++)
         for (int y = x + 1; y < g->faction_count; y++)
@@ -667,6 +670,12 @@ void diplomacy_season(Game *g, SeasonReport *rep) {
                 shift_opinion(g, x, y, KIN_OPINION);
                 shift_opinion(g, y, x, KIN_OPINION);
             }
+}
+
+void kin_warm(Game *g, int f) {
+    if (!deals_with(g, f)) return;
+    for (int y = 0; y < g->faction_count; y++)
+        if (y != f && deals_with(g, y) && kin(g, f, y)) shift_opinion(g, f, y, KIN_OPINION);
 }
 
 void ai_deals(Game *g, int f, SeasonReport *rep) {

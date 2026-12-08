@@ -94,6 +94,7 @@ const char *accept_offer(Game *g, int id) {
     const char *no = can_accept_offer(g, id);
     if (no) return no;
     int k = find(g->offers, g->offer_count, id);
+    g->offers[k].since = g->day;
     g->contracts[g->contract_count++] = g->offers[k];
     g->offers[k] = g->offers[--g->offer_count];
     return NULL;
@@ -140,8 +141,15 @@ void end_contracts(Game *g) {
 }
 
 const ContractLine *last_delivery(const Game *g, int id) {
+    for (int k = g->draft.contract_count - 1; k >= 0; k--)
+        if (g->draft.contracts[k].id == id) return &g->draft.contracts[k];
     if (!g->has_report) return NULL;
-    for (int k = 0; k < g->report.contract_count; k++)
+    for (int k = g->report.contract_count - 1; k >= 0; k--)
         if (g->report.contracts[k].id == id) return &g->report.contracts[k];
     return NULL;
+}
+
+int contract_due_day(const Game *g, const Contract *c) {
+    int gone = g->day - c->since;
+    return g->day + (gone <= 0 ? QUARTER_CYCLE - gone : (QUARTER_CYCLE - gone % QUARTER_CYCLE) % QUARTER_CYCLE);
 }

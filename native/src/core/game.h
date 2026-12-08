@@ -13,7 +13,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 20
+#define SAVE_VERSION 21
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -61,8 +61,8 @@ typedef struct {
     bool supply;
     int8_t res;
     int16_t amount, price, seasons, left;
-    /* An offer: the day it is withdrawn. */
-    int32_t expires;
+    /* An offer: the day it is withdrawn. Taken: the day it began, settled every QUARTER_CYCLE days from it. */
+    int32_t expires, since;
     /* This quarter so far: due, moved and paid, a day's share at a time. */
     double due_q, moved_q, credits_q;
 } Contract;
@@ -193,7 +193,14 @@ typedef struct {
     /* Buildings placed this turn, reported as finished when it ends. */
     uint8_t built[BUILT_MAX];
     int built_count;
-    int16_t think_day; /* a computer house makes its plans when the day, counted in AI_THINK_DAYS, comes to this */
+    int16_t think_day; /* a computer house makes its plans when the day, counted in AI_THINK_DAYS, comes to this; every house pays and settles its court then */
+    /* The month so far, for the colony's monthly moves: food needed and eaten, smoke, days. */
+    double month_needed, month_eaten, month_pollution;
+    int month_days;
+    /* Months in a row its colony has been fed, up to COL_FED_MONTHS. */
+    int8_t fed_months;
+    /* Smoke since the Weave's last season, which becomes last_pollution when it comes. */
+    double smoke;
     int salvaged;
     /* The person who heads it, or -1. */
     int head;
@@ -934,6 +941,8 @@ const char *can_propose(const Game *g, int law, int option);
 const char *do_propose(Game *g, int law, int option);
 /* Each quarter: opinion drifts, influence and dividends. News goes into the report. */
 void politics_season(Game *g, SeasonReport *rep);
+/* One house's quarter with the council, on its own day: the trade tax paid out, influence, and the opinions it holds fading. */
+void politics_house(Game *g, int f, SeasonReport *rep);
 /* Seats for and against with your vote and, when lobbying, the waverers on your side. */
 void tally_motion(const Motion *m, int yours, bool lobby, int *for_seats, int *against_seats);
 /* A house's memory of you on a new head: half kept, coloured by the new head's belief. */
@@ -1059,6 +1068,8 @@ void rejoin_federation(Game *g, int f, SeasonReport *rep);
 
 /* Pay, troops, the computer's wars, battles and raids, terms. News goes into the report. */
 void war_season(Game *g, SeasonReport *rep);
+/* One war's quarter, on the day it began counted in quarters: terms for you, or a settlement between others. */
+void war_quarter(Game *g, War *w, SeasonReport *rep);
 /* A computer house keeps troops by its temper, and pays them, for one season. */
 /* Why a house wants war with another, as a sentence part; empty for none. Returns how many reasons. */
 int reasons_for_war(Game *g, int f, int target, char *out, int n);
@@ -1099,6 +1110,10 @@ void pacts_at_war(Game *g, War *w, SeasonReport *rep);
 double aid_for(const Game *g, int f);
 /* Payments, warmth and expiry of agreements, kin, and the computer's offers. News goes into the report. */
 void diplomacy_season(Game *g, SeasonReport *rep);
+/* An agreement's day: it pays every quarter from the day it was made, and ends on its last day. */
+void deal_day(Game *g, Deal *d, bool pays, SeasonReport *rep);
+/* A house warms to the houses it is joined to by marriage, once a quarter on its day. */
+void kin_warm(Game *g, int f);
 /* House `from` puts an offer to you on a card. */
 void offer_card(Game *g, int from, const Offer *o);
 /* A match for a computer house's child with a willing friendly house's member, or -1. */
@@ -1166,6 +1181,8 @@ int loyalty_target(const Game *g, int who, int f, bool unpaid);
 const char *loyalty_word(const Game *g, int who);
 /* Wages, envoys, spies, loyalty and the computer's courts; then the notables looking for a place. */
 void court_season(Game *g, SeasonReport *rep);
+/* One house's court, on its own day once a quarter: wages, loyalty, spies. */
+void court_house(Game *g, int f, SeasonReport *rep);
 void refresh_seekers(Game *g);
 
 /* --- Schemes (schemes.c) ---------------------------------------------------------------------- */
@@ -1233,6 +1250,8 @@ int clan_trade_cost(const Game *g);
 int voices(const Game *g);
 /* Opinion, trade, wages and alliances, then each clan's family and its life among the houses. */
 void clan_season(Game *g, SeasonReport *rep);
+/* One clan's quarter, on its own day. */
+void clan_quarter(Game *g, int c, SeasonReport *rep);
 /* The clans' families, each day: the old die and leaders are succeeded, children are born, the grown marry. */
 void clan_families_day(Game *g, SeasonReport *rep);
 /* A house drives a clan out by force: the village and its forest are gone, and every other clan turns on that house. */
@@ -1418,7 +1437,9 @@ const char *can_cancel_contract(const Game *g, int id);
 const char *cancel_contract(Game *g, int id);
 /* Drops the contracts that have run their course. */
 void end_contracts(Game *g);
-/* How a contract went last season, or NULL. */
+/* How a contract went when it was last settled (this quarter or the one before), or NULL. */
 const ContractLine *last_delivery(const Game *g, int id);
+/* The day a held contract is next settled: every QUARTER_CYCLE days from the day it was taken on, at that day's end. */
+int contract_due_day(const Game *g, const Contract *c);
 
 #endif

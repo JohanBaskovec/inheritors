@@ -647,11 +647,12 @@ void ai_war(Game *g, int f, SeasonReport *rep) {
 void war_season(Game *g, SeasonReport *rep) {
     for (int f = 0; f < g->faction_count; f++)
         if (in_play(g, f)) pay_units(g, f, f == g->player ? rep : NULL);
-    for (int k = 0; k < WAR_MAX; k++) {
-        War *w = &g->wars[k];
-        if (!w->on) continue;
-        if (in_war(w, g->player) && !player_c(g)->ai) player_terms(g, w);
-        else settle(g, w, rep);
-    }
+    for (int k = 0; k < WAR_MAX; k++) war_quarter(g, &g->wars[k], rep);
     if (wars_of(g, g->player)) player(g)->mood = imax(0, player(g)->mood + WAR_MOOD);
+}
+
+void war_quarter(Game *g, War *w, SeasonReport *rep) {
+    if (!w->on) return;
+    if (in_war(w, g->player) && !player_c(g)->ai) player_terms(g, w);
+    else settle(g, w, rep);
 }

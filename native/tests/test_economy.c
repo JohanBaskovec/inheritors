@@ -229,7 +229,7 @@ static void test_season(void) {
     CHECK(player(&g)->orders[RES_FOOD].sell.limit == 101, "sell above buy");
 }
 
-/* The forecast is today's rates: while nothing runs out, the quarter goes as it says. */
+/* The forecast is today's rates: while nothing runs out and the colony stays the same size, the quarter goes as it says. */
 static void test_forecast_matches(void) {
     int L = flat(10);
     put_building(L + 1, B_MINE, TERRAIN_ROCK);
@@ -239,7 +239,8 @@ static void test_forecast_matches(void) {
         forecast(&g, &fc, &copy);
         int alloy = fc.made[RES_ALLOY], eaten = (int)js_round(fc.p.food_eaten / fc.p.scale);
         end_turn(&g);
-        CHECK(g.report.produced[RES_ALLOY] == alloy && g.report.colonists.food_eaten == eaten, "season %d as forecast: alloy %d of %d, ate %d of %d (%f)", season, g.report.produced[RES_ALLOY], alloy, g.report.colonists.food_eaten, eaten, fc.p.food_eaten / fc.p.scale);
+        bool same = g.report.colonists.before == g.report.colonists.after;
+        CHECK(g.report.produced[RES_ALLOY] == alloy && (!same || g.report.colonists.food_eaten == eaten), "season %d as forecast: alloy %d of %d, ate %d of %d (%f)", season, g.report.produced[RES_ALLOY], alloy, g.report.colonists.food_eaten, eaten, fc.p.food_eaten / fc.p.scale);
     }
 }
 

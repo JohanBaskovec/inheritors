@@ -63,7 +63,8 @@
 #define COL_LEAVE_MOOD 20        /* below it one colonist leaves each season */
 #define COL_STARVE_LOSS 0.25     /* share of the hungry who leave or die */
 #define COL_GROWTH_MOOD 50       /* births need food for all, this mood, and free homes */
-#define COL_GROWTH_RATE 0.05
+#define COL_GROWTH_RATE 0.03
+#define COL_FED_MONTHS 3         /* months in a row fed before a colony grows */
 #define COL_POD_CHANCE 0.04      /* a survivor pod from the lost expedition */
 #define COL_POD_SIZE 3
 
@@ -108,6 +109,10 @@
 #define FOUND_CHILD_AGE_MAX 17
 #define FOUND_HEAD_FOCUS 4
 #define QUARTER_DAYS 91.25   /* a quarter's chances are spread over its days */
+#define QUARTER_CYCLE 91     /* what comes once a quarter comes every this many days, each on a day of its own */
+#define CLAN_DAY 20          /* clan c's day, counted in QUARTER_CYCLE: CLAN_DAY + c * CLAN_DAY_SPREAD */
+#define CLAN_DAY_SPREAD 23
+#define WEAVE_SEASON_MDAY 21 /* the Weave's season: the 21st of March, June, September and December */
 #define BIRTH_CHANCE 0.05     /* a quarter, while the younger partner is of age */
 #define BIRTH_SLOWDOWN 3      /* children before births get rarer */
 #define BIRTH_SLOW_FACTOR 0.35

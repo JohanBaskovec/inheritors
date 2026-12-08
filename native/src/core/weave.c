@@ -788,6 +788,6 @@ void weave_season(Game *g, SeasonReport *rep) {
         if (spread && seen(g, last)) news(rep, "The Weave's forest crept into a new hex.");
     }
     /* It thinks slowly: once a year, each spring, it takes its turn. */
-    if (g->turn % 4 == 0) weave_year(g, rep);
+    if (date_of(g->day).month < 3) weave_year(g, rep);
     spore_season(g, rep);
 }

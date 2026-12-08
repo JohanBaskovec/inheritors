@@ -820,7 +820,7 @@ static const char *plural(App *a, int n, const char *word);
 
 static const char *contract_terms(App *a, const Contract *c) {
     int market = trade_price(&a->game->market, c->res);
-    return ui_str(&a->ui, "%s %d %s each quarter at %d credits (market %d).", c->supply ? "Deliver" : "Receive", c->amount, RESOURCES[c->res].lower, c->price, market)
+    return ui_str(&a->ui, "%s %d %s every %d days at %d credits (market %d).", c->supply ? "Deliver" : "Receive", c->amount, RESOURCES[c->res].lower, QUARTER_CYCLE, c->price, market)
         .chars;
 }
 
@@ -842,18 +842,20 @@ static void contract_box(App *a, const Contract *c, bool offer) {
                 date_text(c->expires, until, sizeof until);
                 text(ui, ui_str(ui, "%s" DOT "open until %s", opinion_word(o), until), FONT_SMALL, COLOR_MUTED);
             } else {
-                text(ui, ui_str(ui, "%s left", plural(a, c->left, "quarter")), FONT_SMALL, COLOR_MUTED);
+                char due[48];
+                date_text(contract_due_day(g, c), due, sizeof due);
+                text(ui, ui_str(ui, "%s left" DOT "next due %s", plural(a, c->left, "settlement"), due), FONT_SMALL, COLOR_MUTED);
             }
         }
-        text(ui, ui_str(ui, "%s%s", contract_terms(a, c), offer ? ui_str(ui, " For %s.", plural(a, c->seasons, "quarter")).chars : ""), FONT_BODY, COLOR_TEXT);
+        text(ui, ui_str(ui, "%s%s", contract_terms(a, c), offer ? ui_str(ui, " %s.", plural(a, c->seasons, "settlement")).chars : ""), FONT_BODY, COLOR_TEXT);
         int penalty = (int)ceil(c->price * CONTRACT_SHORT_PENALTY);
         if (offer) {
             const char *good = RESOURCES[c->res].lower;
             int made = g->has_report ? g->report.produced[c->res] : 0, used = g->has_report ? g->report.consumed[c->res] : 0;
             text(ui, ui_str(ui, "Last quarter you made %d %s and used %d; you hold %d.", made, good, used, a->fc->stock_now[c->res]), FONT_SMALL, COLOR_MUTED);
             text(ui,
-                 c->supply ? ui_str(ui, "Delivered a little each day through your trade depots, after the day's work and before your sell orders; settled at the end of the quarter. Each unit short costs %d credits and %s's goodwill.", penalty, h->name)
-                           : ui_str(ui, "Arrives a little each day at your trade depots, before your buy orders, in time to use; settled at the end of the quarter. Each unit you can't take costs %d credits and goodwill.", penalty),
+                 c->supply ? ui_str(ui, "Delivered a little each day through your trade depots, after the day's work and before your sell orders; settled every %d days from the day you accept. Each unit short costs %d credits and %s's goodwill.", QUARTER_CYCLE, penalty, h->name)
+                           : ui_str(ui, "Arrives a little each day at your trade depots, before your buy orders, in time to use; settled every %d days from the day you accept. Each unit you can't take costs %d credits and goodwill.", QUARTER_CYCLE, penalty),
                  FONT_SMALL, COLOR_MUTED);
             const char *no = can_accept_offer(g, c->id);
             CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
@@ -874,7 +876,7 @@ static void active_contract(App *a, const Contract *c) {
     const Faction *h = &g->factions[c->house];
     const ContractLine *l = last_delivery(g, c->id);
     if (l)
-        text(ui, ui_str(ui, "Last quarter: %d of %d%s.", l->moved, l->due, l->penalty ? ui_str(ui, ", penalty %d credits", l->penalty).chars : ""), FONT_SMALL,
+        text(ui, ui_str(ui, "Last settled: %d of %d%s.", l->moved, l->due, l->penalty ? ui_str(ui, ", penalty %d credits", l->penalty).chars : ""), FONT_SMALL,
              l->moved < l->due ? COLOR_BAD : COLOR_MUTED);
     int fee = cancel_fee(c);
     if (a->cancel_ask == c->id) {
