@@ -67,12 +67,13 @@
 /* The colony market. Each unit traded moves the price by IMPACT / volume. */
 #define MARKET_IMPACT 0.3
 #define MARKET_ELASTICITY 0.8    /* how strongly balance follows use over making */
-#define MARKET_SMOOTHING 0.5     /* share of the gap to balance closed each season */
+#define MARKET_SMOOTHING 0.5     /* share of the gap to balance closed over a quarter, a little each day */
 #define MARKET_FLOOR 0.2         /* balance stays within these multiples of base */
 #define MARKET_CEILING 5.0
-#define MARKET_HISTORY 40        /* seasons of price history kept */
+#define MARKET_HISTORY 40        /* months of price history kept */
 #define MARKET_SELL_BELOW 0.75   /* a new order from the screen */
 #define MARKET_BUY_ABOVE 1.25
+#define MARKET_HASTE 0.05        /* trading at once costs this much more, or pays this much less, with no edge from your head */
 
 /* Land claims and sight. */
 #define LAND_START_RADIUS 2

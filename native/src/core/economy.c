@@ -14,11 +14,30 @@
 
 #define MINUS "\xe2\x88\x92"
 
+static const char *say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static const char *say(const char *fmt, ...) {
+    static char why[128];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(why, sizeof why, fmt, ap);
+    va_end(ap);
+    return why;
+}
+
 /* --- Networks and sites ----------------------------------------------------------- */
 
 static int cmp_int(const void *a, const void *b) { return *(const int *)a - *(const int *)b; }
 
-void find_networks(const Game *g, int f, Production *p) {
+/* A faction's tiles, in order. Every day runs every house's economy, so
+ * the map is walked once for all of them rather than again and again. */
+static int owned_by(const Game *g, int f, int *out) {
+    int n = 0;
+    for (int i = 0; i < world_size(&g->world); i++)
+        if (g->world.tiles[i].owner == f) out[n++] = i;
+    return n;
+}
+
+static void networks_of(const Game *g, int f, Production *p, const int *own, int owned) {
     const World *w = &g->world;
     int n = world_size(w);
     static int stack[MAP_MAX_TILES], buildings[MAP_MAX_TILES];
@@ -27,9 +46,10 @@ void find_networks(const Game *g, int f, Production *p) {
     memset(p->pools, 0, sizeof p->pools);
     p->net_count = 0;
     p->site_count = 0;
-    for (int start = 0; start < n; start++) {
+    for (int o = 0; o < owned; o++) {
+        int start = own[o];
         const Tile *st = &w->tiles[start];
-        if (!st->building || st->owner != f || p->net_of[start] >= 0) continue;
+        if (!st->building || p->net_of[start] >= 0) continue;
         if (p->net_count == NET_MAX) break;
         int k = p->net_count++;
         Net *net = &p->nets[k];
@@ -83,80 +103,90 @@ void find_networks(const Game *g, int f, Production *p) {
     }
 }
 
-/* --- Goods inside a network during a season ------------------------------------------ */
+void find_networks(const Game *g, int f, Production *p) {
+    static int own[MAP_MAX_TILES];
+    networks_of(g, f, p, own, owned_by(g, f, own));
+}
 
-int net_total(const Production *p, int k, int r) {
+/* --- Goods inside a network during a day ------------------------------------------- */
+
+/* Goods are counted in fractions now that they move a day at a time. Sums
+ * of fractions drift by a hair, so stores are snapped to billionths, and
+ * whole numbers stay whole; a quarter's sums are rounded with a hair to spare. */
+#define EPS 1e-9
+static double snap(double x) { return js_round(x * 1e9) / 1e9; }
+static int whole(double x) { return (int)js_round(x + (x >= 0 ? 1e-6 : -1e-6)); }
+
+double net_total(const Production *p, int k, int r) {
     if (r == RES_POWER) return p->nets[k].power;
-    int sum = 0;
+    double sum = 0;
     for (int s = p->nets[k].first_site; s < p->nets[k].first_site + p->nets[k].site_count; s++) sum += p->pools[s][r];
     return sum;
 }
 
-static int remote(const Production *p, int site, int r) {
-    return net_total(p, p->site_net[site], r) - p->pools[site][r];
-}
+static double remote(const Production *p, int site, int r) { return net_total(p, p->site_net[site], r) - p->pools[site][r]; }
 
-static int freight_left(const Production *p, int k) { return p->nets[k].capacity - p->nets[k].freight_used; }
+static double freight_left(const Production *p, int k) { return p->nets[k].capacity - p->nets[k].freight_used; }
 
-/* How many of a good a building at `site` can get right now, counting freight. */
-static int reachable(const Production *p, int site, int r) {
-    return p->pools[site][r] + imin(remote(p, site, r), freight_left(p, p->site_net[site]));
-}
+/* How much of a good a building at `site` can get right now, counting freight. */
+static double reachable(const Production *p, int site, int r) { return p->pools[site][r] + fmin(remote(p, site, r), freight_left(p, p->site_net[site])); }
 
-/* Why these inputs can't be met at a site; false if they can. */
-static bool cannot_supply(const Production *p, int site, const int *inputs, char *why, size_t n) {
+/* Why these inputs can't be met at a site; false if they can. Needs are
+ * shown as a quarter's worth, stores as they are. */
+static bool cannot_supply(const Production *p, int site, const double *inputs, char *why, size_t n) {
     const Net *net = &p->nets[p->site_net[site]];
-    int freight = 0, first_remote = -1;
+    double freight = 0;
+    int first_remote = -1;
     for (int r = 0; r < RES_COUNT; r++) {
-        int need = inputs[r];
-        if (!need) continue;
+        double need = inputs[r];
+        if (need <= 0) continue;
         if (r == RES_POWER) {
-            if (need > net->power) {
-                snprintf(why, n, "needs %d power, has %d", need, net->power);
+            if (need > net->power + EPS) {
+                snprintf(why, n, "needs %d power, has %d", (int)js_round(need / p->scale), (int)floor(net->power / p->scale + 1e-6));
                 return true;
             }
             continue;
         }
-        int local = p->pools[site][r];
-        int all = local + remote(p, site, r);
-        if (need > all) {
-            snprintf(why, n, "needs %d %s, has %d", need, RESOURCES[r].lower, all);
+        double local = p->pools[site][r];
+        double all = local + remote(p, site, r);
+        if (need > all + EPS) {
+            snprintf(why, n, "needs %d %s, has %d", (int)js_round(need / p->scale), RESOURCES[r].lower, (int)floor(all + 1e-6));
             return true;
         }
-        if (need > local) {
+        if (need > local + EPS) {
             freight += need - local;
             if (first_remote < 0) first_remote = r;
         }
     }
-    if (first_remote >= 0 && freight > freight_left(p, p->site_net[site])) {
-        snprintf(why, n, "needs %d %s, roads full (%d on site)", inputs[first_remote], RESOURCES[first_remote].lower,
-                 p->pools[site][first_remote]);
+    if (first_remote >= 0 && freight > freight_left(p, p->site_net[site]) + EPS) {
+        snprintf(why, n, "needs %d %s, roads full (%d on site)", (int)js_round(inputs[first_remote] / p->scale), RESOURCES[first_remote].lower,
+                 (int)floor(p->pools[site][first_remote] + 1e-6));
         return true;
     }
     return false;
 }
 
 /* Takes goods for a site: its own first, then other sites by road. */
-static void take(Production *p, int site, int r, int n) {
+static void take(Production *p, int site, int r, double n) {
     Net *net = &p->nets[p->site_net[site]];
     if (r == RES_POWER) {
         net->power -= n;
         return;
     }
-    int local = imin(p->pools[site][r], n);
+    double local = fmin(p->pools[site][r], n);
     p->pools[site][r] -= local;
-    int rest = n - local;
-    net->freight_used += rest;
-    for (int s = net->first_site; s < net->first_site + net->site_count && rest > 0; s++) {
+    double rest = n - local;
+    if (rest > EPS) net->freight_used += rest;
+    for (int s = net->first_site; s < net->first_site + net->site_count && rest > EPS; s++) {
         if (s == site) continue;
-        int t = imin(p->pools[s][r], rest);
+        double t = fmin(p->pools[s][r], rest);
         p->pools[s][r] -= t;
         rest -= t;
     }
 }
 
-static void put(Production *p, int site, int r, int n) {
-    if (!n) return;
+static void put(Production *p, int site, int r, double n) {
+    if (n <= 0) return;
     if (r == RES_POWER) p->nets[p->site_net[site]].power += n;
     else p->pools[site][r] += n;
 }
@@ -181,13 +211,17 @@ static void stop(Production *p, const Game *g, int i, const char *reason) {
     }
 }
 
-void produce(const Game *g, int f, Production *p) {
+static void produce_of(const Game *g, int f, Production *p, double scale, const int *own, int owned) {
     const World *w = &g->world;
     const Faction *h = &g->factions[f];
     int n = world_size(w);
     static int order[MAP_MAX_TILES];
     p->faction = f;
-    find_networks(g, f, p);
+    p->scale = scale;
+    networks_of(g, f, p, own, owned);
+    /* Roads carry their freight over time: a day's share of a quarter's. */
+    for (int k = 0; k < p->net_count; k++)
+        if (p->nets[k].capacity < FREIGHT_UNLIMITED) p->nets[k].capacity *= scale;
     memset(p->state, 0, (size_t)n);
     memset(p->stop_of, 0xff, sizeof(int16_t) * n);
     p->stop_count = 0;
@@ -196,9 +230,9 @@ void produce(const Game *g, int f, Production *p) {
     memset(p->consumed, 0, sizeof p->consumed);
     p->pollution = 0;
     int count = 0;
-    for (int i = 0; i < n; i++) {
+    for (int o = 0; o < owned; o++) {
+        int i = own[o];
         const Tile *t = &w->tiles[i];
-        if (t->owner != f) continue;
         if (t->building) order[count++] = i;
         if (p->site_of[i] >= 0) {
             for (int r = 0; r < RES_COUNT; r++) p->pools[p->site_of[i]][r] += t->stock[r];
@@ -213,7 +247,8 @@ void produce(const Game *g, int f, Production *p) {
 
     /* 1. Buildings run in priority order (power and food first, trade depots
      * last). One takes its crew and inputs only if it can run: one that stops
-     * takes nothing, and what it would have used goes to the next. */
+     * takes nothing, and what it would have used goes to the next. Recipes are
+     * a quarter's; the day's share of them is made. */
     sort_game = g;
     qsort(order, count, sizeof(int), by_priority);
     char why[REPORT_REASON];
@@ -242,36 +277,39 @@ void produce(const Game *g, int f, Production *p) {
             p->state[i] = ST_RUNNING;
             continue;
         }
+        double in[RES_COUNT];
+        for (int r = 0; r < RES_COUNT; r++) in[r] = rc.inputs[r] * scale;
         int site = p->site_of[i];
         Net *net = &p->nets[p->site_net[site]];
-        if (cannot_supply(p, site, rc.inputs, why, sizeof why)) {
+        if (cannot_supply(p, site, in, why, sizeof why)) {
             stop(p, g, i, why);
             continue;
         }
         p->employed += rc.crew;
         for (int r = 0; r < RES_COUNT; r++) {
-            if (rc.inputs[r]) {
-                take(p, site, r, rc.inputs[r]);
-                net->used[r] += rc.inputs[r];
-                if (!def->trade_capacity) p->consumed[r] += rc.inputs[r];
+            if (in[r] > 0) {
+                take(p, site, r, in[r]);
+                net->used[r] += in[r];
+                if (!def->trade_capacity) p->consumed[r] += in[r];
             }
             if (def->trade_capacity) continue;
-            put(p, site, r, rc.outputs[r]);
-            p->produced[r] += rc.outputs[r];
-            net->made[r] += rc.outputs[r];
+            double out = rc.outputs[r] * scale;
+            put(p, site, r, out);
+            p->produced[r] += out;
+            net->made[r] += out;
         }
-        p->pollution += rc.pollution;
+        p->pollution += rc.pollution * scale;
         p->state[i] = ST_RUNNING;
-        /* Depots trade later in the season, with what is left. */
+        /* Depots trade later in the day, with what is left. */
         if (def->trade_capacity && p->depot_count < DEPOT_MAX) {
             p->depots[p->depot_count].tile = i;
-            p->depots[p->depot_count].capacity = rc.trade_capacity;
+            p->depots[p->depot_count].capacity = rc.trade_capacity * scale;
             p->depot_count++;
         }
     }
 
     /* 2. Colonists eat from wherever food is, fullest store first. They walk: no freight. */
-    p->food_needed = (int)ceil(h->population * COL_FOOD_EACH);
+    p->food_needed = h->population * COL_FOOD_EACH * scale;
     p->food_eaten = 0;
     static int sites[SITE_MAX];
     for (int s = 0; s < p->site_count; s++) sites[s] = s;
@@ -284,9 +322,9 @@ void produce(const Game *g, int f, Production *p) {
         }
         sites[b + 1] = s;
     }
-    for (int k = 0; k < p->site_count && p->food_eaten < p->food_needed; k++) {
-        int *pool = &p->pools[sites[k]][RES_FOOD];
-        int bite = imin(*pool, p->food_needed - p->food_eaten);
+    for (int k = 0; k < p->site_count && p->food_eaten < p->food_needed - EPS; k++) {
+        double *pool = &p->pools[sites[k]][RES_FOOD];
+        double bite = fmin(*pool, p->food_needed - p->food_eaten);
         if (bite > 0) {
             *pool -= bite;
             p->food_eaten += bite;
@@ -295,7 +333,12 @@ void produce(const Game *g, int f, Production *p) {
     p->consumed[RES_FOOD] += p->food_eaten;
 }
 
-int spare_near(const Game *g, const Production *p, int index, int r) {
+void produce(const Game *g, int f, Production *p, double scale) {
+    static int own[MAP_MAX_TILES];
+    produce_of(g, f, p, scale, own, owned_by(g, f, own));
+}
+
+double spare_near(const Game *g, const Production *p, int index, int r) {
     const World *w = &g->world;
     int tiles[7], nets[7], n = 0;
     int m = hex_neighbors(index, w->width, w->height, tiles);
@@ -307,7 +350,7 @@ int spare_near(const Game *g, const Production *p, int index, int r) {
         for (int j = 0; j < n; j++) seen |= nets[j] == p->net_of[i];
         if (!seen) nets[n++] = p->net_of[i];
     }
-    int sum = 0;
+    double sum = 0;
     for (int j = 0; j < n; j++) sum += net_total(p, nets[j], r);
     return sum;
 }
@@ -336,13 +379,13 @@ OrderSide default_side(const Market *m, int r, bool buy) {
     return (OrderSide){true, (int)ceil(price * MARKET_BUY_ABOVE), 0, 20};
 }
 
-/* One unit traded: a sale pushes the price down, a purchase up. */
-static void nudge(Market *m, int r, int dir) {
-    double p = m->prices[r] * (1 + dir * MARKET_IMPACT / RESOURCES[r].volume);
+/* Units traded: a sale pushes the price down, a purchase up, at once. */
+static void nudge(Market *m, int r, int dir, double units) {
+    double p = m->prices[r] * (1 + dir * MARKET_IMPACT * units / RESOURCES[r].volume);
     m->prices[r] = p > 1 ? p : 1;
 }
 
-double balance_price(int r, int made, int used) {
+double balance_price(int r, double made, double used) {
     double base = RESOURCES[r].base_price, volume = RESOURCES[r].volume;
     double p = base * pow((volume + used) / (volume + made), MARKET_ELASTICITY);
     if (p < base * MARKET_FLOOR) p = base * MARKET_FLOOR;
@@ -356,51 +399,69 @@ void preview_sale(const Game *g, int f, int r, int units, int limit, int *sold, 
     *credits = 0;
     while (*sold < units && trade_price(&m, r) >= limit) {
         *credits += sell_price(g, f, trade_price(&m, r));
-        nudge(&m, r, -1);
+        nudge(&m, r, -1, 1);
         (*sold)++;
     }
     *after = trade_price(&m, r);
 }
 
-/* A faction at the market for one half of the season. */
+void earn(Faction *h, double credits) {
+    h->purse += credits;
+    double whole = floor(h->purse + EPS);
+    h->credits += (int)whole;
+    h->purse -= whole;
+    if (h->purse < 0) h->purse = 0;
+}
+
+static double wealth(const Faction *h) { return h->credits + h->purse; }
+
+/* A faction at the market for one half of the day. */
 typedef struct {
     int f;
     int dock_count;
     struct {
-        int tile, capacity;
+        int tile;
+        double capacity;
     } docks[DEPOT_MAX];
-    /* Selling: its networks after the season's work. */
+    /* Selling: its networks after the day's work. */
     Production *p;
-    int held[RES_COUNT];
-    int count[RES_COUNT];
+    double held[RES_COUNT];
+    double count[RES_COUNT];
     TradeLine ledger[RES_COUNT];
 } Desk;
 
-/* A faction's depots at the start of the season: every one built and not paused. */
-static void buying_desk(const Game *g, int f, Desk *d) {
+/* A faction's depots at the start of the day: every one built and not paused. */
+static void buying_desk(const Game *g, int f, Desk *d, double scale, const int *own, int owned) {
     memset(d, 0, sizeof *d);
     d->f = f;
-    for (int i = 0; i < world_size(&g->world); i++) {
+    for (int o = 0; o < owned; o++) {
+        int i = own[o];
         const Tile *t = &g->world.tiles[i];
-        if (t->owner != f) continue;
         for (int r = 0; r < RES_COUNT; r++) d->held[r] += t->stock[r];
         if (t->building && BUILDINGS[t->building].trade_capacity && !t->paused && d->dock_count < DEPOT_MAX) {
             Recipe rc;
             recipe_at(g, i, &rc);
             d->docks[d->dock_count].tile = i;
-            d->docks[d->dock_count].capacity = rc.trade_capacity;
+            d->docks[d->dock_count].capacity = rc.trade_capacity * scale;
             d->dock_count++;
         }
     }
 }
 
+static double dock_room(const Desk *d) {
+    double room = 0;
+    for (int k = 0; k < d->dock_count; k++) room += d->docks[k].capacity;
+    return room;
+}
+
 /* Puts goods bought into the depots; returns how many fit. */
-static int receive(Game *g, Desk *d, int r, int n) {
-    int moved = 0;
+static double receive(Game *g, Desk *d, int r, double n) {
+    double moved = 0;
     for (int k = 0; k < d->dock_count; k++) {
-        int q = imin(n - moved, d->docks[k].capacity);
-        if (q <= 0) continue;
-        g->world.tiles[d->docks[k].tile].stock[r] += q;
+        double q = fmin(n - moved, d->docks[k].capacity);
+        if (q <= EPS) continue;
+        double *s = &g->world.tiles[d->docks[k].tile].stock[r];
+        *s = snap(*s + q);
         d->docks[k].capacity -= q;
         moved += q;
     }
@@ -409,12 +470,12 @@ static int receive(Game *g, Desk *d, int r, int n) {
 }
 
 /* Takes goods out through depots that can reach them; returns how many. */
-static int ship(Desk *d, int r, int n) {
-    int moved = 0;
+static double ship(Desk *d, int r, double n) {
+    double moved = 0;
     for (int k = 0; k < d->dock_count; k++) {
         int site = d->p->site_of[d->docks[k].tile];
-        int q = imin(imin(n - moved, d->docks[k].capacity), reachable(d->p, site, r));
-        if (q <= 0) continue;
+        double q = fmin(fmin(n - moved, d->docks[k].capacity), reachable(d->p, site, r));
+        if (q <= EPS) continue;
         take(d->p, site, r, q);
         d->docks[k].capacity -= q;
         moved += q;
@@ -423,72 +484,99 @@ static int ship(Desk *d, int r, int n) {
     return moved;
 }
 
-static void record(Desk *d, int r, int amount, int credits) {
+static void record(Desk *d, int r, double amount, double credits) {
     d->ledger[r].amount += amount;
     d->ledger[r].credits += credits;
 }
 
-typedef bool (*TradeOne)(Game *g, Desk *d, int r, const OrderSide *o);
+/* Depots trade in lots of at most one unit, the houses taking turns. */
+#define LOT 1.0
+typedef bool (*TradeOne)(Game *g, Desk *d, int r, const OrderSide *o, double most);
 
-static bool buy_one(Game *g, Desk *d, int r, const OrderSide *o) {
+static bool buy_one(Game *g, Desk *d, int r, const OrderSide *o, double most) {
     int market = trade_price(&g->market, r);
-    if (market > o->limit || d->held[r] >= o->stock) return false;
+    if (market > o->limit || d->held[r] >= o->stock - EPS) return false;
     Faction *h = &g->factions[d->f];
     int pay = buy_price(g, d->f, market);
-    if (h->credits < pay || !receive(g, d, r, 1)) return false;
-    h->credits -= pay;
-    record(d, r, -1, -pay);
-    nudge(&g->market, r, 1);
+    double q = fmin(fmin(LOT, most), fmin(o->stock - d->held[r], dock_room(d)));
+    q = fmin(q, wealth(h) / pay);
+    if (q <= EPS) return false;
+    q = receive(g, d, r, q);
+    if (q <= EPS) return false;
+    earn(h, -pay * q);
+    record(d, r, -q, -pay * q);
+    nudge(&g->market, r, 1, q);
+    d->count[r] += q;
     return true;
 }
 
-static bool sell_one(Game *g, Desk *d, int r, const OrderSide *o) {
+static bool sell_one(Game *g, Desk *d, int r, const OrderSide *o, double most) {
     int market = trade_price(&g->market, r);
-    if (market < o->limit || d->held[r] <= o->stock) return false;
-    if (!ship(d, r, 1)) return false;
+    if (market < o->limit || d->held[r] <= o->stock + EPS) return false;
+    double q = ship(d, r, fmin(fmin(LOT, most), d->held[r] - o->stock));
+    if (q <= EPS) return false;
     int get = sell_price(g, d->f, market);
-    g->factions[d->f].credits += get;
-    record(d, r, 1, get);
-    nudge(&g->market, r, -1);
+    earn(&g->factions[d->f], get * q);
+    record(d, r, q, get * q);
+    nudge(&g->market, r, -1, q);
+    d->count[r] += q;
     return true;
 }
 
-/* Your contracts of one kind through your depots: purchases arrive with the
- * market's buying, before anyone works; deliveries go out before the
- * market's selling. Without a report (the forecast), only goods and credits move. */
-static void deliver(Game *g, Desk *d, bool supply, SeasonReport *rep) {
+/* Your contracts of one kind through your depots, a day's share of each:
+ * purchases arrive with the market's buying, before anyone works;
+ * deliveries go out before the market's selling. What moved is counted
+ * toward the quarter, when shortfalls are settled. With `forecast`, only
+ * goods and credits move, and the purchases are recorded with the market's. */
+static void deliver(Game *g, Desk *d, bool supply, double scale, bool forecast) {
     Faction *h = &g->factions[d->f];
     for (int k = 0; k < g->contract_count; k++) {
         Contract *c = &g->contracts[k];
         if (c->supply != supply) continue;
-        ContractLine line = {.id = c->id, .house = c->house, .supply = c->supply, .res = c->res, .due = c->amount};
+        double due = c->amount * scale, moved, credits;
         if (supply) {
-            line.moved = (int16_t)ship(d, c->res, c->amount);
-            line.credits = line.moved * c->price;
+            moved = ship(d, c->res, due);
+            credits = moved * c->price;
         } else {
-            line.moved = (int16_t)receive(g, d, c->res, imin(c->amount, h->credits / c->price));
-            line.credits = -line.moved * c->price;
+            moved = receive(g, d, c->res, fmin(due, wealth(h) / c->price));
+            credits = -moved * c->price;
         }
-        h->credits += line.credits;
-        /* The forecast counts purchases with what the market brings in. */
-        if (!rep) {
-            record(d, c->res, supply ? line.moved : -line.moved, line.credits);
+        earn(h, credits);
+        if (forecast) {
+            if (!supply) record(d, c->res, -moved, credits);
             continue;
         }
-        int short_ = c->amount - line.moved;
-        if (short_ > 0) {
-            line.penalty = imin(h->credits, (int)ceil(short_ * c->price * CONTRACT_SHORT_PENALTY));
+        c->due_q += due;
+        c->moved_q += moved;
+        c->credits_q += credits;
+    }
+}
+
+/* At the end of a quarter: each contract's shortfall is paid for, and the houses remember. */
+static void settle_contracts(Game *g, SeasonReport *rep) {
+    Faction *h = player(g);
+    for (int k = 0; k < g->contract_count; k++) {
+        Contract *c = &g->contracts[k];
+        ContractLine line = {.id = c->id, .house = c->house, .supply = c->supply, .res = c->res};
+        line.due = (int16_t)whole(c->due_q);
+        line.moved = (int16_t)whole(c->moved_q);
+        line.credits = whole(c->credits_q);
+        double short_ = c->due_q - c->moved_q;
+        if (short_ > 0.5) {
+            line.penalty = imin(h->credits, (int)ceil(short_ * c->price * CONTRACT_SHORT_PENALTY - 1e-6));
             h->credits -= line.penalty;
-            shift_opinion(g, c->house, d->f, CONTRACT_OPINION_SHORT);
+            shift_opinion(g, c->house, g->player, CONTRACT_OPINION_SHORT);
         } else {
-            shift_opinion(g, c->house, d->f, CONTRACT_OPINION_KEPT);
+            shift_opinion(g, c->house, g->player, CONTRACT_OPINION_KEPT);
         }
         if (--c->left <= 0) {
             line.completed = true;
-            shift_opinion(g, c->house, d->f, CONTRACT_OPINION_COMPLETED);
+            shift_opinion(g, c->house, g->player, CONTRACT_OPINION_COMPLETED);
         }
+        c->due_q = c->moved_q = c->credits_q = 0;
         if (rep->contract_count < CONTRACT_MAX) rep->contracts[rep->contract_count++] = line;
     }
+    end_contracts(g);
 }
 
 static const OrderSide *side_of(const Game *g, int f, int r, bool buy) {
@@ -497,11 +585,12 @@ static const OrderSide *side_of(const Game *g, int f, int r, bool buy) {
     return s->on ? s : NULL;
 }
 
-/* The factions take turns, one unit of one good each, starting with a
- * different faction each season, so nobody gets better prices for going first. */
-static void round_robin(Game *g, Desk *desks, int nd, bool buy, TradeOne one) {
+/* The factions take turns, a lot of one good each, starting with a different
+ * faction each day, so nobody gets better prices for going first. An order's
+ * most per quarter is shared out over the days. */
+static void round_robin(Game *g, Desk *desks, int nd, bool buy, TradeOne one, double scale) {
     if (!nd) return;
-    int start = g->turn % nd;
+    int start = g->day % nd;
     bool open[FACTION_MAX][RES_COUNT];
     for (int k = 0; k < nd; k++) {
         for (int r = 0; r < RES_COUNT; r++) open[k][r] = res_traded(r) && side_of(g, desks[k].f, r, buy);
@@ -515,60 +604,198 @@ static void round_robin(Game *g, Desk *desks, int nd, bool buy, TradeOne one) {
             for (int r = 0; r < RES_COUNT; r++) {
                 if (!open[k][r]) continue;
                 const OrderSide *o = side_of(g, d->f, r, buy);
-                if ((o->per_season && d->count[r] >= o->per_season) || !one(g, d, r, o)) {
+                double most = o->per_season ? o->per_season * scale - d->count[r] : LOT;
+                if (most <= EPS || !one(g, d, r, o, most)) {
                     open[k][r] = false;
                     continue;
                 }
-                d->count[r]++;
                 moved = true;
             }
         }
     }
 }
 
-static void settle_prices(Market *m, const int *made, const int *used) {
+/* Every day prices drift toward the balance set by what the houses make and
+ * use (a quarter's worth, averaged over about the last quarter), on top of
+ * the jolt every trade gives them. A point of history is kept each month. */
+static void drift_prices(Game *g, const double *made, const double *used, double scale) {
+    Market *m = &g->market;
+    double close = 1 - pow(1 - MARKET_SMOOTHING, scale);
+    Date d = date_of(g->day);
+    bool month = d.mday == 1;
     bool full = m->history_len == MARKET_HISTORY;
     for (int r = 0; r < RES_COUNT; r++) {
         if (!res_traded(r)) continue;
-        int use = used[r] + m->spent[r];
-        double target = balance_price(r, made[r], use);
-        double price = m->prices[r] + (target - m->prices[r]) * MARKET_SMOOTHING;
+        m->made[r] += (made[r] / scale - m->made[r]) * scale;
+        m->used[r] += (used[r] / scale - m->used[r]) * scale;
+        double target = balance_price(r, m->made[r], m->used[r] + m->spent[r]);
+        double price = m->prices[r] + (target - m->prices[r]) * close;
         m->prices[r] = price > 1 ? price : 1;
+        if (!month) continue;
         if (full) memmove(&m->history[r][0], &m->history[r][1], sizeof(float) * (MARKET_HISTORY - 1));
         m->history[r][full ? MARKET_HISTORY - 1 : m->history_len] = (float)(js_round(m->prices[r] * 10) / 10);
-        m->made[r] = made[r];
-        m->used[r] = use;
     }
-    if (!full) m->history_len++;
-    memset(m->spent, 0, sizeof m->spent);
+    if (month && !full) m->history_len++;
 }
 
 /* --- Forecast -------------------------------------------------------------------------- */
 
 void forecast(const Game *g, Forecast *out, Game *scratch) {
     int f = g->player;
+    double s = day_share(g);
     memcpy(scratch, g, sizeof *g);
-    /* Purchases arrive before anyone works, so the season is forecast with them. */
+    /* Purchases arrive before anyone works, so the day is forecast with them. */
     static Desk desk;
-    buying_desk(scratch, f, &desk);
-    deliver(scratch, &desk, false, NULL);
-    round_robin(scratch, &desk, 1, true, buy_one);
-    produce(scratch, f, &out->p);
+    static int own[MAP_MAX_TILES];
+    int owned = owned_by(scratch, f, own);
+    buying_desk(scratch, f, &desk, s, own, owned);
+    deliver(scratch, &desk, false, s, true);
+    round_robin(scratch, &desk, 1, true, buy_one, s);
+    produce_of(scratch, f, &out->p, s, own, owned);
     total_stock(g, f, out->stock_now);
-    memset(out->stock_after, 0, sizeof out->stock_after);
-    for (int s = 0; s < out->p.site_count; s++) {
+    double now[RES_COUNT] = {0}, after[RES_COUNT] = {0};
+    for (int i = 0; i < world_size(&g->world); i++)
+        if (g->world.tiles[i].owner == f)
+            for (int r = 0; r < RES_COUNT; r++) now[r] += g->world.tiles[i].stock[r];
+    for (int k = 0; k < out->p.site_count; k++) {
         for (int r = 0; r < RES_COUNT; r++) {
-            if (RESOURCES[r].storable) out->stock_after[r] += imin(out->p.pools[s][r], STORAGE_CAP);
+            if (RESOURCES[r].storable) after[r] += fmin(out->p.pools[k][r], STORAGE_CAP);
         }
     }
+    /* A day's change, as a quarter's at that rate. */
     for (int r = 0; r < RES_COUNT; r++) {
-        out->net[r] = RESOURCES[r].storable ? out->stock_after[r] - out->stock_now[r] : 0;
-        out->bought[r] = desk.ledger[r];
+        out->net[r] = RESOURCES[r].storable ? (int)js_round((after[r] - now[r]) / s) : 0;
+        out->stock_after[r] = (int)floor(after[r] + 1e-6);
+        out->made[r] = (int)js_round(out->p.produced[r] / s);
+        out->used[r] = (int)js_round(out->p.consumed[r] / s);
+        out->bought[r].amount = desk.ledger[r].amount / s;
+        out->bought[r].credits = desk.ledger[r].credits / s;
     }
+    out->power = 0;
+    for (int k = 0; k < out->p.net_count; k++) out->power += (int)floor(out->p.nets[k].power / s + 1e-6);
     out->idle = imax(0, out->p.workers - out->p.employed);
 }
 
-/* --- The season -------------------------------------------------------------------------- */
+/* --- Instant trades -------------------------------------------------------------------- */
+
+/* Buying and selling at once, as many as asked at the moving price: goods
+ * come from any store a trade depot reaches and go into the depots' stores. */
+static int depot_sites(const Game *g, int f, Production *p, int sites[SITE_MAX]) {
+    find_networks(g, f, p);
+    bool reached[NET_MAX] = {false};
+    int n = 0;
+    for (int i = 0; i < world_size(&g->world); i++) {
+        const Tile *t = &g->world.tiles[i];
+        if (t->owner == f && t->building && BUILDINGS[t->building].trade_capacity && !t->paused && p->net_of[i] >= 0) reached[p->net_of[i]] = true;
+    }
+    for (int s = 0; s < p->site_count; s++)
+        if (reached[p->site_net[s]]) sites[n++] = s;
+    return n;
+}
+
+/* An instant trade: the unit moves the price first, then is paid for at
+ * the new price, with haste's cost on top. A sale never pays more than a
+ * purchase at the same price, so buying and selling back always loses. */
+static int instant_price(const Game *g, Market *m, int r, bool buy) {
+    nudge(m, r, buy ? 1 : -1, 1);
+    int price = trade_price(m, r);
+    if (buy) return (int)ceil(price * (1 + MARKET_HASTE));
+    double tax = player_c(g)->member ? LAW_TAX_RATE[g->laws[LAW_TAX]] : 0;
+    return (int)floor(price * (1 - MARKET_HASTE) * (1 - tax));
+}
+
+int trade_total(const Game *g, int r, int units, bool buy) {
+    Market m = g->market;
+    int total = 0;
+    for (int k = 0; k < units; k++) total += instant_price(g, &m, r, buy);
+    return total;
+}
+
+const char *can_trade(const Game *g, int r, int units, bool buy) {
+    if (!res_traded(r)) return "Not traded";
+    if (units <= 0) return "Nothing to trade";
+    static Production p;
+    static int sites[SITE_MAX];
+    int f = g->player;
+    int n = depot_sites(g, f, &p, sites);
+    if (!n) return "Needs a working trade depot";
+    if (buy) {
+        double room = 0;
+        for (int k = 0; k < n; k++) room += fmax(0, STORAGE_CAP - g->world.tiles[p.site_first[sites[k]]].stock[r]);
+        if (room < units - EPS) return say("Room for only %d in your depots' stores", (int)floor(room + 1e-6));
+        double cost = trade_total(g, r, units, true);
+        if (wealth(player_c(g)) < cost - EPS) return say("Costs %d credits, you have %d", (int)ceil(cost - 1e-6), player_c(g)->credits);
+        return NULL;
+    }
+    double held = 0;
+    for (int i = 0; i < world_size(&g->world); i++) {
+        int s = p.site_of[i];
+        if (s < 0 || g->world.tiles[i].owner != f) continue;
+        for (int k = 0; k < n; k++)
+            if (sites[k] == s) held += g->world.tiles[i].stock[r];
+    }
+    if (held < units - EPS) return say("Your depots reach only %d", (int)floor(held + 1e-6));
+    return NULL;
+}
+
+const char *do_trade(Game *g, int r, int units, bool buy) {
+    const char *why = can_trade(g, r, units, buy);
+    if (why) return why;
+    static Production p;
+    static int sites[SITE_MAX];
+    int f = g->player;
+    Faction *h = player(g);
+    int n = depot_sites(g, f, &p, sites);
+    /* Counted in the quarter's report with the orders' trades. */
+    TradeLine *line = buy ? &g->ledger[f].bought[r] : &g->ledger[f].sold[r];
+    for (int u = 0; u < units; u++) {
+        if (buy) {
+            /* Into the emptiest store first. */
+            int best = -1;
+            for (int k = 0; k < n; k++) {
+                const Tile *t = &g->world.tiles[p.site_first[sites[k]]];
+                if (t->stock[r] <= STORAGE_CAP - 1 + EPS && (best < 0 || t->stock[r] < g->world.tiles[best].stock[r])) best = p.site_first[sites[k]];
+            }
+            if (best < 0) break;
+            g->world.tiles[best].stock[r] = snap(g->world.tiles[best].stock[r] + 1);
+            int pay = instant_price(g, &g->market, r, true);
+            earn(h, -pay);
+            line->amount -= 1, line->credits -= pay;
+        } else {
+            /* From the fullest store first. */
+            int best = -1;
+            for (int i = 0; i < world_size(&g->world); i++) {
+                int s = p.site_of[i];
+                if (s < 0 || g->world.tiles[i].owner != f || g->world.tiles[i].stock[r] <= EPS) continue;
+                bool ok = false;
+                for (int k = 0; k < n; k++) ok |= sites[k] == s;
+                if (ok && (best < 0 || g->world.tiles[i].stock[r] > g->world.tiles[best].stock[r])) best = i;
+            }
+            if (best < 0) break;
+            double left = 1;
+            /* A unit may be spread over several stores. */
+            while (left > EPS && best >= 0) {
+                double q = fmin(left, g->world.tiles[best].stock[r]);
+                g->world.tiles[best].stock[r] = snap(g->world.tiles[best].stock[r] - q);
+                left -= q;
+                if (left <= EPS) break;
+                best = -1;
+                for (int i = 0; i < world_size(&g->world); i++) {
+                    int s = p.site_of[i];
+                    if (s < 0 || g->world.tiles[i].owner != f || g->world.tiles[i].stock[r] <= EPS) continue;
+                    for (int k = 0; k < n; k++)
+                        if (sites[k] == s) best = i;
+                }
+            }
+            int get = instant_price(g, &g->market, r, false);
+            earn(h, get);
+            line->amount += 1, line->credits += get;
+        }
+    }
+    return NULL;
+}
+
+/* --- The day's work ---------------------------------------------------------------------- */
 
 static void blank_report(const Game *g, int f, SeasonReport *rep) {
     const Faction *h = &g->factions[f];
@@ -589,135 +816,96 @@ static void reason(SeasonReport *rep, const char *fmt, ...) {
     va_end(ap);
 }
 
-/* The rest of a faction's season after the market's selling: leftovers are
- * stored at each site, then the population moves. */
-static void finish_season(Game *g, Production *p, SeasonReport *rep) {
+/* The rest of a faction's day after the market's selling: leftovers are
+ * stored at each site (up to the cap, the rest wasted), and the day goes
+ * into the quarter's ledger. */
+static void finish_day(Game *g, Production *p, const Desk *buying, const Desk *selling) {
     int f = p->faction;
     Faction *h = &g->factions[f];
+    Ledger *l = &g->ledger[f];
     World *w = &g->world;
-    /* 5. Each site keeps its leftovers on its first building, up to the storage cap. */
     for (int s = 0; s < p->site_count; s++) {
         Tile *t = &w->tiles[p->site_first[s]];
         for (int r = 0; r < RES_COUNT; r++) {
-            int left = p->pools[s][r];
-            if (left <= 0 || !RESOURCES[r].storable) continue;
-            int kept = imin(left, STORAGE_CAP);
-            t->stock[r] = kept;
-            rep->wasted[r] += left - kept;
+            double left = p->pools[s][r];
+            if (left <= EPS || !RESOURCES[r].storable) continue;
+            double kept = fmin(left, STORAGE_CAP);
+            t->stock[r] = snap(kept);
+            l->wasted[r] += left - kept;
         }
     }
-    for (int k = 0; k < p->net_count && rep->freight_count < REPORT_FREIGHT; k++) {
-        if (!p->nets[k].roads) continue;
-        rep->freight[rep->freight_count].roads = p->nets[k].roads;
-        rep->freight[rep->freight_count].used = p->nets[k].freight_used;
-        rep->freight[rep->freight_count].capacity = p->nets[k].capacity;
-        rep->freight_count++;
+    for (int r = 0; r < RES_COUNT; r++) {
+        l->produced[r] += p->produced[r];
+        l->consumed[r] += p->consumed[r];
+        l->bought[r].amount += buying->ledger[r].amount;
+        l->bought[r].credits += buying->ledger[r].credits;
+        l->sold[r].amount += selling->ledger[r].amount;
+        l->sold[r].credits += selling->ledger[r].credits;
     }
-
-    /* 6. Population: mood, births, departures and survivor pods. */
-    int pop = h->population;
-    int homes = housing(g, f);
-    int shortfall = p->food_needed - p->food_eaten;
-    int target = COL_MOOD_BASE;
-    if (p->food_needed > 0 && shortfall > 0) {
-        int hit = (int)js_round((double)COL_MOOD_HUNGRY * shortfall / p->food_needed);
-        target -= hit;
-        reason(rep, "hungry " MINUS "%d", hit);
-    } else {
-        target += COL_MOOD_FED;
-        reason(rep, "well fed +%d", COL_MOOD_FED);
-    }
-    if (pop > homes) {
-        target -= COL_MOOD_CROWDED;
-        reason(rep, "crowded " MINUS "%d", COL_MOOD_CROWDED);
-    }
-    if (pop > 0 && (double)(p->colonist_workers - imax(0, p->employed)) / pop > COL_IDLE_SHARE) {
-        target -= COL_MOOD_IDLE;
-        reason(rep, "not enough work " MINUS "%d", COL_MOOD_IDLE);
-    }
-    int fear = f == g->player ? touched_mood(g) : 0;
-    if (fear) {
-        target -= fear;
-        reason(rep, "fear of the Touched " MINUS "%d", fear);
-    }
-    HouseEffects fx;
-    house_effects(g, f, &fx);
-    if (fx.mood) {
-        const Person *lead = head_of(g, f);
-        target += fx.mood;
-        reason(rep, "%s's manner %s%d", lead ? lead->name : "The head", fx.mood > 0 ? "+" : MINUS, abs(fx.mood));
-    }
-    int mood = (int)js_round(h->mood + (target - h->mood) / 2.0);
-    h->mood = imin(100, imax(0, mood));
-
-    int left = 0;
-    if (shortfall > 0) left += (int)ceil(shortfall / COL_FOOD_EACH * COL_STARVE_LOSS);
-    if (h->mood < COL_LEAVE_MOOD) left += 1;
-    left = imin(left, pop);
-    int born = 0;
-    if (shortfall == 0 && h->mood >= COL_GROWTH_MOOD && pop > 0 && pop < homes) {
-        born = imin(homes - pop, imax(1, (int)floor(pop * COL_GROWTH_RATE)));
-    }
-    int arrived = game_rand(g) < COL_POD_CHANCE ? COL_POD_SIZE : 0;
-    h->population = pop - left + born + arrived;
-    rep->colonists.after = h->population;
-    rep->colonists.born = born;
-    rep->colonists.arrived = arrived;
-    rep->colonists.left = left;
-    rep->colonists.food_needed = p->food_needed;
-    rep->colonists.food_eaten = p->food_eaten;
-    rep->colonists.workers = p->workers;
-    rep->colonists.employed = p->employed;
-    rep->colonists.striking = p->striking;
-    rep->colonists.mood = h->mood;
-    h->pollution += rep->pollution;
-    h->last_pollution = rep->pollution;
+    l->food_needed += p->food_needed;
+    l->food_eaten += p->food_eaten;
+    l->pollution += p->pollution;
+    l->days++;
+    /* What the other houses know of its hands, for deals. */
+    h->idle = imax(0, p->workers - p->employed);
+    h->short_handed = false;
+    for (int s = 0; s < p->stop_count; s++) h->short_handed |= strstr(p->stops[s].reason, "crew") != NULL;
 }
 
-/* Every house's season on the one market: buy orders are filled (the houses
- * taking turns, a unit at a time), every house works, sell orders are filled,
- * then each house stores its leftovers and its population moves. Last,
- * prices drift toward the balance set by what the houses made and used. */
-static void house_seasons(Game *g, SeasonReport *reports) {
-    int fids[FACTION_MAX], nd = 0;
-    /* The Weave keeps no colony. */
-    if (!weave_campaign(g)) fids[nd++] = g->player;
+/* The houses with a colony: yours first (the Weave keeps none). */
+static int colony_factions(const Game *g, int *fids) {
+    int nd = 0;
+    if (!weave_campaign(g) && !g->factions[g->player].gone) fids[nd++] = g->player;
     for (int f = 0; f < g->faction_count; f++) {
         if (f != g->player && g->factions[f].used && !g->factions[f].gone) fids[nd++] = f;
     }
+    return nd;
+}
+
+/* Every house's day on the one market: buy orders are filled (the houses
+ * taking turns, a lot at a time), every house works, sell orders are
+ * filled, then each house stores its leftovers. Last, prices drift toward
+ * the balance set by what the houses made and used. */
+void economy_day(Game *g) {
+    int fids[FACTION_MAX];
+    int nd = colony_factions(g, fids);
     if (!nd) return;
+    double s = day_share(g);
     Desk *buying = calloc(nd, sizeof(Desk));
     Desk *selling = calloc(nd, sizeof(Desk));
     Production *work = malloc(sizeof(Production) * nd);
-    for (int k = 0; k < nd; k++) buying_desk(g, fids[k], &buying[k]);
-    deliver(g, &buying[0], false, &reports[0]);
-    round_robin(g, buying, nd, true, buy_one);
+    static int own[FACTION_MAX][MAP_MAX_TILES];
+    int owned[FACTION_MAX] = {0}, slot[FACTION_MAX];
+    for (int f = 0; f < FACTION_MAX; f++) slot[f] = -1;
+    for (int k = 0; k < nd; k++) slot[fids[k]] = k;
+    for (int i = 0; i < world_size(&g->world); i++) {
+        int o = g->world.tiles[i].owner;
+        if (o >= 0 && o < FACTION_MAX && slot[o] >= 0) own[slot[o]][owned[slot[o]]++] = i;
+    }
+    for (int k = 0; k < nd; k++) buying_desk(g, fids[k], &buying[k], s, own[k], owned[k]);
+    bool contracts = fids[0] == g->player;
+    if (contracts) deliver(g, &buying[0], false, s, false);
+    round_robin(g, buying, nd, true, buy_one, s);
     for (int k = 0; k < nd; k++) {
         int f = fids[k];
         Production *p = &work[k];
-        SeasonReport *rep = &reports[k];
-        produce(g, f, p);
-        for (int s = 0; s < p->stop_count && rep->stopped_count < REPORT_STOPS; s++) rep->stopped[rep->stopped_count++] = p->stops[s];
-        memcpy(rep->produced, p->produced, sizeof rep->produced);
-        memcpy(rep->consumed, p->consumed, sizeof rep->consumed);
-        rep->pollution = p->pollution;
-        for (int i = 0; i < world_size(&g->world); i++) {
-            if (g->world.tiles[i].owner == f) memset(g->world.tiles[i].stock, 0, sizeof g->world.tiles[i].stock);
-        }
-        /* What the depots already moved this season, buying, they can't move again. */
+        produce_of(g, f, p, s, own[k], owned[k]);
+        for (int o = 0; o < owned[k]; o++) memset(g->world.tiles[own[k][o]].stock, 0, sizeof g->world.tiles[0].stock);
+        /* What the depots already moved today, buying, they can't move again. */
         Desk *d = &selling[k];
         d->f = f;
         d->p = p;
         for (int j = 0; j < p->depot_count; j++) {
-            int tile = p->depots[j].tile, used = 0;
+            int tile = p->depots[j].tile;
+            double used = 0;
             for (int b = 0; b < buying[k].dock_count; b++) {
                 if (buying[k].docks[b].tile != tile) continue;
                 Recipe rc;
                 recipe_at(g, tile, &rc);
-                used = rc.trade_capacity - buying[k].docks[b].capacity;
+                used = rc.trade_capacity * s - buying[k].docks[b].capacity;
             }
             d->docks[d->dock_count].tile = tile;
-            d->docks[d->dock_count].capacity = imax(0, p->depots[j].capacity - used);
+            d->docks[d->dock_count].capacity = fmax(0, p->depots[j].capacity - used);
             d->dock_count++;
         }
         for (int r = 0; r < RES_COUNT; r++) {
@@ -725,28 +913,113 @@ static void house_seasons(Game *g, SeasonReport *reports) {
             for (int n = 0; n < p->net_count; n++) d->held[r] += net_total(p, n, r);
         }
     }
-    deliver(g, &selling[0], true, &reports[0]);
-    end_contracts(g);
-    round_robin(g, selling, nd, false, sell_one);
-    int made[RES_COUNT] = {0}, used[RES_COUNT] = {0};
+    if (contracts) deliver(g, &selling[0], true, s, false);
+    round_robin(g, selling, nd, false, sell_one, s);
+    double made[RES_COUNT] = {0}, used[RES_COUNT] = {0};
     for (int k = 0; k < nd; k++) {
         for (int r = 0; r < RES_COUNT; r++) {
-            reports[k].bought[r] = buying[k].ledger[r];
-            reports[k].sold[r] = selling[k].ledger[r];
             made[r] += work[k].produced[r];
             used[r] += work[k].consumed[r];
         }
-        finish_season(g, &work[k], &reports[k]);
-        /* What the other houses know of its hands, for deals. */
-        Faction *h = &g->factions[fids[k]];
-        h->idle = imax(0, work[k].workers - work[k].employed);
-        h->short_handed = false;
-        for (int s = 0; s < work[k].stop_count; s++) h->short_handed |= strstr(work[k].stops[s].reason, "crew") != NULL;
+        finish_day(g, &work[k], &buying[k], &selling[k]);
     }
-    settle_prices(&g->market, made, used);
+    drift_prices(g, made, used, s);
     free(buying);
     free(selling);
     free(work);
+}
+
+/* The quarter's end for every house with a colony: its ledger becomes its
+ * report, and its population moves: mood, births, departures and survivor
+ * pods, from how well it ate over the quarter. */
+static void colonies_quarter(Game *g, SeasonReport *reports) {
+    int fids[FACTION_MAX];
+    int nd = colony_factions(g, fids);
+    static Production p;
+    for (int k = 0; k < nd; k++) {
+        int f = fids[k];
+        Faction *h = &g->factions[f];
+        Ledger *l = &g->ledger[f];
+        SeasonReport *rep = &reports[k];
+        for (int r = 0; r < RES_COUNT; r++) {
+            rep->produced[r] = whole(l->produced[r]);
+            rep->consumed[r] = whole(l->consumed[r]);
+            rep->wasted[r] = whole(l->wasted[r]);
+            rep->bought[r] = l->bought[r];
+            rep->sold[r] = l->sold[r];
+        }
+        rep->pollution = whole(l->pollution);
+        /* How things stand today: what has stopped, how full the roads are. */
+        produce(g, f, &p, day_share(g));
+        for (int s = 0; s < p.stop_count && rep->stopped_count < REPORT_STOPS; s++) rep->stopped[rep->stopped_count++] = p.stops[s];
+        for (int n = 0; n < p.net_count && rep->freight_count < REPORT_FREIGHT; n++) {
+            if (!p.nets[n].roads) continue;
+            rep->freight[rep->freight_count].roads = p.nets[n].roads;
+            rep->freight[rep->freight_count].used = (int)js_round(p.nets[n].freight_used / p.scale);
+            rep->freight[rep->freight_count].capacity = (int)js_round(p.nets[n].capacity / p.scale);
+            rep->freight_count++;
+        }
+
+        int pop = h->population;
+        int homes = housing(g, f);
+        double needed = l->food_needed, eaten = l->food_eaten;
+        double shortfall = needed - eaten > 0.5 ? needed - eaten : 0;
+        int target = COL_MOOD_BASE;
+        if (needed > 0 && shortfall > 0) {
+            int hit = (int)js_round(COL_MOOD_HUNGRY * shortfall / needed);
+            target -= hit;
+            reason(rep, "hungry " MINUS "%d", hit);
+        } else {
+            target += COL_MOOD_FED;
+            reason(rep, "well fed +%d", COL_MOOD_FED);
+        }
+        if (pop > homes) {
+            target -= COL_MOOD_CROWDED;
+            reason(rep, "crowded " MINUS "%d", COL_MOOD_CROWDED);
+        }
+        if (pop > 0 && (double)(p.colonist_workers - imax(0, p.employed)) / pop > COL_IDLE_SHARE) {
+            target -= COL_MOOD_IDLE;
+            reason(rep, "not enough work " MINUS "%d", COL_MOOD_IDLE);
+        }
+        int fear = f == g->player ? touched_mood(g) : 0;
+        if (fear) {
+            target -= fear;
+            reason(rep, "fear of the Touched " MINUS "%d", fear);
+        }
+        HouseEffects fx;
+        house_effects(g, f, &fx);
+        if (fx.mood) {
+            const Person *lead = head_of(g, f);
+            target += fx.mood;
+            reason(rep, "%s's manner %s%d", lead ? lead->name : "The head", fx.mood > 0 ? "+" : MINUS, abs(fx.mood));
+        }
+        int mood = (int)js_round(h->mood + (target - h->mood) / 2.0);
+        h->mood = imin(100, imax(0, mood));
+
+        int left = 0;
+        if (shortfall > 0) left += (int)ceil(shortfall / COL_FOOD_EACH * COL_STARVE_LOSS);
+        if (h->mood < COL_LEAVE_MOOD) left += 1;
+        left = imin(left, pop);
+        int born = 0;
+        if (shortfall == 0 && h->mood >= COL_GROWTH_MOOD && pop > 0 && pop < homes) {
+            born = imin(homes - pop, imax(1, (int)floor(pop * COL_GROWTH_RATE)));
+        }
+        int arrived = game_rand(g) < COL_POD_CHANCE ? COL_POD_SIZE : 0;
+        h->population = pop - left + born + arrived;
+        rep->colonists.after = h->population;
+        rep->colonists.born = born;
+        rep->colonists.arrived = arrived;
+        rep->colonists.left = left;
+        rep->colonists.food_needed = (int)ceil(needed - 1e-6);
+        rep->colonists.food_eaten = whole(eaten);
+        rep->colonists.workers = p.workers;
+        rep->colonists.employed = p.employed;
+        rep->colonists.striking = p.striking;
+        rep->colonists.mood = h->mood;
+        h->pollution += rep->pollution;
+        h->last_pollution = rep->pollution;
+        memset(l, 0, sizeof *l);
+    }
 }
 
 void newcomer_season(Game *g) {
@@ -756,7 +1029,8 @@ void newcomer_season(Game *g) {
     int k = 0;
     for (int f = 0; f < g->faction_count; f++)
         if (f != g->player && g->factions[f].used && !g->factions[f].gone) blank_report(g, f, &reports[k++]);
-    house_seasons(g, reports);
+    memset(g->market.spent, 0, sizeof g->market.spent);
+    colonies_quarter(g, reports);
     for (int f = 0; f < g->faction_count; f++) g->factions[f].built_count = 0;
     free(reports);
 }
@@ -768,26 +1042,27 @@ static void end_quarter(Game *g) {
     for (int f = 0; f < g->faction_count; f++)
         if (g->factions[f].used && g->factions[f].ai && !g->factions[f].gone) ai_moves(g, f);
     SeasonReport *reports = calloc(FACTION_MAX, sizeof(SeasonReport));
-    int before[RES_COUNT];
-    for (int r = 0; r < RES_COUNT; r++) before[r] = trade_price(&g->market, r);
     /* The player's report is the first. */
     int k = 0;
     blank_report(g, g->player, &reports[k++]);
     for (int f = 0; f < g->faction_count; f++) {
         if (f != g->player && g->factions[f].used && !g->factions[f].gone) blank_report(g, f, &reports[k++]);
     }
-    /* Wars drive up demand for alloy and parts. */
+    /* Wars drive up demand for alloy and parts, over the coming quarter. */
+    memset(g->market.spent, 0, sizeof g->market.spent);
     bool war = false;
     for (int k = 0; k < WAR_MAX; k++) war |= g->wars[k].on;
     if (war) {
         g->market.spent[RES_ALLOY] += (int)js_round(RESOURCES[RES_ALLOY].volume * WAR_DEMAND);
         g->market.spent[RES_PARTS] += (int)js_round(RESOURCES[RES_PARTS].volume * WAR_DEMAND);
     }
-    house_seasons(g, reports);
+    colonies_quarter(g, reports);
     SeasonReport *rep = &reports[0];
+    settle_contracts(g, rep);
     for (int r = 0; r < RES_COUNT; r++) {
         rep->price[r] = trade_price(&g->market, r);
-        rep->price_change[r] = rep->price[r] - before[r];
+        rep->price_change[r] = rep->price[r] - g->market.quarter_price[r];
+        g->market.quarter_price[r] = rep->price[r];
     }
     rep->credits_after = player(g)->credits;
     g->turn += 1;
@@ -813,6 +1088,7 @@ static void end_quarter(Game *g) {
 
 bool advance_day(Game *g) {
     if (g->over) return false;
+    economy_day(g);
     g->day++;
     Date d = date_of(g->day);
     if (d.mday != 1 || d.month % 3) return false;

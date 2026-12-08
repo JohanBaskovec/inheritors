@@ -350,7 +350,7 @@ static bool for_sale(int r) { return r == RES_ALLOY || r == RES_PARTS || r == RE
 /* Where its roads would run full this season: rail on them, and a depot for goods stranded behind them. */
 static void freight_step(Game *g, int f) {
     static Production p;
-    produce(g, f, &p);
+    produce(g, f, &p, 1.0);
     for (int k = 0; k < p.net_count; k++) {
         const Net *net = &p.nets[k];
         if (!net->roads || net->freight_used < net->capacity) continue;

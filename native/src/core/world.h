@@ -22,7 +22,7 @@ typedef struct {
     uint8_t surveyed; /* one bit per faction */
     uint8_t explored; /* one bit per faction: seen at least once */
     /* Goods stored here: each site keeps its leftovers on its first building. */
-    int32_t stock[RES_COUNT];
+    double stock[RES_COUNT]; /* fractional: goods arrive a day at a time */
 } Tile;
 
 typedef struct {

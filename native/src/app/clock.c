@@ -93,7 +93,6 @@ void app_day(App *a) {
     if (quarter) memcpy(a->before, g, sizeof *g);
     a->undo_count = 0;
     if (advance_day(g)) quarter_passed(a, a->before);
-    else if (quarter) app_refresh(a);
     a->dirty = true;
 }
 
@@ -111,6 +110,8 @@ bool app_clock(App *a, Uint64 now) {
     }
     /* Fallen behind: carry on from now rather than rush to catch up. */
     if (now >= a->day_due) a->day_due = now + (Uint64)DAY_MS[a->speed];
+    /* Stores and prices move every day: the screen follows, once a frame. */
+    if (days) app_refresh(a);
     return days > 0;
 }
 

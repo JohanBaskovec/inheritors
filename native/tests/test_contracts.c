@@ -120,7 +120,7 @@ static void test_deliveries(void) {
     Forecast fc;
     static Game scratch;
     forecast(&g, &fc, &scratch);
-    CHECK(fc.bought[RES_FOOD].amount == -6 && fc.bought[RES_FOOD].credits == -60, "forecast buys %d for %d", fc.bought[RES_FOOD].amount, fc.bought[RES_FOOD].credits);
+    CHECK(fabs(fc.bought[RES_FOOD].amount + 6) < 1e-6 && fabs(fc.bought[RES_FOOD].credits + 60) < 1e-6, "forecast buys %f for %f", fc.bought[RES_FOOD].amount, fc.bought[RES_FOOD].credits);
     shift = opinion_shift(house);
     l = &g.report.contracts[0];
     CHECK(g.report.contract_count == 1 && l->moved == 6 && l->credits == -60, "bought %d for %d", l->moved, l->credits);

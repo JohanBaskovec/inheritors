@@ -158,7 +158,7 @@ static void test_harvest(void) {
     g.weave.regard[you] = WEAVE_HARVEST_MIN - 1;
     CHECK(harvest_blocked(&g, i) != NULL, "it withholds its growth");
     static Production p;
-    produce(&g, you, &p);
+    produce(&g, you, &p, 1.0);
     CHECK(p.state[i] == ST_STOPPED, "the harvester stands idle");
 }
 

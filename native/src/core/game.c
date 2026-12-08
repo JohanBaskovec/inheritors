@@ -28,6 +28,12 @@ void date_text(int day, char *out, size_t n) {
     snprintf(out, n, "%d %s, year %d", d.mday, MONTH_NAMES[d.month], d.year);
 }
 
+double day_share(const Game *g) {
+    Date d = date_of(g->day);
+    int q = (d.year - 1) * 4 + d.month / 3;
+    return 1.0 / (quarter_day(q + 1) - quarter_day(q));
+}
+
 void quarter_text(int turn, char *out, size_t n) {
     if (turn < 0) turn = 0;
     snprintf(out, n, "%s to %s, year %d", MONTH_NAMES[turn % 4 * 3], MONTH_NAMES[turn % 4 * 3 + 2], year_of(turn));
@@ -414,11 +420,13 @@ void recipe_for(const Game *g, int index, int building, int tier, int owner, Rec
     if (draws_on_ground(building) && tile->rich == RICH_POOR) richness = RICH_POOR_FACTOR;
     if (draws_on_ground(building) && tile->rich == RICH_RICH) richness = RICH_RICH_FACTOR;
     int rare = def->deposit ? rare_good(g, index) : -1;
+    bool ground_matters = building == B_GENERATOR || building == B_HYDROPONICS || building == B_PURIFIER || building == B_MINE;
     for (int r = 0; r < RES_COUNT; r++) {
         int need = def->inputs[r];
         if (need) out->inputs[r] = (int)js_round(need * (r == RES_POWER ? t->power : t->output));
         int base = r == rare ? EXTRACTOR_OUTPUT : def->outputs[r];
-        int ground = base + terrain_yield(tile->terrain, building, r);
+        int ground = base + (ground_matters ? terrain_yield(tile->terrain, building, r) : 0);
+        if (ground <= 0) continue;
         int make = (int)js_round((ground > 0 ? ground : 0) * richness);
         if (make) out->outputs[r] = (int)js_round(make * t->output);
     }
@@ -463,10 +471,12 @@ int housing(const Game *g, int f) {
 }
 
 void total_stock(const Game *g, int f, int out[RES_COUNT]) {
-    memset(out, 0, sizeof(int) * RES_COUNT);
+    double sum[RES_COUNT] = {0};
     for (int i = 0; i < world_size(&g->world); i++) {
         const Tile *t = &g->world.tiles[i];
         if (t->owner != f) continue;
-        for (int r = 0; r < RES_COUNT; r++) out[r] += t->stock[r];
+        for (int r = 0; r < RES_COUNT; r++) sum[r] += t->stock[r];
     }
+    /* Whole units only: fractions still arriving don't count yet. */
+    for (int r = 0; r < RES_COUNT; r++) out[r] = (int)floor(sum[r] + 1e-6);
 }

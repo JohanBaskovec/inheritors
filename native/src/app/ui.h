@@ -67,7 +67,7 @@ void ui_free(Ui *ui);
 
 /* Building a frame. */
 void ui_begin(Ui *ui, int width, int height);
-Clay_String ui_str(Ui *ui, const char *fmt, ...);
+Clay_String ui_str(Ui *ui, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 Clay_RenderCommandArray ui_end(Ui *ui);
 void ui_draw(Ui *ui, Clay_RenderCommandArray cmds);
 

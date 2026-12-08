@@ -159,8 +159,7 @@ static void top_bar(App *a, int top) {
         }
         int homes = housing(g, g->player);
         int food = fc->stock_now[RES_FOOD], food_net = fc->net[RES_FOOD];
-        int power = 0;
-        for (int k = 0; k < fc->p.net_count; k++) power += fc->p.nets[k].power;
+        int power = fc->power;
         /* Two rows of figures on a narrow screen, one on a wide one. */
         bool narrow = a->width < 560 * ui->scale;
         for (int line = 0; line < (narrow ? 2 : 1); line++)
@@ -259,11 +258,11 @@ static void building_card(App *a, int i) {
     if (def->upgradable) text(ui, ui_str(ui, "%s tier", TIERS[t->tier].name), FONT_SMALL, COLOR_MUTED);
     if (t->owner == g->player) {
         if (p->state[i] == ST_STOPPED && p->stop_of[i] >= 0)
-            text(ui, ui_str(ui, "Will stop this quarter: %s", p->stops[p->stop_of[i]].reason), FONT_BOLD, COLOR_BAD);
+            text(ui, ui_str(ui, "Stopped: %s", p->stops[p->stop_of[i]].reason), FONT_BOLD, COLOR_BAD);
         else if (p->state[i] == ST_PAUSED)
             text(ui, CLAY_STRING("Paused: no crew, no inputs, makes nothing"), FONT_BODY, COLOR_MUTED);
         else if (p->state[i] == ST_RUNNING && !def->housing && !(t->building == B_OUTPOST))
-            text(ui, CLAY_STRING("Running this quarter"), FONT_BODY, COLOR_GOOD);
+            text(ui, CLAY_STRING("Running"), FONT_BODY, COLOR_GOOD);
     }
     /* Needs and makes. */
     char needs[160], makes[160];
@@ -295,20 +294,21 @@ static void building_card(App *a, int i) {
     /* Its network. */
     if (t->owner == g->player && p->net_of[i] >= 0) {
         const Net *net = &p->nets[p->net_of[i]];
-        int made = net->made[RES_POWER], used = net->used[RES_POWER];
-        text(ui, ui_str(ui, "Network power: %d spare (%d made, %d used) per quarter", net->power, made, used), FONT_SMALL, COLOR_MUTED);
-        int stored[RES_COUNT] = {0};
-        for (int s = net->first_site; s < net->first_site + net->site_count; s++)
-            for (int r = 0; r < RES_COUNT; r++)
-                if (RESOURCES[r].storable) stored[r] += g->world.tiles[p->site_first[s]].stock[r];
-        /* What is stored now, not after the season. */
-        int now[RES_COUNT] = {0};
+        /* Today's work, as a quarter at that rate. */
+        double q = 1 / p->scale;
+        int made = (int)js_round(net->made[RES_POWER] * q), used = (int)js_round(net->used[RES_POWER] * q);
+        text(ui, ui_str(ui, "Network power: %d spare (%d made, %d used) per quarter", (int)floor(net->power * q + 1e-6), made, used), FONT_SMALL, COLOR_MUTED);
+        /* What is stored now. */
+        double held[RES_COUNT] = {0};
         for (int j = 0; j < world_size(&g->world); j++)
             if (p->net_of[j] == p->net_of[i])
-                for (int r = 0; r < RES_COUNT; r++) now[r] += g->world.tiles[j].stock[r];
-        (void)stored;
+                for (int r = 0; r < RES_COUNT; r++) held[r] += g->world.tiles[j].stock[r];
+        int now[RES_COUNT];
+        for (int r = 0; r < RES_COUNT; r++) now[r] = (int)floor(held[r] + 1e-6);
         if (amounts(buf, sizeof buf, now, true)) text(ui, ui_str(ui, "Stored in this network: %s", buf), FONT_SMALL, COLOR_MUTED);
-        if (net->roads) text(ui, ui_str(ui, "Roads carry %d of %d goods this quarter", net->freight_used, net->capacity), FONT_SMALL, COLOR_MUTED);
+        if (net->roads)
+            text(ui, ui_str(ui, "Roads carry %d of %d goods a quarter at today's rate", (int)js_round(net->freight_used * q), (int)js_round(net->capacity * q)), FONT_SMALL,
+                 COLOR_MUTED);
     }
     if (t->owner != g->player) return;
     CLAY({.layout = {.childGap = ui_px(ui, 8), .padding = {0, 0, ui_px(ui, 4), 0}}}) {
@@ -362,7 +362,9 @@ static void build_option(App *a, int i, int b) {
         }
         for (int r = 0; r < RES_COUNT; r++) {
             if (!rc.inputs[r]) continue;
-            int have = spare_near(g, p, i, r);
+            /* Spare power at today's rate for a quarter; goods in store nearby. */
+            double near = spare_near(g, p, i, r);
+            int have = (int)floor((r == RES_POWER ? near / p->scale : near) + 1e-6);
             bool lack = have < rc.inputs[r];
             short_any |= lack;
             text(ui, ui_str(ui, "Uses %d %s per quarter (%d available%s)", rc.inputs[r], RESOURCES[r].lower, have, lack ? "!" : ""), FONT_SMALL,
@@ -541,12 +543,13 @@ static void industry(App *a, float max_h) {
     Forecast *fc = a->fc;
     const Production *p = &fc->p;
     SHEET_BEGIN(a, "Industry", max_h) {
-        text(ui, CLAY_STRING("This quarter"), FONT_TITLE, COLOR_TEXT);
-        text(ui, CLAY_STRING("What will happen if you end the turn now, before trade."), FONT_SMALL, COLOR_MUTED);
+        text(ui, CLAY_STRING("Today's work"), FONT_TITLE, COLOR_TEXT);
+        text(ui, CLAY_STRING("Work goes on every day. Figures are a quarter at today's rates, before trade."), FONT_SMALL, COLOR_MUTED);
         row2(ui, CLAY_STRING("Workers"), ui_str(ui, "%d of %d at work, %d free", p->employed, p->workers, fc->idle), COLOR_TEXT);
         if (p->striking) text(ui, CLAY_STRING("Your colonists are striking: only three in four will work."), FONT_BODY, COLOR_BAD);
-        row2(ui, CLAY_STRING("Food"), ui_str(ui, "%d needed, %d eaten", p->food_needed, p->food_eaten), p->food_eaten < p->food_needed ? COLOR_BAD : COLOR_TEXT);
-        row2(ui, CLAY_STRING("Pollution"), ui_str(ui, "%d this quarter", p->pollution), COLOR_TEXT);
+        int needed = (int)ceil(p->food_needed / p->scale - 1e-6), eaten = (int)js_round(p->food_eaten / p->scale);
+        row2(ui, CLAY_STRING("Food"), ui_str(ui, "%d needed, %d eaten a quarter", needed, eaten), p->food_eaten < p->food_needed - 1e-9 ? COLOR_BAD : COLOR_TEXT);
+        row2(ui, CLAY_STRING("Pollution"), ui_str(ui, "%d a quarter", (int)js_round(p->pollution / p->scale)), COLOR_TEXT);
         divider(ui);
         CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
             CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) { text(ui, CLAY_STRING("Good"), FONT_SMALL, COLOR_MUTED); }
@@ -557,7 +560,7 @@ static void industry(App *a, float max_h) {
                 }
         }
         for (int r = 0; r < RES_COUNT; r++) {
-            int made = p->produced[r], used = p->consumed[r], stock = fc->stock_now[r], net = r == RES_POWER ? made - used : fc->net[r];
+            int made = fc->made[r], used = fc->used[r], stock = fc->stock_now[r], net = r == RES_POWER ? made - used : fc->net[r];
             if (!made && !used && !stock) continue;
             CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
                 CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) { text(ui, ui_str(ui, "%s", RESOURCES[r].name), FONT_BODY, COLOR_TEXT); }
@@ -616,10 +619,32 @@ static void stepper(App *a, const char *label, const char *value, int res, int b
     }
 }
 
+/* Buying and selling at once, at the moving price. */
+static void trade_now(App *a, int r) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    static const int LOTS[2] = {1, 10};
+    text(ui, CLAY_STRING("Trade now"), FONT_BOLD, COLOR_AMBER);
+    const char *why = NULL;
+    for (int buy = 1; buy >= 0; buy--)
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+            for (int k = 0; k < 2; k++) {
+                int n = LOTS[k];
+                const char *e = can_trade(g, r, n, buy);
+                if (e && k == 0 && !why) why = ui_str(ui, "%s", e).chars;
+                button(a, ui_str(ui, "%s %d (%d cr)", buy ? "Buy" : "Sell", n, trade_total(g, r, n, buy)), A_TRADE, TRADE_ARG(r, buy, n), !e, buy ? BTN_NORMAL : BTN_PRIMARY);
+            }
+        }
+    if (why) text(ui, ui_str(ui, "%s", why), FONT_SMALL, COLOR_MUTED);
+    else text(ui, CLAY_STRING("Through your trade depots, at once. Every unit moves the price."), FONT_SMALL, COLOR_MUTED);
+}
+
 static void order_editor(App *a, int r) {
     Ui *ui = &a->ui;
     Game *g = a->game;
     const MarketOrder *o = &player(g)->orders[r];
+    trade_now(a, r);
+    divider(ui);
     for (int buy = 0; buy < 2; buy++) {
         const OrderSide *s = buy ? &o->buy : &o->sell;
         CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
@@ -641,11 +666,11 @@ static void order_editor(App *a, int r) {
             if (s->per_season && units > s->per_season) units = s->per_season;
             preview_sale(g, g->player, r, units > 0 ? units : 0, s->limit, &sold, &credits, &after);
             text(ui,
-                 sold ? ui_str(ui, "Should sell about %d for %d credits (price to %d), if your depots can move them", sold, credits, after)
-                      : CLAY_STRING("Nothing to sell at that price this quarter"),
+                 sold ? ui_str(ui, "Sells your store above what you keep as it comes in: about %d now for %d credits (price to %d), if your depots can move them", sold, credits, after)
+                      : CLAY_STRING("Nothing to sell at that price now"),
                  FONT_SMALL, COLOR_MUTED);
-        } else if (a->fc->bought[r].amount) {
-            text(ui, ui_str(ui, "Should buy %d for %d credits at the start of the quarter", -a->fc->bought[r].amount, -a->fc->bought[r].credits),
+        } else if (js_round(a->fc->bought[r].amount)) {
+            text(ui, ui_str(ui, "Buying about %d a quarter for %d credits, a little each day", (int)js_round(-a->fc->bought[r].amount), (int)js_round(-a->fc->bought[r].credits)),
                  FONT_SMALL, COLOR_MUTED);
         }
     }
@@ -691,8 +716,8 @@ static void contract_box(App *a, const Contract *c, bool offer) {
             int made = g->has_report ? g->report.produced[c->res] : 0, used = g->has_report ? g->report.consumed[c->res] : 0;
             text(ui, ui_str(ui, "Last quarter you made %d %s and used %d; you hold %d.", made, good, used, a->fc->stock_now[c->res]), FONT_SMALL, COLOR_MUTED);
             text(ui,
-                 c->supply ? ui_str(ui, "Delivered through your trade depots after the quarter's work, before your sell orders. Each unit short costs %d credits and %s's goodwill.", penalty, h->name)
-                           : ui_str(ui, "Arrives at your trade depots at the start of the quarter, before your buy orders, in time to use. Each unit you can't take costs %d credits and goodwill.", penalty),
+                 c->supply ? ui_str(ui, "Delivered a little each day through your trade depots, after the day's work and before your sell orders; settled at the end of the quarter. Each unit short costs %d credits and %s's goodwill.", penalty, h->name)
+                           : ui_str(ui, "Arrives a little each day at your trade depots, before your buy orders, in time to use; settled at the end of the quarter. Each unit you can't take costs %d credits and goodwill.", penalty),
                  FONT_SMALL, COLOR_MUTED);
             const char *no = can_accept_offer(g, c->id);
             CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
@@ -747,7 +772,7 @@ static void market(App *a, float max_h) {
     const Market *m = &g->market;
     SHEET_BEGIN(a, "Market", max_h) {
         text(ui, CLAY_STRING("Colony market"), FONT_TITLE, COLOR_TEXT);
-        text(ui, CLAY_STRING("Depots buy before anyone works and sell after. Every unit moves the price; prices drift back between quarters."),
+        text(ui, CLAY_STRING("Trade at once, or leave standing orders: depots buy each morning and sell each evening. Every unit moves the price, and prices drift back day by day."),
              FONT_SMALL, COLOR_MUTED);
         contracts_section(a);
         divider(ui);
@@ -825,10 +850,10 @@ static void report(App *a, float max_h) {
         used[RES_POWER] = 0;
         if (amounts(buf, sizeof buf, used, true)) text(ui, ui_str(ui, "Used %s.", buf), FONT_BODY, COLOR_MUTED);
         for (int k = 0; k < RES_COUNT; k++) {
-            if (r->sold[k].amount)
-                text(ui, ui_str(ui, "Sold %d %s for %d credits.", r->sold[k].amount, RESOURCES[k].lower, r->sold[k].credits), FONT_BODY, COLOR_GOOD);
-            if (r->bought[k].amount)
-                text(ui, ui_str(ui, "Bought %d %s for %d credits.", -r->bought[k].amount, RESOURCES[k].lower, -r->bought[k].credits), FONT_BODY, COLOR_TEXT);
+            if (js_round(r->sold[k].amount))
+                text(ui, ui_str(ui, "Sold %d %s for %d credits.", (int)js_round(r->sold[k].amount), RESOURCES[k].lower, (int)js_round(r->sold[k].credits)), FONT_BODY, COLOR_GOOD);
+            if (js_round(r->bought[k].amount))
+                text(ui, ui_str(ui, "Bought %d %s for %d credits.", (int)js_round(-r->bought[k].amount), RESOURCES[k].lower, (int)js_round(-r->bought[k].credits)), FONT_BODY, COLOR_TEXT);
         }
         for (int k = 0; k < r->contract_count; k++) {
             const ContractLine *l = &r->contracts[k];
@@ -3254,6 +3279,18 @@ static void press(App *a, int action, int arg) {
         break;
     case A_MARKET_OPEN: a->market_open = a->market_open == arg ? -1 : arg; break;
     case A_ORDER: order_step(a, arg); break;
+    case A_TRADE: {
+        push_undo(a);
+        const char *e = do_trade(g, arg >> 16, arg & 0x7fff, (arg >> 15) & 1);
+        if (e) {
+            a->undo_count--;
+            snprintf(a->toast, sizeof a->toast, "%s", e);
+            break;
+        }
+        app_refresh(a);
+        app_save(a);
+        break;
+    }
     case A_MENU: a->show_menu = !a->show_menu; break;
     case A_MENU_CLOSE: a->show_menu = false; break;
     case A_NEW_GAME:

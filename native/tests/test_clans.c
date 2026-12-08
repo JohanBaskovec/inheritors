@@ -61,7 +61,7 @@ static void test_dealings(void) {
     int most = max_hire(&g, c);
     CHECK(can_hire(&g, c, most + 1) != NULL && do_hire(&g, c, most) == NULL && hired_workers(&g) == most, "hired %d", most);
     Production p;
-    produce(&g, you, &p);
+    produce(&g, you, &p, 1.0);
     CHECK(p.workers == p.colonist_workers + most, "they work: %d of %d", p.workers, p.colonist_workers);
     int stock[RES_COUNT];
     total_stock(&g, you, stock);
@@ -150,7 +150,7 @@ static void test_raids(void) {
         clan_season(&g, &rep);
         g.clans[c].opinion[you] = -100;
     }
-    CHECK(g.world.tiles[at].stock[RES_FOOD] < 100 && rep.clans_count == 0 + rep.clans_count, "raided: %d food left", g.world.tiles[at].stock[RES_FOOD]);
+    CHECK(g.world.tiles[at].stock[RES_FOOD] < 100 && rep.clans_count == 0 + rep.clans_count, "raided: %f food left", g.world.tiles[at].stock[RES_FOOD]);
     CHECK(g.clans[c].regard[you] < 0, "you think less of them");
 
     /* A computer house raided into hatred, warlike and strong, drives them out. */

@@ -358,7 +358,7 @@ static void carry_off(Game *g, int c, int f, char *what, int n) {
     static const int GOODS[] = {RES_FOOD, RES_BIOMASS, RES_MEDICINE, RES_PARTS, RES_ALLOY};
     int taken[RES_COUNT] = {0}, left = CLAN_RAID_TAKE;
     for (int j = 0; j < count && left > 0; j++) {
-        int32_t *stock = g->world.tiles[order[j]].stock;
+        double *stock = g->world.tiles[order[j]].stock;
         for (int r = 0; r < 5 && left > 0; r++) {
             int take = imin(left, stock[GOODS[r]]);
             if (take <= 0) continue;
@@ -403,7 +403,7 @@ static void clan_life(Game *g, int c, SeasonReport *rep) {
             int cost = clan_trade_cost(g);
             if (h->credits < cost * 4) continue;
             h->credits -= cost;
-            int32_t *stock = g->world.tiles[h->capital].stock;
+            double *stock = g->world.tiles[h->capital].stock;
             stock[RES_BIOMASS] += CLAN_TRADE_BIOMASS;
             stock[RES_MEDICINE] += CLAN_TRADE_MEDICINE;
             shift_clan(g, c, partners[j], CLAN_TRADE_OPINION);

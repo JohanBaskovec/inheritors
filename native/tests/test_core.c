@@ -105,26 +105,34 @@ static void test_world(void) {
     CHECK(memcmp(&copy, &w, sizeof w) == 0, "same seed, same world");
 }
 
-int main(void) {
-    test_rng();
-    test_hex();
-    test_mapgen_matches_typescript();
-    test_world();
-    test_economy();
-    test_dynasty();
-    test_rivals();
-    test_council();
-    test_war();
-    test_diplomacy();
-    test_court();
-    test_schemes();
-    test_clans();
-    test_weave();
-    test_undying();
-    test_contracts();
-    test_weaveplay();
-    test_calendar();
-    test_balance();
+/* With an argument, only the suites whose names contain it run (test_core balance). */
+int main(int argc, char **argv) {
+    static const struct {
+        const char *name;
+        void (*run)(void);
+    } suites[] = {
+        {"rng", test_rng},
+        {"hex", test_hex},
+        {"mapgen_matches_typescript", test_mapgen_matches_typescript},
+        {"world", test_world},
+        {"economy", test_economy},
+        {"dynasty", test_dynasty},
+        {"rivals", test_rivals},
+        {"council", test_council},
+        {"war", test_war},
+        {"diplomacy", test_diplomacy},
+        {"court", test_court},
+        {"schemes", test_schemes},
+        {"clans", test_clans},
+        {"weave", test_weave},
+        {"undying", test_undying},
+        {"contracts", test_contracts},
+        {"weaveplay", test_weaveplay},
+        {"calendar", test_calendar},
+        {"balance", test_balance},
+    };
+    for (size_t k = 0; k < sizeof suites / sizeof suites[0]; k++)
+        if (argc < 2 || strstr(suites[k].name, argv[1])) suites[k].run();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

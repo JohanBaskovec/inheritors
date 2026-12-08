@@ -13,7 +13,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 14
+#define SAVE_VERSION 15
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -41,8 +41,8 @@ typedef struct {
 } MarketOrder;
 
 typedef struct {
-    int amount;
-    int credits;
+    double amount;
+    double credits;
 } TradeLine;
 
 typedef struct {
@@ -63,6 +63,8 @@ typedef struct {
     int16_t amount, price, seasons, left;
     /* An offer: the turn it is withdrawn. */
     int16_t expires;
+    /* This quarter so far: due, moved and paid, a day's share at a time. */
+    double due_q, moved_q, credits_q;
 } Contract;
 
 /* How a contract went this season. */
@@ -123,6 +125,14 @@ typedef struct {
     int new_offers;
 } SeasonReport;
 
+/* A faction's quarter so far, a day at a time: what its report will say. */
+typedef struct {
+    double produced[RES_COUNT], consumed[RES_COUNT], wasted[RES_COUNT];
+    TradeLine bought[RES_COUNT], sold[RES_COUNT];
+    double food_needed, food_eaten, pollution;
+    int days;
+} Ledger;
+
 /* A faction's army: troops are colonists taken from work; drones cost parts and guard at home. */
 typedef struct {
     int troops, drones;
@@ -143,6 +153,8 @@ typedef struct {
     bool ai;
     bool gone;
     int credits;
+    /* Fractions of a credit from trading a day at a time, below one. */
+    double purse;
     int population;
     int mood; /* 0 to 100 */
     int pollution;
@@ -393,10 +405,13 @@ typedef struct {
     /* The last seasons' prices, oldest first. */
     float history[RES_COUNT][MARKET_HISTORY];
     int history_len;
-    /* What every faction made and used last season: what prices drift toward. */
-    int made[RES_COUNT], used[RES_COUNT];
-    /* Goods used up this season outside production, such as parts for upgrades. */
+    /* What every faction makes and uses, a quarter's worth, averaged over
+     * about the last quarter: what prices drift toward. */
+    double made[RES_COUNT], used[RES_COUNT];
+    /* Goods used up this quarter outside production, such as parts for upgrades. */
     int spent[RES_COUNT];
+    /* Prices when the quarter began, for its report. */
+    int quarter_price[RES_COUNT];
 } Market;
 
 /* A Vael clan and its village. Its people are Persons of its household
@@ -499,6 +514,8 @@ typedef struct {
     /* The player's last season. */
     SeasonReport report;
     bool has_report;
+    /* Every faction's quarter so far. */
+    Ledger ledger[FACTION_MAX];
 
     Person people[PEOPLE_MAX];
     int people_count;
@@ -630,15 +647,18 @@ enum { ST_NONE, ST_RUNNING, ST_PAUSED, ST_STOPPED };
 typedef struct {
     int first_site, site_count;
     int roads;
-    int capacity;
-    int power;
-    int freight_used;
-    int made[RES_COUNT], used[RES_COUNT];
+    double capacity;
+    double power;
+    double freight_used;
+    double made[RES_COUNT], used[RES_COUNT];
 } Net;
 
-/* One faction's working season: the same code runs it and forecasts it. */
+/* One faction's work for a while (a day in play, a quarter for the
+ * computer's plans): the same code runs it and forecasts it. Amounts are a
+ * quarter's recipes times `scale`. */
 typedef struct {
     int faction;
+    double scale;
     int16_t net_of[MAP_MAX_TILES];  /* network of a building or road tile, or -1 */
     int16_t site_of[MAP_MAX_TILES]; /* site of a building, or -1 */
     int net_count;
@@ -646,7 +666,7 @@ typedef struct {
     int site_count;
     int site_net[SITE_MAX];
     int site_first[SITE_MAX]; /* where the site keeps its goods */
-    int pools[SITE_MAX][RES_COUNT];
+    double pools[SITE_MAX][RES_COUNT];
     /* Each building's state, and why it stopped (index into stops). */
     uint8_t state[MAP_MAX_TILES];
     int16_t stop_of[MAP_MAX_TILES];
@@ -655,35 +675,40 @@ typedef struct {
     /* Working trade depots and how much each can move. */
     int depot_count;
     struct {
-        int tile, capacity;
+        int tile;
+        double capacity;
     } depots[DEPOT_MAX];
     int workers, colonist_workers, employed;
     bool striking;
-    int produced[RES_COUNT], consumed[RES_COUNT];
-    int pollution;
-    int food_needed, food_eaten;
+    double produced[RES_COUNT], consumed[RES_COUNT];
+    double pollution;
+    double food_needed, food_eaten;
 } Production;
 
 /* Groups the faction's buildings and roads into networks and sites. */
 void find_networks(const Game *g, int f, Production *p);
-/* The working part of a season. Reads the game and changes nothing. */
-void produce(const Game *g, int f, Production *p);
-/* How much of a good a network holds now (power: spare). */
-int net_total(const Production *p, int net, int r);
+/* The working part of a while: `scale` 1 for a quarter, day_share for a day. Reads the game and changes nothing. */
+void produce(const Game *g, int f, Production *p, double scale);
+/* How much of a good a network holds now (power: spare, at the production's scale). */
+double net_total(const Production *p, int net, int r);
+/* A day's share of the quarter it falls in. */
+double day_share(const Game *g);
 
-/* What the coming season looks like if the turn ended now. */
+/* What today looks like, and the quarter at today's rates. */
 typedef struct {
-    Production p;
+    Production p; /* today's work */
     int idle;
-    int stock_now[RES_COUNT], stock_after[RES_COUNT], net[RES_COUNT];
-    /* What buy orders bring in at the start of the season. */
+    int stock_now[RES_COUNT], stock_after[RES_COUNT];
+    /* A quarter at today's rates: change in store, made and used, spare power. */
+    int net[RES_COUNT], made[RES_COUNT], used[RES_COUNT], power;
+    /* What buy orders bring in, a quarter at today's rate. */
     TradeLine bought[RES_COUNT];
 } Forecast;
 
-/* Forecasts the player's season. `scratch` is a game-sized workspace. */
+/* Forecasts the player's day. `scratch` is a game-sized workspace. */
 void forecast(const Game *g, Forecast *out, Game *scratch);
-/* Spare power or goods in the networks a building on this hex would join. */
-int spare_near(const Game *g, const Production *p, int index, int r);
+/* Spare power or goods in the networks a building on this hex would join (power at the production's scale). */
+double spare_near(const Game *g, const Production *p, int index, int r);
 /* Goods stored by a faction across all its land. */
 void total_stock(const Game *g, int f, int out[RES_COUNT]);
 
@@ -695,7 +720,16 @@ int sell_price(const Game *g, int f, int market_price);
 int buy_price(const Game *g, int f, int market_price);
 /* A new side of an order from the screen: its limit a little either side of today's price. */
 OrderSide default_side(const Market *m, int r, bool buy);
-double balance_price(int r, int made, int used);
+double balance_price(int r, double made, double used);
+/* Credits in or out, fractions kept in the purse. */
+void earn(Faction *h, double credits);
+/* Buying or selling at once, a unit at a time at the moving price, through the player's trade depots. */
+const char *can_trade(const Game *g, int r, int units, bool buy);
+/* What so many units would cost or bring, the price moving with each. */
+int trade_total(const Game *g, int r, int units, bool buy);
+const char *do_trade(Game *g, int r, int units, bool buy);
+/* Every house's day: production, the market, and the ledgers. */
+void economy_day(Game *g);
 /* What selling up to `units` would bring if the faction sold alone, down to `limit`. */
 void preview_sale(const Game *g, int f, int r, int units, int limit, int *sold, int *credits, int *after);
 

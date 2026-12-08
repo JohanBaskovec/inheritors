@@ -6,6 +6,7 @@
 
 #include "../src/core/game.h"
 #include "../src/core/hex.h"
+#include "../src/core/util.h"
 #include "check.h"
 #include "deposit_fixtures.h"
 
@@ -112,7 +113,7 @@ static void test_chain(void) {
     int L = flat(6);
     put_building(L + 1, B_MINE, TERRAIN_ROCK);
     put_building(L + 2, B_SMELTER, TERRAIN_PLAINS);
-    produce(&g, 0, &fc.p);
+    produce(&g, 0, &fc.p, 1.0);
     CHECK(fc.p.net_count == 1 && fc.p.site_count == 1, "one network, one site: %d %d", fc.p.net_count, fc.p.site_count);
     CHECK(fc.p.state[L] == ST_RUNNING && fc.p.state[L + 1] == ST_RUNNING && fc.p.state[L + 2] == ST_RUNNING, "all run");
     CHECK(fc.p.produced[RES_ORE] == 4 && fc.p.consumed[RES_ORE] == 4 && fc.p.produced[RES_ALLOY] == 2, "ore into alloy");
@@ -121,21 +122,21 @@ static void test_chain(void) {
     CHECK(fc.p.food_needed == 4 && fc.p.food_eaten == 4, "colonists eat");
     /* Too few hands: the smelter stops and takes nothing. */
     player(&g)->population = 3;
-    produce(&g, 0, &fc.p);
+    produce(&g, 0, &fc.p, 1.0);
     CHECK(fc.p.state[L + 2] == ST_STOPPED && fc.p.stop_count == 1, "smelter stopped");
     CHECK(strcmp(fc.p.stops[0].reason, "needs 2 crew, 0 free") == 0, "reason: %s", fc.p.stops[0].reason);
     CHECK(fc.p.produced[RES_ALLOY] == 0 && net_total(&fc.p, 0, RES_ORE) == 4, "ore left over");
     /* Pausing the mine frees its crew for the smelter, which then lacks ore. */
     player(&g)->population = 8;
     CHECK(do_set_paused(&g, L + 1, true, 0) == NULL, "pause");
-    produce(&g, 0, &fc.p);
+    produce(&g, 0, &fc.p, 1.0);
     CHECK(fc.p.state[L + 1] == ST_PAUSED, "paused");
     CHECK(fc.p.state[L + 2] == ST_STOPPED && strcmp(fc.p.stops[0].reason, "needs 4 ore, has 0") == 0, "no ore: %s", fc.p.stops[0].reason);
     CHECK(can_pause(&g, L - 1, 0) != NULL, "nothing to pause on an empty hex");
     /* Not enough power. */
     do_set_paused(&g, L + 1, false, 0);
     do_set_paused(&g, L, true, 0);
-    produce(&g, 0, &fc.p);
+    produce(&g, 0, &fc.p, 1.0);
     CHECK(fc.p.state[L + 1] == ST_STOPPED && strcmp(fc.p.stops[0].reason, "needs 2 power, has 0") == 0, "%s", fc.p.stops[0].reason);
 }
 
@@ -145,18 +146,18 @@ static void test_roads(void) {
     g.world.tiles[L + 1].road = ROAD_ROAD;
     put_building(L + 2, B_MINE, TERRAIN_ROCK);
     put_building(L - 1, B_SMELTER, TERRAIN_PLAINS);
-    produce(&g, 0, &fc.p);
+    produce(&g, 0, &fc.p, 1.0);
     CHECK(fc.p.net_count == 1 && fc.p.site_count == 2, "two sites: %d", fc.p.site_count);
     CHECK(fc.p.nets[0].capacity == 10 && fc.p.nets[0].roads == 1, "road capacity");
-    CHECK(fc.p.state[L - 1] == ST_RUNNING && fc.p.nets[0].freight_used == 4, "ore by road: %d", fc.p.nets[0].freight_used);
+    CHECK(fc.p.state[L - 1] == ST_RUNNING && fc.p.nets[0].freight_used == 4, "ore by road: %f", fc.p.nets[0].freight_used);
     /* Without the road, the mine is cut off from power. */
     CHECK(do_demolish(&g, L + 1, 0) == NULL, "demolish road");
-    produce(&g, 0, &fc.p);
+    produce(&g, 0, &fc.p, 1.0);
     CHECK(fc.p.net_count == 2 && fc.p.state[L + 2] == ST_STOPPED, "cut off");
     /* Rail carries more. */
     do_build_road(&g, L + 1, 0);
     CHECK(do_upgrade_road(&g, L + 1, 0) == NULL && g.world.tiles[L + 1].road == ROAD_RAIL, "rail");
-    produce(&g, 0, &fc.p);
+    produce(&g, 0, &fc.p, 1.0);
     CHECK(fc.p.nets[0].capacity == 30, "rail capacity");
 }
 
@@ -191,42 +192,77 @@ static void test_season(void) {
     end_turn(&g);
     SeasonReport *rep = &g.report;
     CHECK(g.turn == 1 && g.has_report, "a season passed");
-    CHECK(rep->produced[RES_ALLOY] == 2 && rep->sold[RES_ALLOY].amount == 2, "alloy sold: %d", rep->sold[RES_ALLOY].amount);
-    CHECK(player(&g)->credits == credits + rep->sold[RES_ALLOY].credits && rep->sold[RES_ALLOY].credits >= 78, "paid %d",
+    /* The alloy is sold a little each day, as it is made. */
+    CHECK(rep->produced[RES_ALLOY] == 2 && fabs(rep->sold[RES_ALLOY].amount - 2) < 1e-6, "alloy sold: %f", rep->sold[RES_ALLOY].amount);
+    CHECK(fabs(player(&g)->credits + player(&g)->purse - credits - rep->sold[RES_ALLOY].credits) < 1e-6 && rep->sold[RES_ALLOY].credits >= 78, "paid %f",
           rep->sold[RES_ALLOY].credits);
     CHECK(rep->colonists.food_eaten == 4, "ate");
     int stock[RES_COUNT];
     total_stock(&g, 0, stock);
     CHECK(stock[RES_FOOD] == 26 && stock[RES_ALLOY] == 0, "food %d alloy %d", stock[RES_FOOD], stock[RES_ALLOY]);
-    CHECK(g.market.history_len == 2, "history");
+    CHECK(g.market.history_len == 4, "a point of history a month: %d", g.market.history_len);
     CHECK(rep->colonists.mood == 63 || rep->colonists.mood == 62, "fed and working: mood %d", rep->colonists.mood);
     /* A buy order brings food in before anyone eats. */
     MarketOrder o = {0};
     o.buy = (OrderSide){true, 100, 5, 40};
     do_set_order(&g, RES_FOOD, o, 0);
     forecast(&g, &fc, &copy);
-    CHECK(fc.bought[RES_FOOD].amount == -5, "forecast buys 5 food: %d", fc.bought[RES_FOOD].amount);
-    int before = stock[RES_FOOD];
+    CHECK(fabs(fc.bought[RES_FOOD].amount + 5) < 1e-6, "forecast buys 5 food a quarter: %f", fc.bought[RES_FOOD].amount);
+    double fb = 0; for (int i = 0; i < world_size(&g.world); i++) if (g.world.tiles[i].owner == 0) fb += g.world.tiles[i].stock[RES_FOOD];
     end_turn(&g);
+    double fa = 0; for (int i = 0; i < world_size(&g.world); i++) if (g.world.tiles[i].owner == 0) fa += g.world.tiles[i].stock[RES_FOOD];
     total_stock(&g, 0, stock);
-    CHECK(g.report.bought[RES_FOOD].amount == -5 && stock[RES_FOOD] == before + 5 - g.report.colonists.food_eaten, "bought %d food: %d (was %d, ate %d)", g.report.bought[RES_FOOD].amount, stock[RES_FOOD], before, g.report.colonists.food_eaten);
+    /* Food is eaten a little each day, so the quarter's count is rounded. */
+    CHECK(fabs(g.report.bought[RES_FOOD].amount + 5) < 1e-6 && fabs(fa - fb - 5 + g.report.colonists.food_eaten) <= 0.5 + 1e-6, "bought %f food: %f (was %f, ate %d)",
+          g.report.bought[RES_FOOD].amount, fa, fb, g.report.colonists.food_eaten);
     /* Selling must ask more than buying pays. */
     o.sell = (OrderSide){true, 10, 0, 0};
     do_set_order(&g, RES_FOOD, o, 0);
     CHECK(player(&g)->orders[RES_FOOD].sell.limit == 101, "sell above buy");
 }
 
-/* The forecast is the season: what it says will run, runs. */
+/* The forecast is today's rates: while nothing runs out, the quarter goes as it says. */
 static void test_forecast_matches(void) {
     int L = flat(10);
     put_building(L + 1, B_MINE, TERRAIN_ROCK);
     put_building(L + 2, B_SMELTER, TERRAIN_PLAINS);
     for (int season = 0; season < 12; season++) {
+        g.world.tiles[L].stock[RES_FOOD] = 40;
         forecast(&g, &fc, &copy);
-        int alloy = fc.p.produced[RES_ALLOY], eaten = fc.p.food_eaten;
+        int alloy = fc.made[RES_ALLOY], eaten = (int)js_round(fc.p.food_eaten / fc.p.scale);
         end_turn(&g);
-        CHECK(g.report.produced[RES_ALLOY] == alloy && g.report.colonists.food_eaten == eaten, "season %d as forecast", season);
+        CHECK(g.report.produced[RES_ALLOY] == alloy && g.report.colonists.food_eaten == eaten, "season %d as forecast: alloy %d of %d, ate %d of %d (%f)", season, g.report.produced[RES_ALLOY], alloy, g.report.colonists.food_eaten, eaten, fc.p.food_eaten / fc.p.scale);
     }
+}
+
+/* Buying and selling at once, through the depots, at the moving price. */
+static void test_instant_trade(void) {
+    int L = flat(12);
+    CHECK(can_trade(&g, RES_FOOD, 1, false) != NULL, "trading needs a depot");
+    int nb[6];
+    hex_neighbors(L, g.world.width, g.world.height, nb);
+    put_building(nb[0], B_DEPOT, TERRAIN_PLAINS);
+    double food = g.world.tiles[L].stock[RES_FOOD];
+    int credits = player(&g)->credits, price = trade_price(&g.market, RES_FOOD);
+    int cost = trade_total(&g, RES_FOOD, 10, true);
+    CHECK(cost > 10 * price, "haste costs more than the price: %d for 10 at %d", cost, price);
+    CHECK(!do_trade(&g, RES_FOOD, 10, true), "bought");
+    int stock[RES_COUNT];
+    total_stock(&g, 0, stock);
+    CHECK(stock[RES_FOOD] == (int)food + 10 && player(&g)->credits == credits - cost, "food %d, credits %d", stock[RES_FOOD], player(&g)->credits);
+    CHECK(trade_price(&g.market, RES_FOOD) > price, "buying moved the price up");
+    /* Selling straight back always loses. */
+    int back = trade_total(&g, RES_FOOD, 10, false);
+    CHECK(back < cost, "sells for %d, paid %d", back, cost);
+    CHECK(!do_trade(&g, RES_FOOD, 10, false), "sold");
+    CHECK(player(&g)->credits == credits - cost + back, "credits %d", player(&g)->credits);
+    CHECK(fabs(g.ledger[0].bought[RES_FOOD].amount + 10) < 1e-9 && fabs(g.ledger[0].sold[RES_FOOD].credits - back) < 1e-9, "in the quarter's books");
+    CHECK(can_trade(&g, RES_FOOD, 1000, false) != NULL, "only what the depots reach");
+    player(&g)->credits = 5;
+    CHECK(can_trade(&g, RES_FOOD, 10, true) != NULL, "only what you can pay for");
+    /* Even for the cheapest goods, selling pays less than buying. */
+    for (int r = 0; r < RES_COUNT; r++)
+        if (res_traded(r)) CHECK(trade_total(&g, r, 1, false) < trade_total(&g, r, 1, true), "%s: selling pays less than buying", RESOURCES[r].lower);
 }
 
 static void test_actions(void) {
@@ -326,6 +362,7 @@ void test_economy(void) {
     test_market();
     test_season();
     test_forecast_matches();
+    test_instant_trade();
     test_actions();
     test_determinism();
 }

@@ -87,6 +87,7 @@ enum {
     A_PACT,          /* arg: a house */
     A_SPEED,         /* arg: the clock's speed, 0 to SPEED_COUNT - 1 */
     A_LINK,          /* on the web, opens a page: 0 the classic version, 1 the Android test build */
+    A_TRADE,         /* buys or sells at once: TRADE_ARG(good, buy, units) */
 };
 
 enum { CT_ACCEPT, CT_DECLINE, CT_CANCEL_ASK, CT_CANCEL };
@@ -101,6 +102,7 @@ enum { CA_GIFT, CA_TRADE, CA_STOP_TRADE, CA_HIRE, CA_LET_GO, CA_ALLY, CA_PROTECT
 /* Market order buttons pack the good, side, field and step into one number. */
 enum { OF_ON, OF_LIMIT, OF_STOCK, OF_PER };
 #define ORDER_ARG(res, buy, field, up) (((res) << 6) | ((buy) << 5) | ((field) << 2) | (up))
+#define TRADE_ARG(res, buy, units) (((res) << 16) | ((buy) << 15) | (units))
 
 #define UNDO_MAX 40
 #define SPEED_COUNT 5

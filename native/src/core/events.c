@@ -1037,8 +1037,8 @@ static void add_goods(Game *g, int r, int amount) {
             if (g->world.tiles[i].building && g->world.tiles[i].owner == g->player) at = i;
     }
     if (at < 0) return;
-    int32_t *stock = &g->world.tiles[at].stock[r];
-    *stock = imax(0, *stock + amount);
+    double *stock = &g->world.tiles[at].stock[r];
+    *stock = fmax(0, *stock + amount);
 }
 
 static void apply(Game *g, PendingEvent *e, const Choice *ch) {
