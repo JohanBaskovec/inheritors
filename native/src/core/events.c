@@ -258,7 +258,7 @@ static void make_clan_raid(Game *g, PendingEvent *e) {
     int stock[RES_COUNT];
     total_stock(g, g->player, stock);
     int taken = imin(stock[RES_FOOD], CLAN_RAID_TAKE);
-    int odds = imin(85, 40 + player(g)->army.troops * 5);
+    int odds = imin(85, 40 + units_of(g, g->player, -1) * 5);
     const char *name = g->clans[c].name;
     snprintf(e->title, sizeof e->title, "Raiders from %s", name);
     snprintf(e->text, sizeof e->text, "Vael from %s came out of the forest at night and are carrying off your stores. Their leader %s has sent no word.", name,
@@ -989,11 +989,10 @@ const char *choice_blocked(const Game *g, int choice) {
         snprintf(why, sizeof why, "Needs %d influence, you have %d", influence, player_c(g)->influence);
         return why;
     }
-    if (troops > player_c(g)->army.troops) {
-        snprintf(why, sizeof why, "Needs %d troops, you have %d", troops, player_c(g)->army.troops);
+    if (troops > units_of(g, g->player, UNIT_TROOP)) {
+        snprintf(why, sizeof why, "Needs %d soldiers, you have %d", troops, units_of(g, g->player, UNIT_TROOP));
         return why;
     }
-    if (troops && player_c(g)->army.target >= 0) return "The army is away at a siege";
     if (upload && g->laws[LAW_AI] == AI_BANNED) return "The council has banned uploads";
     if (robot && robot_blocked(g)) return robot_blocked(g);
     if (parts && parts_in_store(g) < parts) {
@@ -1140,7 +1139,7 @@ static void apply(Game *g, PendingEvent *e, const Choice *ch) {
             if (h->gone) break;
             if (x->what == RIVAL_SCANDAL) h->scandal = imax(h->scandal, x->amount);
             else if (x->what == RIVAL_WEALTH) h->credits = imax(0, h->credits + x->amount);
-            else if (x->what == RIVAL_TROOPS) h->army.troops = imax(0, (int)js_round(h->army.troops * (1 - x->amount / 100.0)));
+            else if (x->what == RIVAL_TROOPS) kill_units(g, x->who, UNIT_TROOP, (int)js_round(units_of(g, x->who, UNIT_TROOP) * x->amount / 100.0), h->capital);
             else if (h->head >= 0 && alive(&g->people[h->head])) {
                 g->people[h->head].died = (int16_t)g->turn;
                 rival_head_died(g, x->who, h->head);
@@ -1166,7 +1165,11 @@ static void apply(Game *g, PendingEvent *e, const Choice *ch) {
         case EF_CLAN:
             if (clan_alive(g, x->who)) shift_clan(g, x->who, g->player, x->amount);
             break;
-        case EF_TROOPS: me->army.troops = imax(0, me->army.troops + x->amount); break;
+        case EF_TROOPS:
+            if (x->amount > 0)
+                for (int k = 0; k < x->amount; k++) spawn_unit(g, g->player, UNIT_TROOP, me->capital);
+            else kill_units(g, g->player, UNIT_TROOP, -x->amount, me->capital);
+            break;
         case EF_WEAVE: shift_weave(g, g->player, x->amount); break;
         case EF_CLEAR: {
             if (x->who < 0 || x->who >= world_size(&g->world)) break;

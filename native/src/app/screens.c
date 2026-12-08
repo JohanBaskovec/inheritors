@@ -413,45 +413,134 @@ static void build_option(App *a, int i, int b) {
         char makes[160];
         if (amounts(makes, sizeof makes, rc.outputs, false)) text(ui, ui_str(ui, "Makes %s per quarter", makes), FONT_SMALL, COLOR_GOOD);
         if (BUILDINGS[b].housing) text(ui, ui_str(ui, "Homes for %d", BUILDINGS[b].housing), FONT_SMALL, COLOR_GOOD);
-        text(ui, ui_str(ui, "Takes %d days to build", build_days(price)), FONT_SMALL, COLOR_MUTED);
+        text(ui, ui_str(ui, "Takes %d days to build", build_days(b)), FONT_SMALL, COLOR_MUTED);
         if (short_any && !why) text(ui, CLAY_STRING("Would not run as things stand"), FONT_SMALL, COLOR_BAD);
         if (why && strncmp(why, "Costs", 5) == 0) text(ui, ui_str(ui, "%s", why), FONT_SMALL, COLOR_BAD);
         (void)line;
     }
 }
 
-/* Sieges at a holding: yours, or one laid to you. */
-static void siege_lines(App *a, int i) {
+static const char *unit_word(int kind) { return kind == UNIT_DRONE ? "drone" : "soldier"; }
+
+/* What a unit is doing, in a few words. */
+static const char *unit_doing(App *a, int u) {
+    Ui *ui = &a->ui;
+    const Game *g = a->game;
+    const Unit *x = &g->units[u];
+    const Tile *t = &g->world.tiles[x->at];
+    if (x->foe >= 0 && g->units[x->foe].used) {
+        const Unit *v = &g->units[x->foe];
+        return ui_str(ui, "Fighting %s's %s (health %d)", g->factions[v->owner].name, unit_word(v->kind), v->hp).chars;
+    }
+    if (x->taking > 0)
+        return ui_str(ui, "Taking %s's %s: %d of %d days", g->factions[t->owner].name, BUILDINGS[t->building].name, x->taking, taking_need(g, x->at)).chars;
+    if (x->to >= 0) {
+        Coord c = hex_coord(x->to, g->world.width);
+        int days = route_days(g, u, x->to);
+        int v = unit_at(g, x->to);
+        bool attack = v >= 0 && g->units[v].owner != x->owner;
+        if (days < 0) return ui_str(ui, "Trying to reach hex %d, %d: the way is blocked", c.col, c.row).chars;
+        return ui_str(ui, "%s hex %d, %d: %s", attack ? "Marching to attack at" : "Marching to", c.col, c.row, plural(a, days > 0 ? days : 1, "day")).chars;
+    }
+    if (t->owner == x->owner) return "On guard: it fights any enemy that steps onto your land beside it";
+    return "Holding its ground";
+}
+
+/* Units on a hex, and a holding being taken. */
+static void unit_lines(App *a, int i) {
     Ui *ui = &a->ui;
     Game *g = a->game;
+    int me = g->player, u = unit_at(g, i);
     const Tile *t = &g->world.tiles[i];
-    int me = g->player;
-    if (t->owner == me) {
-        for (int f = 0; f < g->faction_count; f++) {
-            const Army *x = &g->factions[f].army;
-            if (f == me || x->target != i || g->factions[f].gone) continue;
-            int need = wins_to_take(g, i);
-            text(ui, ui_str(ui, "Under siege by %s: %d of %d battles lost. Your guard here: %.0f against their %.0f.", g->factions[f].name, x->siege, need,
-                            defence_at(g, i), field_strength(g, f)),
-                 FONT_BODY, COLOR_BAD);
+    if (u >= 0 && (a->visible[i] || g->units[u].owner == me)) {
+        const Unit *x = &g->units[u];
+        bool mine = x->owner == me, foe = !mine && (enemies_of(g, me) >> x->owner & 1);
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 2)}}) {
+                text(ui, ui_str(ui, "%s %s here" DOT "health %d", mine ? "Your" : ui_str(ui, "%s's", g->factions[x->owner].name).chars, unit_word(x->kind), x->hp),
+                     FONT_BOLD, mine ? COLOR_AMBER : foe ? COLOR_BAD : COLOR_TEXT);
+                text(ui, ui_str(ui, "%s", unit_doing(a, u)), FONT_SMALL, COLOR_MUTED);
+            }
+            if (mine) button(a, CLAY_STRING("Command"), A_UNIT, u, true, BTN_PRIMARY);
         }
-        return;
     }
-    if (t->owner < 0 || !war_between_c(g, me, t->owner)) return;
-    const Army *mine = &player_c(g)->army;
-    int need = wins_to_take(g, i);
-    if (mine->target == i) {
-        text(ui, ui_str(ui, "Your army besieges it: %d of %d battles won. Their guard: %.0f against your %.0f.", mine->siege, need, defence_at(g, i),
-                        field_strength(g, me)),
-             FONT_BODY, COLOR_AMBER);
-        CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Recall the army"), A_RECALL, 0, true, BTN_NORMAL); }
-        return;
+    int taker = taker_at(g, i);
+    if (taker >= 0 && t->owner == me) {
+        const Unit *x = &g->units[taker];
+        text(ui, ui_str(ui, "%s's %s is taking it: %d of %d days. It makes nothing meanwhile. Drive it off!", g->factions[x->owner].name, unit_word(x->kind), x->taking,
+                        taking_need(g, i)),
+             FONT_BODY, COLOR_BAD);
+    } else if (t->building && t->owner >= 0 && t->owner != me && war_between_c(g, me, t->owner) && taker < 0) {
+        text(ui, ui_str(ui, "At war with you. Stand one of your units on it for %d days to take it, fewer with your units beside it.", taking_need(g, i)), FONT_BODY,
+             COLOR_TEXT);
     }
-    text(ui, ui_str(ui, "At war with you. Its guard here: %.0f against your army's %.0f. It falls after %d won battles.", defence_at(g, i), field_strength(g, me), need),
-         FONT_BODY, COLOR_TEXT);
-    const char *why = can_besiege(g, i);
-    CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Besiege"), A_BESIEGE, 0, !why, BTN_PRIMARY); }
-    if (why) text(ui, ui_str(ui, "%s.", why), FONT_SMALL, COLOR_MUTED);
+}
+
+/* A barracks of yours: what it is training, and what it could. */
+static void barracks_section(App *a, int i) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    int me = g->player;
+    divider(ui);
+    heading(ui, "Training");
+    int k = 0;
+    for (int e = 0; e < g->training_count; e++) {
+        const Training *x = &g->training[e];
+        if (x->at != i) continue;
+        int full = x->kind == UNIT_DRONE ? DRONE_DAYS : RECRUIT_DAYS;
+        if (k == 0) text(ui, ui_str(ui, "A %s, ready in %s", unit_word(x->kind), plural(a, x->left, "day")), FONT_BODY, COLOR_AMBER);
+        else text(ui, ui_str(ui, "Then a %s, %s", unit_word(x->kind), plural(a, full, "day")), FONT_SMALL, COLOR_MUTED);
+        k++;
+    }
+    if (!k) text(ui, CLAY_STRING("Nothing in training."), FONT_SMALL, COLOR_MUTED);
+    const char *why_troop = can_train(g, i, UNIT_TROOP, me), *why_drone = can_train(g, i, UNIT_DRONE, me);
+    CLAY({.layout = {.childGap = ui_px(ui, 8), .padding = {0, 0, ui_px(ui, 4), 0}}}) {
+        button(a, ui_str(ui, "Soldier: %d cr" DOT "%d days", TROOP_CREDITS, RECRUIT_DAYS), A_TRAIN, UNIT_TROOP, !why_troop, BTN_NORMAL);
+        button(a, ui_str(ui, "Drone: %d cr, %d parts" DOT "%d days", DRONE_CREDITS, DRONE_PARTS, DRONE_DAYS), A_TRAIN, UNIT_DRONE, !why_drone, BTN_NORMAL);
+    }
+    if (why_troop && !strstr(why_troop, "built")) text(ui, ui_str(ui, "Soldier: %s.", why_troop), FONT_SMALL, COLOR_MUTED);
+    if (why_drone && strcmp(why_drone, why_troop ? why_troop : "")) text(ui, ui_str(ui, "Drone: %s.", why_drone), FONT_SMALL, COLOR_MUTED);
+    text(ui, ui_str(ui, "One at a time, up to %d waiting. A soldier is a colonist taken from work, %d credits a quarter; a drone is %.1f times as strong, %d a quarter. Each steps out beside the barracks.",
+                    BARRACKS_QUEUE, TROOP_UPKEEP, DRONE_STRENGTH, DRONE_UPKEEP),
+         FONT_SMALL, COLOR_MUTED);
+}
+
+/* The units under your command. */
+static void unit_sheet(App *a, float max_h) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    int u = a->unit, n = 0, troops = 0, hp = 0;
+    for (int k = 0; k < g->unit_count; k++)
+        if (a->picked[k] && g->units[k].used) n++, troops += g->units[k].kind == UNIT_TROOP, hp += g->units[k].hp;
+    const Unit *x = &g->units[u];
+    int near = 0;
+    for (int k = 0; k < g->unit_count; k++)
+        near += g->units[k].used && g->units[k].owner == g->player && !a->picked[k] && hex_distance_i(g->units[k].at, x->at, g->world.width) <= 3;
+    SHEET_BEGIN(a, "UnitSheet", max_h) {
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 2)}}) {
+                if (n == 1) {
+                    text(ui, x->kind == UNIT_DRONE ? CLAY_STRING("Drone") : CLAY_STRING("Soldier"), FONT_TITLE, COLOR_TEXT);
+                    text(ui, ui_str(ui, "Health %d of %d" DOT "strength %.1f", x->hp, UNIT_HP, unit_strength(g, x)), FONT_SMALL, COLOR_MUTED);
+                } else {
+                    text(ui, ui_str(ui, "%d units", n), FONT_TITLE, COLOR_TEXT);
+                    text(ui, ui_str(ui, "%s, %s" DOT "health %d on average", plural(a, troops, "soldier"), plural(a, n - troops, "drone"), hp / (n ? n : 1)), FONT_SMALL,
+                         COLOR_MUTED);
+                }
+            }
+            button(a, CLAY_STRING("Close"), A_UNIT_CLOSE, 0, true, BTN_NORMAL);
+        }
+        text(ui, ui_str(ui, "%s", unit_doing(a, u)), FONT_BODY, x->foe >= 0 ? COLOR_BAD : x->to >= 0 ? COLOR_AMBER : COLOR_TEXT);
+        text(ui, ui_str(ui, "Tap a hex to send %s there, an enemy unit to attack it. Roads and rail are quicker than open ground; forest is slowest.", n == 1 ? "it" : "them"),
+             FONT_SMALL, COLOR_MUTED);
+        CLAY({.layout = {.childGap = ui_px(ui, 8), .padding = {0, 0, ui_px(ui, 4), 0}}}) {
+            if (near) button(a, ui_str(ui, "Add %d nearby", near), A_NEARBY, 0, true, BTN_NORMAL);
+            button(a, CLAY_STRING("Halt"), A_HALT, 0, true, BTN_NORMAL);
+            button(a, CLAY_STRING("Show the hex"), A_GOTO, x->at, true, BTN_QUIET);
+            button(a, n == 1 ? CLAY_STRING("Disband") : ui_str(ui, "Disband %d", n), A_DISBAND, 0, true, BTN_DANGER);
+        }
+        if (troops) text(ui, CLAY_STRING("Disbanded soldiers go back to work as colonists."), FONT_SMALL, COLOR_MUTED);
+    }
 }
 
 static void hex_sheet(App *a, float max_h) {
@@ -502,8 +591,9 @@ static void hex_sheet(App *a, float max_h) {
                     text(ui, CLAY_STRING("Held by"), FONT_SMALL, COLOR_MUTED);
                     button(a, ui_str(ui, "%s", g->factions[t->owner].name), A_HOUSE, t->owner, true, BTN_NORMAL);
                 }
-            if (t->building) siege_lines(a, i);
+            unit_lines(a, i);
             if (t->building) building_card(a, i);
+            if (t->building == B_BARRACKS && t->owner == me && finished(t)) barracks_section(a, i);
             if (t->road) {
                 divider(ui);
                 text(ui, ui_str(ui, "%s" DOT "carries %d goods per quarter between sites", ROADS[t->road].name, ROADS[t->road].capacity), FONT_BODY,
@@ -1641,15 +1731,15 @@ static const char *plural(App *a, int n, const char *word) { return ui_str(&a->u
 static void army_panel(App *a) {
     Ui *ui = &a->ui;
     Game *g = a->game;
-    const Faction *me = player_c(g);
-    const Army *x = &me->army;
+    int me = g->player;
+    int troops = units_of(g, me, UNIT_TROOP), drones = units_of(g, me, UNIT_DRONE), training = training_of(g, me, -1);
     text(ui, CLAY_STRING("Your army"), FONT_TITLE, COLOR_TEXT);
     CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
-        stat(a, ui_str(ui, "%d", x->troops).chars, "troops");
-        stat(a, ui_str(ui, "%d", x->drones).chars, "drones");
-        stat(a, ui_str(ui, "%.0f", field_strength(g, g->player)).chars, "strength");
+        stat(a, ui_str(ui, "%d", troops).chars, "soldiers");
+        stat(a, ui_str(ui, "%d", drones).chars, "drones");
+        stat(a, ui_str(ui, "%.0f", field_strength(g, me)).chars, "strength");
     }
-    const Person *c = commander_of(g, g->player);
+    const Person *c = commander_of(g, me);
     if (c) {
         int s[SKILL_COUNT];
         effective_skills(c, s);
@@ -1660,28 +1750,17 @@ static void army_panel(App *a) {
             button(a, CLAY_STRING("Relieve"), A_COMMANDER, -1, true, BTN_QUIET);
         }
     } else text(ui, CLAY_STRING("No one leads it. Any grown member of the family can, from their character sheet; their war skill adds strength."), FONT_SMALL, COLOR_MUTED);
-    if (x->target >= 0) {
-        const Tile *t = &g->world.tiles[x->target];
-        int need = wins_to_take(g, x->target);
-        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
-            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) {
-                text(ui, ui_str(ui, "Besieging %s's %s: %d of %d battles won. Only drones guard home.", t->owner >= 0 ? g->factions[t->owner].name : "an enemy",
-                                BUILDINGS[t->building].name, x->siege, need),
-                     FONT_BODY, COLOR_AMBER);
-            }
-            button(a, CLAY_STRING("Show"), A_GOTO, x->target, true, BTN_NORMAL);
-            button(a, CLAY_STRING("Recall"), A_RECALL, 0, true, BTN_NORMAL);
-        }
-    } else if (x->troops + x->drones) text(ui, CLAY_STRING("At home, guarding your buildings. To lay a siege, tap an enemy holding on the map."), FONT_SMALL, COLOR_MUTED);
-    if (x->recruits) text(ui, ui_str(ui, "In training: %s, ready in %s.", plural(a, x->recruits, "recruit"), plural(a, x->recruit_days, "day")), FONT_BODY, COLOR_AMBER);
-    if (x->new_drones) text(ui, ui_str(ui, "Being built: %s, ready in %s.", plural(a, x->new_drones, "drone"), plural(a, x->drone_days, "day")), FONT_BODY, COLOR_AMBER);
+    int barracks = -1, n_barracks = 0;
+    for (int i = 0; i < world_size(&g->world); i++)
+        if (g->world.tiles[i].building == B_BARRACKS && g->world.tiles[i].owner == me) n_barracks++, barracks = barracks < 0 ? i : barracks;
+    if (training) text(ui, ui_str(ui, "In training at your barracks: %d.", training), FONT_BODY, COLOR_AMBER);
     CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6), .layoutDirection = CLAY_LEFT_TO_RIGHT}}) {
-        button(a, ui_str(ui, "Recruit 1" DOT "%d cr", TROOP_CREDITS), A_RECRUIT, 1, !can_recruit(g, 1), BTN_NORMAL);
-        button(a, ui_str(ui, "5" DOT "%d cr", 5 * TROOP_CREDITS), A_RECRUIT, 5, !can_recruit(g, 5), BTN_NORMAL);
-        button(a, ui_str(ui, "Drone" DOT "%d cr, %d parts", DRONE_CREDITS, DRONE_PARTS), A_DRONES, 1, !can_build_drones(g, 1), BTN_NORMAL);
+        if (troops + drones) button(a, CLAY_STRING("Command them all"), A_UNIT, -2, true, BTN_NORMAL);
+        if (barracks >= 0) button(a, n_barracks == 1 ? CLAY_STRING("Barracks") : ui_str(ui, "Barracks (%d)", n_barracks), A_GOTO, barracks, true, BTN_NORMAL);
     }
-    if (x->troops) CLAY({.layout = {.childGap = ui_px(ui, 6)}}) { button(a, CLAY_STRING("Send a troop home"), A_DISBAND, 1, true, BTN_QUIET); }
-    text(ui, ui_str(ui, "Recruits train for %d days and drones take %d to build. Troops are colonists taken from work and cost %d credits a quarter; drones cost machine parts and %d a quarter, and stay home to guard during a siege. Upkeep now: %d credits a quarter.", RECRUIT_DAYS, DRONE_DAYS, TROOP_UPKEEP, DRONE_UPKEEP, x->troops * TROOP_UPKEEP + x->drones * DRONE_UPKEEP),
+    if (barracks < 0) text(ui, CLAY_STRING("Build a barracks on your land to train soldiers and drones."), FONT_SMALL, COLOR_MUTED);
+    text(ui, ui_str(ui, "Each unit stands on a hex of its own. Tap one to command it, then tap where it should go. Soldiers cost %d credits a quarter, drones %d: %d a quarter now.",
+                    TROOP_UPKEEP, DRONE_UPKEEP, troops * TROOP_UPKEEP + drones * DRONE_UPKEEP),
          FONT_SMALL, COLOR_MUTED);
 }
 
@@ -2048,8 +2127,8 @@ static void houses(App *a, float max_h) {
                         text(ui, ui_str(ui, "%s" DOT "%s" DOT "%s", lead->name, AGENDAS[lead->belief].name, temper), FONT_SMALL, COLOR_MUTED);
                     }
                     int seats = seats_of(g, f);
-                    text(ui, ui_str(ui, "%d colonists" DOT "%d buildings" DOT "%s" DOT "%d troops" DOT "%s", h->population, buildings_of(g, f), wealth_word(h->credits),
-                                    h->army.troops, h->member ? plural(a, seats, "seat") : "outside the federation"),
+                    text(ui, ui_str(ui, "%d colonists" DOT "%d buildings" DOT "%s" DOT "%d soldiers" DOT "%s", h->population, buildings_of(g, f), wealth_word(h->credits),
+                                    units_of(g, f, UNIT_TROOP), h->member ? plural(a, seats, "seat") : "outside the federation"),
                          FONT_SMALL, COLOR_MUTED);
                 }
             }
@@ -2278,8 +2357,8 @@ static void house_card(App *a, float max_h) {
         static const char *PRODUCT[PROD_COUNT] = {"alloy", "machine parts", "food"};
         if (nf) text(ui, ui_str(ui, "Builds its colony around %s%s%s.", PRODUCT[focus_line[0]], nf > 1 ? " and " : "", nf > 1 ? PRODUCT[focus_line[1]] : ""), FONT_SMALL, COLOR_MUTED);
         /* Its army, and war or peace with you. */
-        text(ui, ui_str(ui, "%s, %s. Its guard at home: %.0f; your army: %.0f.%s", plural(a, h->army.troops, "troop"), plural(a, h->army.drones, "drone"),
-                        home_strength(g, f), field_strength(g, g->player), h->member ? "" : " It has left the federation."),
+        text(ui, ui_str(ui, "%s, %s: strength %.0f against your %.0f.%s", plural(a, units_of(g, f, UNIT_TROOP), "soldier"), plural(a, units_of(g, f, UNIT_DRONE), "drone"),
+                        army_strength(g, f), field_strength(g, g->player), h->member ? "" : " It has left the federation."),
              FONT_SMALL, COLOR_MUTED);
         const War *w = war_between_c(g, g->player, f);
         if (w) {
@@ -2567,7 +2646,7 @@ static const char *threat_line(App *a) {
     int f = g->play.threat_house;
     if (f < 0) return NULL;
     return ui_str(&a->ui, "%s is marching on your heart with %d troops. They arrive at the end of this year. Your heart's defence: %d.", g->factions[f].name,
-                  g->factions[f].army.troops, heart_defence(g))
+                  units_of(g, f, UNIT_TROOP), heart_defence(g))
         .chars;
 }
 
@@ -2650,7 +2729,7 @@ static void weave_hex_sheet(App *a, float max_h) {
                  COLOR_MUTED);
             text(ui,
                  ui_str(ui, "Touched %d%%" DOT "fear %d" DOT "trust %d" DOT "%d troops.", (int)js_round(g->weave.touched[owner]), (int)js_round(g->play.fear[owner]),
-                        (int)js_round(g->play.trust[owner]), g->factions[owner].army.troops),
+                        (int)js_round(g->play.trust[owner]), units_of(g, owner, UNIT_TROOP)),
                  FONT_BODY, COLOR_TEXT);
             option_button(a, A_OVERGROW, 0, "Overgrow it", ui_str(ui, "%d biomass", WP_OVERGROW_COST).chars,
                           ui_str(ui, "Roots and creatures (strength %d, more from dens within %d) against %d defenders: %d%% chance. Taken, it becomes forest.%s Can't be undone.",
@@ -2738,7 +2817,7 @@ static void newcomers(App *a, float max_h) {
                 }
                 text(ui,
                      h->gone ? ui_str(ui, "%s. Its ships wait in orbit.", AGENDAS[agenda_of(g, f)].name)
-                             : ui_str(ui, "%s, led by %s. %d holdings, %d troops.", AGENDAS[agenda_of(g, f)].name, lead ? person_name(a, lead) : "no one", n, h->army.troops),
+                             : ui_str(ui, "%s, led by %s. %d holdings, %d troops.", AGENDAS[agenda_of(g, f)].name, lead ? person_name(a, lead) : "no one", n, units_of(g, f, UNIT_TROOP)),
                      FONT_SMALL, COLOR_MUTED);
                 if (!h->gone) {
                     CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
@@ -2951,6 +3030,7 @@ void app_layout(App *a) {
             else if (a->tab == TAB_HOUSES) houses(a, room);
             else if (a->tab == TAB_INDUSTRY) industry(a, room);
             else if (a->tab == TAB_MARKET) market(a, room);
+            else if (a->unit >= 0) unit_sheet(a, room * 0.5f);
             else if (a->selected >= 0) hex_sheet(a, room * 0.62f);
             else if (!a->toast[0]) {
                 CLAY({.layout = {.padding = {ui_px(ui, 14), ui_px(ui, 14), ui_px(ui, 8), ui_px(ui, 8)}},
@@ -3167,12 +3247,35 @@ static void press(App *a, int action, int arg) {
         a->show_events = false;
         break;
     case A_POST_CLOSE: a->post_for = -1; break;
-    case A_RECRUIT:
-    case A_DRONES:
+    case A_UNIT:
+        a->tab = TAB_WORLD;
+        a->person = a->house = a->clan = -1;
+        a->show_weave = a->show_report = a->show_menu = false;
+        if (arg == -2) {
+            /* All your units. */
+            app_command(a, -1);
+            for (int k = 0; k < g->unit_count; k++)
+                if (g->units[k].used && g->units[k].owner == g->player) {
+                    if (a->unit < 0) a->unit = k;
+                    a->picked[k] = 1;
+                }
+        } else {
+            app_command(a, arg);
+        }
+        a->selected = -1;
+        if (a->unit >= 0) app_focus(a, g->units[a->unit].at);
+        break;
+    case A_UNIT_CLOSE: app_command(a, -1); break;
+    case A_NEARBY:
+        if (a->unit >= 0)
+            for (int k = 0; k < g->unit_count; k++)
+                if (g->units[k].used && g->units[k].owner == g->player && hex_distance_i(g->units[k].at, g->units[a->unit].at, g->world.width) <= 3) a->picked[k] = 1;
+        break;
+    case A_TRAIN:
+    case A_SEND:
+    case A_HALT:
     case A_DISBAND:
     case A_COMMANDER:
-    case A_BESIEGE:
-    case A_RECALL:
     case A_DECLARE:
     case A_PEACE:
     case A_LEAVE_FEDERATION:
@@ -3187,12 +3290,26 @@ static void press(App *a, int action, int arg) {
         push_undo(a);
         const char *e = NULL;
         switch (action) {
-        case A_RECRUIT: e = do_recruit(g, arg); break;
-        case A_DRONES: e = do_build_drones(g, arg); break;
-        case A_DISBAND: e = do_disband(g, false, arg); break;
+        case A_TRAIN: e = do_train(g, i, arg, g->player); break;
+        case A_SEND: {
+            static int list[UNIT_MAX];
+            int n = 0;
+            for (int k = 0; k < g->unit_count; k++)
+                if (a->picked[k] && g->units[k].used && g->units[k].owner == g->player) list[n++] = k;
+            if (n == 1) e = do_order(g, list[0], arg);
+            else if (n && !do_order_group(g, list, n, arg)) e = can_order(g, list[0], arg);
+            break;
+        }
+        case A_HALT:
+            for (int k = 0; k < g->unit_count; k++)
+                if (a->picked[k] && g->units[k].used && g->units[k].owner == g->player) do_halt(g, k);
+            break;
+        case A_DISBAND:
+            for (int k = 0; k < g->unit_count; k++)
+                if (a->picked[k] && g->units[k].used && g->units[k].owner == g->player) do_disband_unit(g, k);
+            app_command(a, -1);
+            break;
         case A_COMMANDER: e = do_set_commander(g, arg); break;
-        case A_BESIEGE: e = do_besiege(g, a->selected); break;
-        case A_RECALL: e = do_recall(g); break;
         case A_DECLARE: e = do_declare_war(g, arg); break;
         case A_PEACE: e = do_make_peace(g, arg / 4, arg % 4); break;
         case A_LEAVE_FEDERATION: e = do_leave_federation(g); break;
@@ -3321,6 +3438,7 @@ static void press(App *a, int action, int arg) {
         a->tab = TAB_WORLD;
         a->person = a->house = a->clan = -1;
         a->show_weave = false;
+        app_command(a, -1);
         a->selected = arg;
         app_focus(a, arg);
         break;
@@ -3434,4 +3552,58 @@ void app_refresh(App *a) {
     }
     forecast(g, a->fc, a->scratch);
     fog_visible(g, g->player, a->visible);
+    /* Units under command that fell are let go; the way each of yours is going. */
+    if (a->unit >= 0 && (a->unit >= g->unit_count || !g->units[a->unit].used || g->units[a->unit].owner != g->player)) {
+        int keep = -1;
+        for (int k = 0; k < g->unit_count && keep < 0; k++)
+            if (a->picked[k] && g->units[k].used && g->units[k].owner == g->player) keep = k;
+        a->unit = keep;
+    }
+    for (int k = 0; k < UNIT_MAX; k++)
+        if (a->picked[k] && (k >= g->unit_count || !g->units[k].used || g->units[k].owner != g->player)) a->picked[k] = 0;
+    for (int k = 0; k < UNIT_MAX; k++) {
+        a->routes->len[k] = 0;
+        if (k >= g->unit_count || !g->units[k].used || g->units[k].owner != g->player || g->units[k].to < 0) continue;
+        int n = unit_route(g, k, g->units[k].to, a->routes->path[k], ROUTE_MAX);
+        a->routes->len[k] = (int16_t)(n < 0 ? 0 : n < ROUTE_MAX ? n : ROUTE_MAX);
+    }
+}
+
+void app_command(App *a, int unit) {
+    memset(a->picked, 0, sizeof a->picked);
+    a->unit = -1;
+    const Game *g = a->game;
+    if (unit < 0 || unit >= g->unit_count || !g->units[unit].used || g->units[unit].owner != g->player) return;
+    a->unit = unit;
+    a->picked[unit] = 1;
+}
+
+bool app_map_tap(App *a, int tile) {
+    Game *g = a->game;
+    if (tile < 0 || weave_campaign(g) || g->over) return false;
+    int u = unit_at(g, tile);
+    bool mine = u >= 0 && g->units[u].owner == g->player;
+    if (a->unit >= 0) {
+        /* Tapping one under command lets go, and shows its hex. */
+        if (mine && a->picked[u]) {
+            app_command(a, -1);
+            return false;
+        }
+        /* Another of yours: command it instead. */
+        if (mine) {
+            app_command(a, u);
+            sfx_play(SND_TAP, 0);
+            return true;
+        }
+        app_press(a, A_SEND, tile);
+        if (!a->toast[0]) sfx_play(SND_TAP, 0);
+        return true;
+    }
+    if (!mine) return false;
+    app_command(a, u);
+    a->selected = -1;
+    a->tab = TAB_WORLD;
+    a->show_report = a->show_menu = false;
+    sfx_play(SND_TAP, 0);
+    return true;
 }

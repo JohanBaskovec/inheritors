@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "unit_fixtures.h"
 #include "config.h"
 #include "game.h"
 #include "hex.h"
@@ -285,7 +286,7 @@ static void test_year(void) {
     g.world.tiles[i].owner = (int8_t)you;
     g.world.tiles[i].building = B_SMELTER;
     g.world.tiles[i].tier = TIER_AUTOMATED;
-    me->army.troops = 0;
+    set_units(&g, you, -1, 0);
     int lost = 0, storms = 0;
     for (int y = 0; y < 8 && !lost; y++) {
         g.turn = 20 + y * 4;

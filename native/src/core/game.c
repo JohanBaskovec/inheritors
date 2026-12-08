@@ -231,9 +231,9 @@ static void new_rivals(Game *g, const int *names, const int *beliefs, const int 
             break;
         }
         found_family(g, f, beliefs[k]);
-        /* Among houses, they land with half the troops their head wants and recruit the rest as they grow. */
-        g->factions[f].army.troops =
-            (int)js_round((RIVAL_START_TROOPS + temper_aggression(head_of(g, f)) * RIVAL_TROOPS_PER_AGGRESSION) * RIVAL_LANDED_TROOP_SHARE);
+        /* Among houses, they land with half the soldiers their head wants and train the rest as they grow. */
+        int n = (int)js_round((RIVAL_START_TROOPS + temper_aggression(head_of(g, f)) * RIVAL_TROOPS_PER_AGGRESSION) * RIVAL_LANDED_TROOP_SHARE);
+        for (int k = 0; k < n; k++) spawn_unit(g, f, UNIT_TROOP, seat);
     }
 }
 
@@ -290,8 +290,10 @@ void game_new_campaign(Game *g, uint32_t seed, int campaign) {
     new_rivals(g, names, rival_beliefs, rival_colors);
     /* Against the Weave, the houses land with all the troops their heads want. */
     if (weave)
-        for (int f = 1; f < g->faction_count; f++)
-            g->factions[f].army.troops = (int)js_round(RIVAL_START_TROOPS + temper_aggression(head_of(g, f)) * RIVAL_TROOPS_PER_AGGRESSION);
+        for (int f = 1; f < g->faction_count; f++) {
+            int n = (int)js_round(RIVAL_START_TROOPS + temper_aggression(head_of(g, f)) * RIVAL_TROOPS_PER_AGGRESSION) - units_of(g, f, UNIT_TROOP);
+            for (int k = 0; k < n; k++) spawn_unit(g, f, UNIT_TROOP, g->factions[f].capital);
+        }
     int seats[FACTION_MAX];
     for (int f = 0; f < g->faction_count; f++) seats[f] = g->factions[f].capital;
     place_deposits(&g->world, seats, g->faction_count);
@@ -381,6 +383,9 @@ void fog_visible(const Game *g, int f, uint8_t *out) {
         int seat = spy->post == POST_SPY ? g->factions[spy->post_arg].capital : -1;
         if (seat >= 0) SEED(seat, LAND_CENTRE_SIGHT);
     }
+    /* Units see around them. */
+    for (int u = 0; u < g->unit_count; u++)
+        if (g->units[u].used && g->units[u].owner == f) SEED(g->units[u].at, UNIT_SIGHT);
     for (int r = top; r > 0; r--) {
         for (int q = 0; q < qlen[r]; q++) {
             int i = queue[r][q];
@@ -530,11 +535,6 @@ void work_day(Game *g) {
         if (!job) end_job(t);
         else if (t->job_left > 1) t->job_left--;
         else finish_job(g, t, job);
-    }
-    for (int f = 0; f < g->faction_count; f++) {
-        Army *a = &g->factions[f].army;
-        if (a->recruit_days > 0 && --a->recruit_days == 0) a->troops += a->recruits, a->recruits = 0;
-        if (a->drone_days > 0 && --a->drone_days == 0) a->drones += a->new_drones, a->new_drones = 0;
     }
 }
 

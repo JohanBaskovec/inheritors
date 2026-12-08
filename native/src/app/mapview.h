@@ -24,6 +24,13 @@ typedef struct {
     Particle p[FX_PARTICLES];
 } MapEffect;
 
+/* The way each unit is going, from the hex after the one it stands on; worked out when the game changes. */
+#define ROUTE_MAX 96
+typedef struct {
+    int16_t len[UNIT_MAX];
+    int16_t path[UNIT_MAX][ROUTE_MAX];
+} Routes;
+
 /* The planet on screen: a camera over the hex map, drawn in one batch. */
 typedef struct {
     /* Camera centre in world units, and pixels per world unit. */
@@ -58,7 +65,7 @@ void mapview_flash(MapView *m);
 Uint64 mapview_busy_until(const MapView *m);
 /* Draws the planet as the player knows it: `visible` marks what they see
  * now; `prod` (the forecast) marks buildings that will stop. */
-void mapview_draw(MapView *m, SDL_Renderer *r, const Game *g, const uint8_t *visible, const Production *prod, int selected, int width,
-                  int height);
+void mapview_draw(MapView *m, SDL_Renderer *r, const Game *g, const uint8_t *visible, const Production *prod, int selected, const Routes *routes,
+                  const uint8_t *picked, int width, int height);
 
 #endif

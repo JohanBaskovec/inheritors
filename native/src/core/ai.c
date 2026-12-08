@@ -229,6 +229,8 @@ static void wants(Game *g, int f, Wants *out) {
     if (h->population >= homes - 1 && fed) want(out, B_HABITAT);
     if (free_crew < 2) return;
     if (spare(&p, RES_POWER) < AI_SPARE_START) want(out, B_GENERATOR);
+    /* Somewhere to train its soldiers, once it has credits to pay them. */
+    if (!count_owned(g, f, B_BARRACKS) && h->credits > reserve_of(g, f) + RIVAL_BARRACKS_ABOVE) want(out, B_BARRACKS);
     /* Enough depots for what it sells. */
     int selling = p.made[RES_ALLOY] - p.used[RES_ALLOY] + p.made[RES_PARTS] + imax(0, spare(&p, RES_FOOD) - food_need);
     if (selling > p.trade) want(out, B_DEPOT);
@@ -344,6 +346,9 @@ static void set_orders(Game *g, int f, const Plan *p) {
     /* Surplus food is sold past a few seasons of meals; a house that can't feed itself buys. */
     int m = meals(g, f);
     want_[RES_FOOD] = p->made[RES_FOOD] < m ? buy_order(RES_FOOD, m * AI_FOOD_SEASONS_KEPT) : sell_order(RES_FOOD, m * AI_FOOD_SEASONS_KEPT);
+    /* Short of power and of credits for a generator: buying half its shortfall, it saves for one. */
+    if (p->made[RES_FOOD] < m && spare(p, RES_POWER) < 0 && g->factions[f].credits < build_cost(g, B_GENERATOR, f))
+        want_[RES_FOOD].buy.per_season = imax(1, (m - p->made[RES_FOOD]) / 2);
     /* Rare goods it digs up are all for sale. */
     int rare[3] = {RES_CRYSTAL, RES_HELIUM3, RES_RARE_EARTHS};
     for (int k = 0; k < 3; k++)

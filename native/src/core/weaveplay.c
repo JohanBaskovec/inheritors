@@ -244,7 +244,7 @@ int holding_defence(const Game *g, int index) {
     int owner = g->world.tiles[index].owner;
     if (!on_planet(g, owner)) return 0;
     bool hall = g->world.tiles[index].building == B_HALL;
-    return imax(WP_MIN_DEFENCE, (int)js_round(g->factions[owner].army.troops * (hall ? WP_HALL_DEFENCE : WP_HOLDING_DEFENCE)));
+    return imax(WP_MIN_DEFENCE, (int)js_round(units_of(g, owner, UNIT_TROOP) * (hall ? WP_HALL_DEFENCE : WP_HOLDING_DEFENCE)));
 }
 
 int heart_defence(const Game *g) {
@@ -286,7 +286,7 @@ static bool settle_flight(Game *g, int f) {
     if (!on_planet(g, f) || holdings(g, f, NULL)) return false;
     abandon(g, f);
     h->gone = true;
-    h->army.troops = 0;
+    kill_units(g, f, -1, UNIT_MAX, -1);
     g->play.pact[f] = false;
     if (g->play.threat_house == f) g->play.threat_house = -1;
     add_chronicle(g, "%s abandoned the planet's surface. Its people fled to the orbiting ships.", h->name);
@@ -319,7 +319,7 @@ const char *do_overgrow(Game *g, int index, bool *won) {
     t->terrain = TERRAIN_FOREST;
     h->credits = imax(0, h->credits - WP_OVERGROW_WEALTH);
     p->fear[f] = clampd(p->fear[f] + WP_OVERGROW_FEAR, 0, 100);
-    h->army.troops = imax(0, h->army.troops - 1);
+    kill_units(g, f, UNIT_TROOP, 1, index);
     add_chronicle(g, "The Weave overgrew a %s of %s.", hall ? "hall" : "holding", h->name);
     if (hall && p->fear[f] >= WP_FLEE_FEAR) abandon(g, f);
     else if (hall) {
@@ -354,7 +354,7 @@ const char *do_storm(Game *g, int f) {
     WeavePlay *p = &g->play;
     g->factions[g->player].influence -= WP_STORM_COST;
     h->credits = imax(0, h->credits - WP_STORM_WEALTH);
-    h->army.troops = (int)floor(h->army.troops * (1 - WP_STORM_TROOPS));
+    kill_share(g, f, UNIT_TROOP, WP_STORM_TROOPS);
     p->fear[f] = clampd(p->fear[f] + WP_STORM_FEAR, 0, 100);
     g->weave.touched[f] = clampd(g->weave.touched[f] + WP_STORM_TOUCHED, 0, 100);
     p->trust[f] = clampd(p->trust[f] + WP_STORM_TRUST, -100, 100);
@@ -417,7 +417,7 @@ static void cut_forest(Game *g, int i, int f) {
     Tile *t = &g->world.tiles[i];
     t->terrain = TERRAIN_PLAINS;
     if (is_organ(t->building)) t->building = B_NONE, t->tier = TIER_MANUAL;
-    if (dens_near(g, i)) g->factions[f].army.troops = imax(0, g->factions[f].army.troops - WP_DEN_LOSSES);
+    if (dens_near(g, i)) kill_units(g, f, UNIT_TROOP, WP_DEN_LOSSES, i);
     g->play.wild[i] = 0;
 }
 
@@ -494,7 +494,7 @@ static void house_year(Game *g, int f) {
     /* Marching on the heart. */
     if (p->threat_house == f && g->turn >= p->threat_turn) {
         p->threat_house = -1;
-        double attack = h->army.troops * (0.75 + game_rand(g) * 0.5);
+        double attack = units_of(g, f, UNIT_TROOP) * (0.75 + game_rand(g) * 0.5);
         if (attack > heart_defence(g)) {
             g->over = true;
             snprintf(g->over_reason, sizeof g->over_reason, "%s reached the heart of the Weave and burned it. The forests are dying.", h->name);
@@ -502,16 +502,17 @@ static void house_year(Game *g, int f) {
             wlog(g, WLOG_HOUSES, "%s burned your heart.", h->name);
             return;
         }
-        h->army.troops /= 2;
+        kill_share(g, f, UNIT_TROOP, 0.5);
         p->fear[f] = clampd(p->fear[f] + WP_MARCH_FAIL_FEAR, 0, 100);
         wlog(g, WLOG_HOUSES, "%s's march on the heart broke against your creatures. Half its troops are lost.", h->name);
         add_chronicle(g, "%s marched on the heart of the Weave and was driven back.", h->name);
-    } else if (p->threat_house < 0 && !p->pact[f] && !p->absorbed[f] && h->army.troops >= WP_MARCH_TROOPS && years_played(g) >= WP_MARCH_FROM_YEAR) {
+    } else if (p->threat_house < 0 && !p->pact[f] && !p->absorbed[f] && units_of(g, f, UNIT_TROOP) >= WP_MARCH_TROOPS && years_played(g) >= WP_MARCH_FROM_YEAR) {
         bool angry = p->fear[f] >= WP_MARCH_FEAR || (agenda_of(g, f) == AG_MILITARISTS && p->trust[f] < WP_MILITARIST_TRUST);
         if (angry && game_rand(g) < WP_MARCH_CHANCE) {
             p->threat_house = (int8_t)f;
             p->threat_turn = (int16_t)(g->turn + 4);
-            wlog(g, WLOG_HOUSES, "%s is marching on your heart with %d troops. They arrive next year; your heart's defence is %d.", h->name, h->army.troops, heart_defence(g));
+            wlog(g, WLOG_HOUSES, "%s is marching on your heart with %d troops. They arrive next year; your heart's defence is %d.", h->name,
+                 units_of(g, f, UNIT_TROOP), heart_defence(g));
         }
     }
     p->fear[f] = clampd(p->fear[f] - WP_FEAR_DECAY, 0, 100);
@@ -624,7 +625,7 @@ void weave_quarter(Game *g) {
     g->turn += 1;
     for (int f = 0; f < g->faction_count; f++) {
         if (!on_planet(g, f)) continue;
-        house_troops(g, f);
+        pay_units(g, f, NULL);
         rival_family_season(g, f);
     }
     fog_look(g);

@@ -285,6 +285,13 @@ static void building_icon(Pen *p, int b, int rare, float alpha) {
         rect(p, -0.75f, -0.08f, 0.75f, 0.08f, dark);
         rect(p, -0.08f, -0.7f, 0.08f, 0.7f, dark);
         break;
+    case B_BARRACKS:
+        /* A shield with a chevron. */
+        rect(p, -0.7f, -0.85f, 0.7f, 0.2f, C(0xb9434a));
+        tri(p, -0.7f, 0.2f, 0.7f, 0.2f, 0, 0.95f, C(0xb9434a));
+        tri(p, -0.45f, -0.1f, 0, -0.55f, 0.45f, -0.1f, C(0xf4f1ea));
+        tri(p, -0.45f, 0.15f, 0, -0.3f, 0.45f, 0.15f, C(0xb9434a));
+        break;
     case B_OUTPOST:
         rect(p, -0.5f, -0.95f, -0.32f, 0.95f, C(0xe8e4dc));
         tri(p, -0.32f, -0.95f, 0.8f, -0.55f, -0.32f, -0.15f, C(COLOR_AMBER));
@@ -520,6 +527,19 @@ static void draw_effects(Batch *b, MapView *m, const World *w, int width, int he
 }
 
 /* How far the shake throws the map now, in pixels. */
+/* Where a unit stands on screen: partway to the next hex while stepping; below a building's disc. */
+static void unit_spot(const MapView *m, const Game *g, const Unit *x, int width, int height, float s, float *px, float *py) {
+    const World *w = &g->world;
+    tile_screen(m, w, x->at, width, height, px, py);
+    if (x->next >= 0 && x->cost) {
+        float nx, ny, f = x->step / (float)x->cost;
+        tile_screen(m, w, x->next, width, height, &nx, &ny);
+        *px += (nx - *px) * f, *py += (ny - *py) * f;
+    } else if (w->tiles[x->at].building || clan_at(g, x->at) >= 0) {
+        *px += (float)R * 0.42f * s, *py += (float)R * 0.42f * s;
+    }
+}
+
 static void shake_offset(const MapView *m, float *dx, float *dy) {
     *dx = *dy = 0;
     if (!m->shake_start) return;
@@ -530,8 +550,8 @@ static void shake_offset(const MapView *m, float *dx, float *dy) {
     *dy = m->shake_hard ? SDL_sinf(t * 2 * SDL_PI_F * 3.5f + 1) * amp * 0.4f : 0;
 }
 
-void mapview_draw(MapView *m, SDL_Renderer *r, const Game *g, const uint8_t *visible, const Production *prod, int selected, int width,
-                  int height) {
+void mapview_draw(MapView *m, SDL_Renderer *r, const Game *g, const uint8_t *visible, const Production *prod, int selected, const Routes *routes,
+                  const uint8_t *picked, int width, int height) {
     float shx, shy;
     shake_offset(m, &shx, &shy);
     double keep_x = m->cx, keep_y = m->cy;
@@ -711,14 +731,77 @@ void mapview_draw(MapView *m, SDL_Renderer *r, const Game *g, const uint8_t *vis
             tri(&p, -0.95f, -0.05f, 0.95f, -0.05f, 0, 0.95f, RGB(COLOR_WEAVE));
         }
     }
-    /* Sieges you lay, and sieges laid to you: a red ring on the holding. */
-    for (int f = 0; f < g->faction_count; f++) {
-        int t = g->factions[f].army.target;
-        if (t < 0 || g->factions[f].gone || (f != g->player && w->tiles[t].owner != g->player)) continue;
-        float x, y;
-        tile_screen(m, w, t, width, height, &x, &y);
-        float thick = fmaxf(2.0f * s, 1.5f * m->ui_scale);
-        ring(&b, x, y, (float)R * s * 0.86f + thick * 0.5f, (float)R * s * 0.86f - thick * 0.5f, RGB(0xe0525a));
+    /* Holdings being taken: a red ring filling round the building. */
+    for (int u = 0; u < g->unit_count; u++) {
+        const Unit *x = &g->units[u];
+        if (!x->used || x->taking <= 0 || !on_screen[x->at] || !(visible[x->at] || x->owner == me)) continue;
+        float x0, y0;
+        tile_screen(m, w, x->at, width, height, &x0, &y0);
+        float uu = (float)R * 0.36f * s;
+        ring(&b, x0, y0, uu * 2.25f, uu * 1.95f, RGBA(0xffffff, 0.12f));
+        arc(&b, x0, y0, uu * 2.25f, uu * 1.95f, x->taking / (float)taking_need(g, x->at), RGB(0xe0525a));
+    }
+    /* Where your units are going: a line along the way, an arrowhead at its end. */
+    if (routes)
+        for (int u = 0; u < g->unit_count; u++) {
+            const Unit *x = &g->units[u];
+            int len = routes->len[u];
+            if (!x->used || x->owner != me || len <= 0) continue;
+            bool lit = picked && picked[u];
+            SDL_FColor c = lit ? RGB(0xf4f1ea) : RGBA(0xf4f1ea, 0.35f);
+            float lw = SDL_max((lit ? 2.6f : 1.8f) * s, lit ? 2.0f * m->ui_scale : 1.2f * m->ui_scale);
+            float px, py;
+            unit_spot(m, g, x, width, height, s, &px, &py);
+            for (int k = 0; k < len; k++) {
+                float qx, qy;
+                tile_screen(m, w, routes->path[u][k], width, height, &qx, &qy);
+                if (k == len - 1) {
+                    /* Stop short of the centre and point at it. */
+                    float dx = qx - px, dy = qy - py, d = SDL_sqrtf(dx * dx + dy * dy);
+                    if (d < 1) break;
+                    dx /= d, dy /= d;
+                    float head = SDL_max(7.0f * s, 5.0f * m->ui_scale);
+                    float ex = qx - dx * head * 0.4f, ey = qy - dy * head * 0.4f;
+                    line_px(&b, px, py, ex - dx * head, ey - dy * head, lw, c);
+                    Pen pen = {&b, 0, 0, 1};
+                    tri(&pen, ex + dx * head * 0.4f, ey + dy * head * 0.4f, ex - dx * head - dy * head * 0.6f, ey - dy * head + dx * head * 0.6f,
+                        ex - dx * head + dy * head * 0.6f, ey - dy * head - dx * head * 0.6f, c);
+                } else {
+                    line_px(&b, px, py, qx, qy, lw, c);
+                    disc(&(Pen){&b, qx, qy, 1}, 0, 0, lw * 0.5f, c);
+                }
+                px = qx, py = qy;
+            }
+        }
+    /* Units: a token in their house's colour, a figure for a soldier, a diamond for a drone. */
+    for (int u = 0; u < g->unit_count; u++) {
+        const Unit *x = &g->units[u];
+        if (!x->used || !on_screen[x->at] || !(x->owner == me || visible[x->at])) continue;
+        float ux, uy;
+        unit_spot(m, g, x, width, height, s, &ux, &uy);
+        float uu = (float)R * 0.3f * s;
+        Pen p = {&b, ux, uy, uu};
+        bool lit = picked && picked[u];
+        SDL_FColor col = faction_color(g, x->owner);
+        if (lit) disc(&p, 0, 0, 1.55f, RGB(COLOR_SELECT));
+        if (x->foe >= 0) disc(&p, 0, 0, lit ? 1.4f : 1.5f, RGB(0xe0525a));
+        disc(&p, 0, 0, 1.25f, col);
+        disc(&p, 0, 0, 1.05f, RGBA(0x0b0f14, 0.9f));
+        if (detail) {
+            if (x->kind == UNIT_DRONE) {
+                float dia[8] = {0, -0.75f, 0.6f, 0, 0, 0.75f, -0.6f, 0};
+                poly(&p, dia, 4, col);
+                disc(&p, 0, 0, 0.22f, RGBA(0x0b0f14, 0.9f));
+            } else {
+                disc(&p, 0, -0.42f, 0.24f, col);
+                tri(&p, -0.45f, 0.62f, 0.45f, 0.62f, 0, -0.18f, col);
+            }
+        }
+        if (x->hp < UNIT_HP) {
+            float hw = 1.1f, share = x->hp / (float)UNIT_HP;
+            rect(&p, -hw, 1.38f, hw, 1.62f, RGBA(0x0b0f14, 0.9f));
+            rect(&p, -hw, 1.38f, -hw + 2 * hw * share, 1.62f, RGB(share > 0.5f ? 0x5fd38a : share > 0.25f ? COLOR_AMBER : 0xe0525a));
+        }
     }
     if (selected >= 0) {
         float x, y;

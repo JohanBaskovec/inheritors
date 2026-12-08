@@ -46,12 +46,14 @@ enum {
     A_HOUSE_CLOSE,
     /* arg: law * 4 + option */
     A_PROPOSE,
-    A_RECRUIT,   /* arg: how many */
-    A_DRONES,    /* arg: how many */
-    A_DISBAND,   /* arg: how many troops */
+    A_TRAIN,     /* arg: the kind of unit, at the barracks on the selected hex */
+    A_UNIT,      /* arg: one of your units, to take command of */
+    A_UNIT_CLOSE,
+    A_NEARBY,    /* commands your units near the one commanded too */
+    A_HALT,      /* the units commanded stop where they are */
+    A_SEND,      /* arg: a hex to send the units commanded to */
+    A_DISBAND,   /* the units commanded go home for good */
     A_COMMANDER, /* arg: person, or -1 */
-    A_BESIEGE,   /* the selected hex */
-    A_RECALL,
     A_DECLARE,   /* arg: faction */
     A_PEACE,     /* arg: faction * 4 + terms */
     A_LEAVE_FEDERATION,
@@ -131,6 +133,10 @@ typedef struct {
 
     int tab;
     int selected;
+    /* Your units under command (picked), the first of them (unit, or -1), and the way each of your units is going. */
+    int unit;
+    uint8_t picked[UNIT_MAX];
+    Routes *routes;
     bool show_report, show_menu;
     /* Waiting cards are shown (they can be put off with "Later"). */
     bool show_events;
@@ -187,6 +193,10 @@ void app_layout(App *a);
 void app_press(App *a, int action, int arg);
 /* Recomputes what depends on the game after it changed. */
 void app_refresh(App *a);
+/* Takes command of one of your units (and only it), or of none with -1. */
+void app_command(App *a, int unit);
+/* A tap on the map with units under command, or on one of your units: true if it was used. */
+bool app_map_tap(App *a, int tile);
 
 /* feel.c: sounds, effects on the map, shakes and buzzes for what a move did. */
 void app_feel(App *a, const Game *prev, int action, int arg);

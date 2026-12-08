@@ -55,6 +55,16 @@ static int wars_against(const Game *g, int f) {
     return n;
 }
 
+/* Your holdings that enemy units are taking. */
+static int being_taken(const Game *g) {
+    int n = 0;
+    for (int u = 0; u < g->unit_count; u++) {
+        const Unit *x = &g->units[u];
+        n += x->used && x->taking > 0 && g->world.tiles[x->at].owner == g->player;
+    }
+    return n;
+}
+
 /* A quarter's rules ran today: what the end of a turn did. */
 static void quarter_passed(App *a, const Game *prev) {
     Game *g = a->game;
@@ -100,10 +110,17 @@ void app_day(App *a) {
         const Tile *t = &g->world.tiles[i];
         if (t->job && t->job_left <= 1 && (t->owner == g->player || a->visible[i])) ending[n] = i, jobs[n++] = t->job;
     }
-    const Army *x = &player_c(g)->army;
-    int army = x->troops + x->drones;
-    bool training = (x->recruits && x->recruit_days <= 1) || (x->new_drones && x->drone_days <= 1);
+    /* Soldiers and drones due out of a barracks; holdings of yours that enemy units began to take. */
+    int army = units_of(g, g->player, -1);
+    bool training = false;
+    for (int k = 0; k < g->training_count; k++) training |= g->training[k].owner == g->player && g->training[k].left <= 1;
+    int taken_before = being_taken(g);
     if (advance_day(g)) quarter_passed(a, a->before);
+    if (!g->over && being_taken(g) > taken_before && a->running) {
+        a->running = false;
+        snprintf(a->toast, sizeof a->toast, "Enemy soldiers are taking one of your holdings! The clock is stopped.");
+        app_save(a);
+    }
     if (n || training) app_work_felt(a, ending, jobs, n, army);
     a->dirty = true;
 }

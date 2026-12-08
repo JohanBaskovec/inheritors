@@ -57,6 +57,8 @@ const BuildingDef BUILDINGS[B_COUNT] = {
                  .description = "Buys and sells goods on the colony market, following your market orders."},
     [B_OUTPOST] = {.name = "Outpost", .cost = 120, .terrain = ANY_GROUND, .buildable = true,
                    .description = "A claim office far from home. Land near it is priced from here instead of from your capital."},
+    [B_BARRACKS] = {.name = "Barracks", .cost = 100, .terrain = OPEN | T(VOLCANIC), .buildable = true,
+                    .description = "Trains soldiers and builds drones, one at a time. Each steps out onto the map as a unit of its own."},
     [B_EXTRACTOR] = {.name = "Extractor", .cost = 200, .terrain = ANY_GROUND, .crew = 2,
                      .inputs = {[RES_POWER] = 3}, .deposit = true, .upgradable = true, .buildable = true,
                      .description = "Works a surveyed rare deposit: crystal, helium-3 or rare earths, 2 a quarter."},

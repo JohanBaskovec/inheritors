@@ -56,6 +56,7 @@ typedef enum {
     B_HABITAT,
     B_DEPOT,
     B_OUTPOST,
+    B_BARRACKS,
     B_EXTRACTOR,
     B_HALL,
     /* The Weave's organs: grown on its forest, owned by no house. */

@@ -126,6 +126,7 @@ uint32_t app_fresh_seed(void) {
 static void start(App *a) {
     a->undo_count = 0;
     a->selected = -1;
+    app_command(a, -1);
     a->market_open = -1;
     a->show_report = a->show_menu = false;
     a->show_events = a->game->event_count > 0;
@@ -176,8 +177,8 @@ static void demo(App *a) {
     do_set_order(g, RES_ORE, o, me);
     for (int t = 0; t < 3; t++) end_turn(g);
     /* Work under way, to show: a generator going up and a road being laid near the seat. */
-    int jobs[2] = {B_GENERATOR, -1};
-    for (int k = 0; k < 2; k++) {
+    int jobs[3] = {B_GENERATOR, B_BARRACKS, -1};
+    for (int k = 0; k < 3; k++) {
         int best = -1, best_d = 1 << 30;
         for (int i = 0; i < world_size(&g->world); i++) {
             if (jobs[k] >= 0 ? can_build(g, i, jobs[k], me) != NULL : can_build_road(g, i, me) != NULL) continue;
@@ -187,7 +188,7 @@ static void demo(App *a) {
         if (best >= 0 && jobs[k] >= 0) do_build(g, best, jobs[k], me);
         else if (best >= 0) do_build_road(g, best, me);
     }
-    if (!can_recruit(g, 2)) do_recruit(g, 2);
+    for (int k = 0; k < 2; k++) spawn_unit(g, me, UNIT_TROOP, player(g)->capital);
     start(a);
 }
 
@@ -266,7 +267,7 @@ EMSCRIPTEN_KEEPALIVE const char *inh_buttons(void) {
 }
 
 static float sheet_scroll(void) {
-    static const char *SHEETS[] = {"Sheet", "Industry", "Market", "Report", "MenuSheet", "Family", "Person", "Event", "Over", "Houses", "House", "Setup", "Intro"};
+    static const char *SHEETS[] = {"Sheet", "Industry", "Market", "Report", "MenuSheet", "Family", "Person", "Event", "Over", "Houses", "House", "Setup", "Intro", "UnitSheet"};
     for (int k = 0; k < (int)(sizeof SHEETS / sizeof SHEETS[0]); k++) {
         Clay_ScrollContainerData d = Clay_GetScrollContainerData(Clay_GetElementId((Clay_String){.length = (int32_t)strlen(SHEETS[k]), .chars = SHEETS[k]}));
         if (d.found) return d.scrollPosition->y;
@@ -289,11 +290,11 @@ EMSCRIPTEN_KEEPALIVE const char *inh_state(void) {
     snprintf(out, sizeof out,
              "{\"day\":%d,\"running\":%d,\"speed\":%d,\"turn\":%d,\"credits\":%d,\"population\":%d,\"buildings\":%d,\"selected\":%d,\"tab\":%d,\"report\":%d,\"undo\":%d,"
              "\"seed\":%u,\"loaded\":%d,\"down\":%d,\"scroll\":%.0f,\"events\":%d,\"showing_events\":%d,\"person\":%d,\"over\":%d,"
-             "\"people\":%d,\"head\":%d,\"house\":%d,\"influence\":%d,\"proposal\":%d,\"laws\":\"%d%d%d%d%d\",\"member\":%d,\"troops\":%d,\"target\":%d,\"siege\":%d,\"wars\":%d,\"score\":%d,\"opening\":%d,\"offers\":%d,\"contracts\":%d,\"offer_id\":%d,\"sound\":%d,\"vibration\":%d,\"campaign\":%d,\"answered\":%d,\"forest\":%d,\"threat\":%d,\"outcome\":%d,\"toast\":\"%.80s\"}",
+             "\"people\":%d,\"head\":%d,\"house\":%d,\"influence\":%d,\"proposal\":%d,\"laws\":\"%d%d%d%d%d\",\"member\":%d,\"troops\":%d,\"target\":%d,\"training\":%d,\"wars\":%d,\"score\":%d,\"opening\":%d,\"offers\":%d,\"contracts\":%d,\"offer_id\":%d,\"sound\":%d,\"vibration\":%d,\"campaign\":%d,\"answered\":%d,\"forest\":%d,\"threat\":%d,\"outcome\":%d,\"unit\":%d,\"unit_to\":%d,\"toast\":\"%.80s\"}",
              g->day, a->running, a->speed + 1, g->turn, player_c(g)->credits, player_c(g)->population, buildings, a->selected, a->tab, a->show_report, a->undo_count,
              g->world.seed, a->loaded, a->down, sheet_scroll(), g->event_count, a->show_events, a->person, g->over, g->people_count,
              player_c(g)->head, a->house, player_c(g)->influence, g->proposal_law, g->laws[0], g->laws[1], g->laws[2], g->laws[3], g->laws[4],
-             player_c(g)->member, player_c(g)->army.troops, player_c(g)->army.target, player_c(g)->army.siege, wars, score, a->opening, g->offer_count, g->contract_count, g->offer_count ? g->offers[0].id : -1, feel_settings.sound, feel_settings.vibration, g->campaign, fled + absorbed + pacts, forest_count(g), g->play.threat_house, g->play.outcome, a->toast);
+             player_c(g)->member, units_of(g, g->player, -1), player_c(g)->army.target, training_of(g, g->player, -1), wars, score, a->opening, g->offer_count, g->contract_count, g->offer_count ? g->offers[0].id : -1, feel_settings.sound, feel_settings.vibration, g->campaign, fled + absorbed + pacts, forest_count(g), g->play.threat_house, g->play.outcome, a->unit, a->unit >= 0 ? g->units[a->unit].to : -1, a->toast);
     return out;
 }
 #endif
@@ -320,7 +321,8 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     a->turn_start = SDL_calloc(1, sizeof(Game));
     a->before = SDL_calloc(1, sizeof(Game));
     a->fc = SDL_calloc(1, sizeof(Forecast));
-    if (!a->game || !a->scratch || !a->turn_start || !a->fc || !a->before) return SDL_APP_FAILURE;
+    a->routes = SDL_calloc(1, sizeof(Routes));
+    if (!a->game || !a->scratch || !a->turn_start || !a->fc || !a->before || !a->routes) return SDL_APP_FAILURE;
 
     // On the web the shell's CSS sizes the canvas to the page; SDL follows it.
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
@@ -350,12 +352,12 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     uint32_t seed = 0;
     int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, war = -1, deal = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1, post = -1, clan = -1, mystery = 0, ending = 0;
     bool want_robot = false, want_contracts = false;
-    int opening = 0, burst = -1, side = 0, days = 0, speed = 0;
+    int opening = 0, burst = -1, side = 0, days = 0, speed = 0, unit = -1, unit_to = -1, unit_days = 0;
     bool want_demo = false, want_report = false, want_menu = false, want_court = false, want_weave = false, want_commune = false;
     for (int k = 1; k < argc; k++) {
         const char *next = k + 1 < argc ? argv[k + 1] : "";
         if (SDL_strcmp(argv[k], "--seed") == 0) seed = (uint32_t)SDL_strtoul(next, NULL, 10);
-        else if (SDL_strcmp(argv[k], "--select") == 0) select = SDL_strcmp(next, "capital") == 0 ? -2 : SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--select") == 0) select = SDL_strcmp(next, "capital") == 0 ? -2 : SDL_strcmp(next, "barracks") == 0 ? -3 : SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--tab") == 0) tab = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--market") == 0) market = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--screenshot") == 0) a->screenshot = next;
@@ -367,6 +369,13 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         else if (SDL_strcmp(argv[k], "--person") == 0) person = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--house") == 0) house = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--kill") == 0) kill = SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--unit") == 0) {
+            /* I, I:H or I:H:D: command your unit I, send it to hex H, let D days pass. */
+            unit = SDL_atoi(next);
+            const char *c = SDL_strchr(next, ':');
+            if (c) unit_to = SDL_atoi(c + 1), c = SDL_strchr(c + 1, ':');
+            if (c) unit_days = SDL_atoi(c + 1);
+        }
         else if (SDL_strcmp(argv[k], "--war") == 0) war = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--deal") == 0) deal = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--court") == 0) want_court = true;
@@ -409,12 +418,12 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     if (years > 0) live_years(a, years);
     if (days > 0) live_days(a, days);
     if (war > 0 && war < a->game->faction_count) {
-        /* Leave the federation, raise troops, see the enemy's seat and declare war, to look at a war. */
+        /* Leave the federation, raise soldiers, see the enemy's seat and declare war, to look at a war. */
         Game *g = a->game;
         do_leave_federation(g);
-        player(g)->credits += 20 * TROOP_CREDITS;
         int n = player(g)->population - 1 < 20 ? player(g)->population - 1 : 20;
-        do_recruit(g, n);
+        for (int k = 0; k < n; k++)
+            if (spawn_unit(g, g->player, UNIT_TROOP, player(g)->capital) >= 0) player(g)->population--;
         for (int i = 0; i < world_size(&g->world); i++)
             if (hex_distance_i(i, g->factions[war].capital, g->world.width) <= 2) g->world.tiles[i].explored |= (uint8_t)(1u << g->player);
         do_declare_war(g, war);
@@ -508,6 +517,8 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         start(a);
     }
     if (select == -2) select = player(a->game)->capital;
+    for (int i = 0; select == -3 && i < world_size(&a->game->world); i++)
+        if (a->game->world.tiles[i].building == B_BARRACKS && a->game->world.tiles[i].owner == a->game->player) select = i;
     if (select >= 0 && select < world_size(&a->game->world)) {
         a->selected = select;
         app_focus(a, select);
@@ -531,6 +542,24 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         a->clan = clan;
     }
     a->show_weave = want_weave;
+    if (unit >= 0) {
+        /* Debug: your unit I (counting yours only) under command, sent to a hex, some days on. */
+        Game *g = a->game;
+        int u = -1;
+        for (int k = 0, n = 0; k < g->unit_count && u < 0; k++)
+            if (g->units[k].used && g->units[k].owner == g->player && n++ == unit) u = k;
+        if (u >= 0 && unit_to >= 0) {
+            const char *e = do_order(g, u, unit_to);
+            if (e) SDL_Log("--unit: %s", e);
+        }
+        for (int d = 0; d < unit_days && !g->over; d++) {
+            advance_day(g);
+            g->event_count = 0;
+        }
+        app_refresh(a);
+        app_command(a, u);
+        if (a->unit >= 0) app_focus(a, g->units[a->unit].at);
+    }
     if (want_contracts) {
         /* Seasons pass until a house offers a contract; you take it, and another offer waits. */
         Game *g = a->game;
@@ -589,6 +618,7 @@ static bool back(App *a) {
     else if (a->clan >= 0) a->clan = -1;
     else if (a->show_weave) a->show_weave = false;
     else if (a->tab != TAB_WORLD) a->tab = TAB_WORLD;
+    else if (a->unit >= 0) app_command(a, -1);
     else if (a->selected >= 0) a->selected = -1;
     else return false;
     a->dirty = true;
@@ -657,14 +687,18 @@ SDL_AppResult SDL_AppEvent(void *state, SDL_Event *e) {
             if (a->dragged) animate(a, 1500);
         } else if (!a->dragged) {
             int tile = mapview_pick(&a->map, &a->game->world, e->button.x, e->button.y, a->width, a->height);
-            if (tile >= 0 && tile != a->selected) sfx_play(SND_TAP, 0);
-            a->selected = tile == a->selected ? -1 : tile;
-            if (a->selected >= 0) {
-                keep_above_sheet(a, a->selected);
-                a->tab = TAB_WORLD;
-                a->show_report = a->show_menu = false;
-            }
             a->toast[0] = 0;
+            if (app_map_tap(a, tile)) {
+                /* Units under command were sent, or taken command of. */
+            } else {
+                if (tile >= 0 && tile != a->selected) sfx_play(SND_TAP, 0);
+                a->selected = tile == a->selected ? -1 : tile;
+                if (a->selected >= 0) {
+                    keep_above_sheet(a, a->selected);
+                    a->tab = TAB_WORLD;
+                    a->show_report = a->show_menu = false;
+                }
+            }
         }
         pressed_action = A_NONE;
         a->dirty = true;
@@ -778,7 +812,7 @@ SDL_AppResult SDL_AppIterate(void *state) {
     SDL_FColor bg = RGB(COLOR_BG);
     SDL_SetRenderDrawColorFloat(a->renderer, bg.r, bg.g, bg.b, 1);
     SDL_RenderClear(a->renderer);
-    mapview_draw(&a->map, a->renderer, a->game, a->visible, &a->fc->p, a->selected, a->width, a->height);
+    mapview_draw(&a->map, a->renderer, a->game, a->visible, &a->fc->p, a->selected, a->routes, a->picked, a->width, a->height);
     app_layout(a);
     Clay_RenderCommandArray cmds = ui_end(&a->ui);
     if (a->screenshot) {
@@ -786,7 +820,7 @@ SDL_AppResult SDL_AppIterate(void *state) {
         app_layout(a);
         cmds = ui_end(&a->ui);
         SDL_RenderClear(a->renderer);
-        mapview_draw(&a->map, a->renderer, a->game, a->visible, &a->fc->p, a->selected, a->width, a->height);
+        mapview_draw(&a->map, a->renderer, a->game, a->visible, &a->fc->p, a->selected, a->routes, a->picked, a->width, a->height);
         ui_draw(&a->ui, cmds);
         SDL_Surface *shot = SDL_RenderReadPixels(a->renderer, NULL);
         if (shot) {

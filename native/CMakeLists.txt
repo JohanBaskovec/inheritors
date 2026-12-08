@@ -36,6 +36,7 @@ add_library(inh_core STATIC
   src/core/rng.c
   src/core/terrain.c
   src/core/war.c
+  src/core/units.c
   src/core/diplomacy.c
   src/core/court.c
   src/core/schemes.c

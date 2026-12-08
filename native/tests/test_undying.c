@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "unit_fixtures.h"
 #include "config.h"
 #include "game.h"
 #include "util.h"
@@ -255,10 +256,10 @@ static void test_endings(void) {
         if (g.world.tiles[i].terrain == TERRAIN_FOREST && !g.world.tiles[i].building && clan_at(&g, i) < 0) g.mystery.heart = (int16_t)i;
     int heart = g.mystery.heart;
     player(&g)->credits = 1000;
-    player(&g)->army.troops = 20;
+    set_units(&g, 0, -1, 20);
     queue_event(&g, EV_CHOICE, -1);
     CHECK(choice_named(&g.events[0], "Burn the heart") == 1 && resolve_event(&g, 1) == NULL, "burned");
-    CHECK(weave_dead(&g) && player(&g)->credits == 1000 - MYSTERY_FIRE_CREDITS && player(&g)->army.troops == 20 - MYSTERY_FIRE_TROOPS, "it is dead");
+    CHECK(weave_dead(&g) && player(&g)->credits == 1000 - MYSTERY_FIRE_CREDITS && units_of(&g, 0, UNIT_TROOP) == 20 - MYSTERY_FIRE_TROOPS, "it is dead");
     CHECK(g.world.tiles[heart].terrain == TERRAIN_PLAINS && organs(&g, B_NONE, NULL) == 0, "the heart is ash");
     CHECK(can_commune(&g) != NULL && exposure_gain(&g) == 0, "silent, and no spores");
     int forest = forest_count(&g);

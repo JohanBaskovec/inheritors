@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "unit_fixtures.h"
 #include "config.h"
 #include "game.h"
 #include "hex.h"
@@ -105,9 +106,11 @@ static void test_protection_and_displacement(void) {
     (void)n;
 
     /* Driving them out takes troops; the others never forget. */
-    player(&g)->army.troops = 1;
+    set_units(&g, you, -1, 1);
     CHECK(can_displace(&g, c) != NULL, "too few troops");
-    player(&g)->army.troops = 40;
+    set_units(&g, you, -1, 0);
+    for (int k = 0; k < 40; k++) spawn_unit(&g, you, UNIT_TROOP, v);
+    CHECK(can_displace(&g, c) == NULL, "soldiers around the village");
     int stock[RES_COUNT];
     total_stock(&g, you, stock);
     int medicine = stock[RES_MEDICINE];
@@ -141,8 +144,7 @@ static void test_raids(void) {
     for (int f = 0; f < g.faction_count; f++) g.clans[c].opinion[f] = f == you ? -100 : 80;
     int at = stores_near(c, you);
     CHECK(at >= 0, "stores in reach");
-    player(&g)->army.troops = 0;
-    player(&g)->army.drones = 0;
+    set_units(&g, you, -1, 0);
     SeasonReport rep;
     memset(&rep, 0, sizeof rep);
     for (int k = 0; k < 20 && g.world.tiles[at].stock[RES_FOOD] == 100; k++) {
@@ -157,7 +159,7 @@ static void test_raids(void) {
     with_clans(3, 1);
     int f = 1;
     g.clans[c].regard[f] = -100;
-    g.factions[f].army.troops = 200;
+    set_units(&g, f, -1, 60);
     g.factions[f].army.target = -1;
     Person *head = &g.people[g.factions[f].head];
     head->skills[SK_WAR] = 20;
@@ -213,12 +215,12 @@ static void test_generations(void) {
 static void test_cards(void) {
     with_clans(11, 1);
     int c = 0, you = g.player;
-    player(&g)->army.troops = 5;
+    set_units(&g, you, -1, 5);
     g.event_count = 0;
     PendingEvent *e = queue_event(&g, EV_CLAN_BEASTS, c);
     CHECK(e && e->choice_count == 3, "beasts");
-    CHECK(resolve_event(&g, 0) == NULL && clan_opinion(&g, c, you) == 20 && player(&g)->army.troops == 3, "troops sent");
-    player(&g)->army.troops = 1;
+    CHECK(resolve_event(&g, 0) == NULL && clan_opinion(&g, c, you) == 20 && units_of(&g, you, UNIT_TROOP) == 3, "troops sent");
+    set_units(&g, you, -1, 1);
     queue_event(&g, EV_CLAN_BEASTS, c);
     CHECK(choice_blocked(&g, 0) != NULL, "too few troops");
     g.event_count = 0;

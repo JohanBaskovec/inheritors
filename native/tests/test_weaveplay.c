@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "unit_fixtures.h"
 #include "config.h"
 #include "game.h"
 #include "hex.h"
@@ -124,7 +125,7 @@ static void test_overgrow(void) {
     int weak = overgrow_odds(&g, hold);
     CHECK(!do_grow_organ(&g, edge, B_DEN), "a den beside it");
     CHECK(overgrow_odds(&g, hold) > weak, "odds %d -> %d", weak, overgrow_odds(&g, hold));
-    g.factions[f].army.troops = 0;
+    set_units(&g, f, -1, 0);
     bool won = false;
     CHECK(!do_overgrow(&g, hold, &won) && won, "overgrowing");
     CHECK(g.world.tiles[hold].owner == NO_OWNER && g.world.tiles[hold].terrain == TERRAIN_FOREST && !g.world.tiles[hold].building, "taken");
@@ -136,7 +137,7 @@ static void test_overgrow(void) {
     f = 1;
     int hall = g.factions[f].capital;
     g.play.fear[f] = WP_FLEE_FEAR;
-    g.factions[f].army.troops = 0;
+    set_units(&g, f, -1, 0);
     m = hex_neighbors(hall, g.world.width, g.world.height, nb);
     g.world.tiles[nb[0]].terrain = TERRAIN_FOREST, g.world.tiles[nb[0]].building = B_DEN, g.world.tiles[nb[0]].owner = NO_OWNER;
     for (int tries = 0; tries < 10 && !g.factions[f].gone; tries++) do_overgrow(&g, hall, &won);
@@ -150,9 +151,9 @@ static void test_overgrow(void) {
 static void test_spores(void) {
     game_new_campaign(&g, 4, CAMPAIGN_WEAVE);
     weave(&g)->influence = 60;
-    int f = 1, troops = g.factions[f].army.troops;
+    int f = 1, troops = units_of(&g, f, UNIT_TROOP);
     CHECK(!do_storm(&g, f) && g.play.fear[f] == WP_STORM_FEAR, "a storm: fear %g", g.play.fear[f]);
-    CHECK(g.factions[f].army.troops < troops || troops < 7, "storm troops %d -> %d", troops, g.factions[f].army.troops);
+    CHECK(units_of(&g, f, UNIT_TROOP) < troops || troops < 7, "storm troops %d -> %d", troops, units_of(&g, f, UNIT_TROOP));
     CHECK(can_offer_pact(&g, f) != NULL, "a pact without trust");
     for (int k = 0; k < 7; k++) CHECK(!do_whisper(&g, f), "whisper %d", k);
     CHECK(!do_offer_pact(&g, f) && g.play.pact[f], "a pact");

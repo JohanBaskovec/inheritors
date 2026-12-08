@@ -197,37 +197,41 @@
 #define DRONE_CREDITS 60
 #define DRONE_PARTS 2
 #define DRONE_UPKEEP 2
-#define RECRUIT_DAYS 30           /* troops train this long before they join the army */
-#define DRONE_DAYS 45             /* and drones take this long to build */
+#define RECRUIT_DAYS 30           /* a barracks trains a soldier this long */
+#define DRONE_DAYS 45             /* and builds a drone this long */
 #define DRONE_STRENGTH 1.5
 #define COMMAND_PER_WAR 0.04      /* strength per point of the commander's war skill */
-#define DEFENCE 1.25              /* defenders' advantage */
-#define HALL_DEFENCE 1.5          /* ...behind a hall's walls */
-#define WAR_LUCK 0.25             /* each side's strength is scaled by up to this much either way */
-#define WINNER_LOSS_LO 0.1
-#define WINNER_LOSS_HI 0.2
-#define LOSER_LOSS_LO 0.3
-#define LOSER_LOSS_HI 0.45
-#define SIEGE_WINS 2              /* siege battles won before a holding falls */
-#define HALL_SIEGE_WINS 3
-#define COMMANDER_DEATH 0.05
-#define COMMANDER_DEATH_IF_LOST 0.12
+#define DEFENCE 1.25              /* a unit defending its own building */
+#define HALL_DEFENCE 1.5          /* ...its house's seat or a hall */
+#define WAR_LUCK 0.25             /* each day's blows are scaled by up to this much either way */
+#define COMMANDER_DEATH 0.02      /* the commander's risk each time the house loses a unit */
+
+/* Units on the map: one soldier or drone each, one to a hex. */
+#define UNIT_MAX 320
+#define UNIT_HP 100
+#define BARRACKS_QUEUE 5          /* soldiers and drones waiting at one barracks */
+#define TRAIN_MAX 64
+#define UNIT_SIGHT 2
+#define MOVE_ROAD 2               /* half-days to step along a road (terrain costs are in TERRAIN) */
+#define MOVE_RAIL 1
+#define MOVE_WAIT 3               /* days a unit waits behind a friend before it finds another way */
+#define BATTLE_DAMAGE 12          /* hit points a day each side deals at even odds */
+#define WOUNDED_STRENGTH 0.5      /* a unit's strength near death, against 1 unhurt */
+#define UNIT_HEAL_HOME 4          /* hit points a day out of battle, on its own land */
+#define UNIT_HEAL_AWAY 1
+#define TAKE_DAYS 20              /* days a unit stands on an enemy building to take it */
+#define TAKE_DAYS_SEAT 60         /* ...a hall or the house's seat */
+#define TAKE_HELPERS 2            /* friendly units beside it speed the taking, up to this many */
 #define NO_CLAIM_INFLUENCE 20     /* declaring war without a claim, under the open law */
 #define NO_CLAIM_OPINION (-10)
 #define WAR_OPINION (-50)         /* opinion of the house that declares war on you */
 #define PEACE_OPINION 10
 #define TRUCE_SEASONS 8
-#define SCORE_BATTLE_WON 10
-#define SCORE_BATTLE_LOST (-10)
+#define SCORE_KILL 4              /* a unit of the other side killed */
 #define SCORE_CAPTURE 35
 #define SCORE_HALL_CAPTURE 50
-#define SCORE_RAID_LOST (-20)
-#define SCORE_RAID_REPELLED 10
 #define WAR_MOOD (-2)             /* colonist mood each season you are at war */
 #define WAR_DEMAND 0.3            /* wartime demand for alloy and parts, as a share of market volume */
-#define RAID_CHANCE_LO 0.25       /* a season, at aggression 0 and 1 */
-#define RAID_CHANCE_HI 0.7
-#define RAID_MIN_TROOPS 4
 #define WHITE_PEACE_SCORE (-10)
 #define WHITE_PEACE_AFTER 6
 #define TRIBUTE_SCORE 40
@@ -240,11 +244,15 @@
 
 /* How the computer's houses make war. */
 #define AI_DECLARE_CHANCE 0.15    /* a season, at aggression 1 with one reason */
-#define AI_WAR_STRENGTH 1.2       /* its army against the target's home guard, before it dares */
+#define AI_WAR_STRENGTH 1.2       /* its army against the target's, before it dares */
 #define AI_WAR_MIN_TROOPS 6
 #define AI_WAR_REACH 4            /* the target's land within this many hexes of its own */
 #define AI_HATRED (-40)           /* hatred enough to be a reason on its own */
-#define AI_MARCH_AT 0.9           /* marches on a holding when its army is this share of the defence there */
+#define AI_MARCH_AT 0.9           /* marches on a holding when its army is this share of the units guarding it */
+#define AI_UNIT_DAYS 3            /* its units get new orders this often */
+#define AI_HOME_GUARD 0.3         /* share of its units kept home at war */
+#define AI_RETREAT_HP 35          /* a unit this hurt goes home to heal */
+#define AI_GUARD_REACH 2          /* enemy units this near its buildings are driven off */
 #define AI_PEACE_AFTER 12         /* wars between other factions end in white peace after this, if no one is winning */
 #define AI_AT_WAR_TROOPS 1.5
 /* Rival troops. */
@@ -255,7 +263,8 @@
 #define RIVAL_LANDED_TROOP_SHARE 0.5
 #define RIVAL_FULL_TROOPS_AT 12   /* buildings before it wants its full troops */
 #define RIVAL_TROOP_UPKEEP 2
-#define RIVAL_RECRUIT_ABOVE 1200
+#define RIVAL_RECRUIT_ABOVE 600
+#define RIVAL_BARRACKS_ABOVE 300   /* credits past its reserve before it builds a barracks */
 
 /* Diplomacy between houses. */
 #define GIFT_PER_10 1              /* opinion per 10 credits given */
@@ -397,6 +406,7 @@
 #define CLAN_FRIENDLY_AT 30
 #define CLAN_WARRIOR_SHARE 0.3
 #define CLAN_RAID_REACH 6
+#define CLAN_DISPLACE_REACH 3     /* your units within this of a village can drive the clan out */
 #define CLAN_RAID_CHANCE 0.2         /* times the way's raid */
 #define CLAN_RAID_HATRED 0.25        /* more against a house it hates, times its aggression */
 #define CLAN_RAID_TAKE 15

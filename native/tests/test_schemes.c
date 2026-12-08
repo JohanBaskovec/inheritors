@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "unit_fixtures.h"
 #include "game.h"
 
 static Game g;
@@ -65,18 +66,18 @@ static void test_schemes_run(void) {
     /* Sabotage that fails and is found out: they are angry and hold a claim on you. */
     g.turn++;
     g.factions[f].credits = 1000;
-    g.factions[f].army.troops = 20;
+    set_units(&g, f, -1, 20);
     before = opinion_of(&g, f, 0);
     int other = opinion_of(&g, 2, 0);
     CHECK(run(SCHEME_SABOTAGE, f, false, true) == NULL, "sabotage");
-    CHECK(g.factions[f].credits == 1000 && g.factions[f].army.troops == 20, "it failed");
+    CHECK(g.factions[f].credits == 1000 && units_of(&g, f, UNIT_TROOP) == 20, "it failed");
     CHECK(opinion_of(&g, f, 0) < before && opinion_of(&g, 2, 0) < other, "found out: %d -> %d", before, opinion_of(&g, f, 0));
     CHECK(g.grievances >> f & 1, "they hold a claim on you");
     /* Sabotage that works. */
     g.turn++;
     CHECK(run(SCHEME_SABOTAGE, f, true, false) == NULL, "sabotage again");
-    CHECK(g.factions[f].credits == 1000 - SABOTAGE_WEALTH && g.factions[f].army.troops == 15, "wrecked: %d credits, %d troops", g.factions[f].credits,
-          g.factions[f].army.troops);
+    CHECK(g.factions[f].credits == 1000 - SABOTAGE_WEALTH && units_of(&g, f, UNIT_TROOP) == 15, "wrecked: %d credits, %d troops", g.factions[f].credits,
+          units_of(&g, f, UNIT_TROOP));
 
     /* An accident: the heir takes over. */
     g.turn++;

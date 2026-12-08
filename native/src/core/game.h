@@ -13,7 +13,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 16
+#define SAVE_VERSION 17
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -133,19 +133,43 @@ typedef struct {
     int days;
 } Ledger;
 
-/* A faction's army: troops are colonists taken from work; drones cost parts and guard at home. */
+/* A faction's army is its units on the map (Game.units); this is what it holds as a whole. */
 typedef struct {
-    int troops, drones;
-    /* Troops in training and drones being built, and the days until they join. */
-    int recruits, recruit_days;
-    int new_drones, drone_days;
-    /* A family member leading it, or -1. */
+    /* A family member leading it, or -1: their war skill strengthens every unit. */
     int commander;
-    /* The enemy holding it besieges, or -1 when home. */
+    /* The enemy holding a computer house's units march on, or -1. */
     int target;
-    /* Siege battles won there so far. */
-    int siege;
 } Army;
+
+/* A unit on the map: one soldier (a colonist taken from work) or one drone,
+ * one to a hex (units.c). It walks a step at a time toward where it was sent,
+ * fights an enemy unit it was sent against, and takes an enemy building it
+ * stands on. */
+enum { UNIT_TROOP, UNIT_DRONE, UNIT_KINDS };
+typedef struct {
+    bool used;
+    int8_t owner;
+    uint8_t kind;
+    uint8_t hp;
+    /* Where it stands, where it was sent (-1: nowhere), and the hex it is stepping onto (-1: none). */
+    int16_t at, to, next;
+    /* Half-days into that step, and the step's length. */
+    uint8_t step, cost;
+    /* Days it has waited behind a friend. */
+    uint8_t wait;
+    /* The enemy unit it attacks, or -1. */
+    int16_t foe;
+    /* Days it has stood on the enemy building it is taking. */
+    int16_t taking;
+} Unit;
+
+/* A soldier or drone in training at a barracks, in order: each barracks works on its first. */
+typedef struct {
+    int16_t at;
+    int8_t owner;
+    uint8_t kind;
+    int16_t left;
+} Training;
 
 /* A player in the world. Every faction of a kind runs the same rules; the
  * player's is just the one whose orders come from the screen. */
@@ -565,6 +589,11 @@ typedef struct {
     /* CAMPAIGN_HOUSE, or CAMPAIGN_WEAVE: then the player is the Weave, and `play` holds its campaign. */
     int8_t campaign;
     WeavePlay play;
+    /* Units on the map (unit_count: how far the table is in use), and training at barracks, in order. */
+    Unit units[UNIT_MAX];
+    int unit_count;
+    Training training[TRAIN_MAX];
+    int training_count;
 } Game;
 
 /* --- Setting up ----------------------------------------------------------- */
@@ -645,10 +674,8 @@ bool finished(const Tile *t);
 int build_days(int building);
 void start_job(Tile *t, int job, int by, int days);
 void end_job(Tile *t);
-/* A day's work everywhere: hexes, troops in training, drones being built. */
+/* A day's work on every hex. */
 void work_day(Game *g);
-/* Troops into training: they join the army RECRUIT_DAYS later. */
-void train_troops(Army *a, int n);
 
 /* --- The season's work -------------------------------------------------------- */
 
@@ -909,29 +936,76 @@ uint8_t enemies_of(const Game *g, int f);
 bool in_truce(const Game *g, int a, int b);
 
 const Person *commander_of(const Game *g, int f);
+/* Every unit's strength scales by this: its commander's war skill and its minister of war. */
+double command_of(const Game *g, int f);
+/* The strength of all its units, and of its allied clans for the player: what others weigh. */
 double field_strength(const Game *g, int f);
-/* What guards a faction's buildings: the whole army, or only drones while it is away. */
-double home_strength(const Game *g, int f);
-/* What an army must beat at a holding: its owner's home guard behind walls. */
-double defence_at(const Game *g, int index);
-/* Troops a computer house wants: its head's temper, growing with its colony. */
+/* Soldiers a computer house wants: its head's temper, growing with its colony. */
 int troop_target(const Game *g, int f);
-
-const char *can_recruit(const Game *g, int n);
-const char *do_recruit(Game *g, int n);
-const char *can_build_drones(const Game *g, int n);
-const char *do_build_drones(Game *g, int n);
-const char *do_disband(Game *g, bool drones, int n);
 /* Whether a person can lead the player's army. */
 bool can_command(const Game *g, int who);
 const char *do_set_commander(Game *g, int who);
-const char *can_besiege(const Game *g, int index);
-const char *do_besiege(Game *g, int index);
-const char *do_recall(Game *g);
-
-/* Halls and a house's seat stand behind stronger walls and take more won battles. */
+/* Halls and a house's seat stand behind stronger walls and take longer to take. */
 bool seat_like(const Game *g, int index);
-int wins_to_take(const Game *g, int index);
+/* A holding falls to f (its unit stood on it long enough). */
+void take_holding(Game *g, int f, int index);
+/* The commander of f may fall when one of its units does. */
+void commander_risk(Game *g, int f);
+
+/* --- Units (units.c) -------------------------------------------------------- */
+
+/* The unit standing on a hex, or -1. */
+int unit_at(const Game *g, int index);
+/* Units of f of a kind (-1: every kind), on the map; and in training. */
+int units_of(const Game *g, int f, int kind);
+int training_of(const Game *g, int f, int kind);
+double unit_strength(const Game *g, const Unit *u);
+/* Its units' strength, all of them; and those within reach of a hex. */
+double army_strength(const Game *g, int f);
+double strength_near(const Game *g, int f, int index, int reach);
+/* Units of f within reach of a hex. */
+int units_near(const Game *g, int f, int index, int reach);
+/* Puts a new unit on the free hex nearest `near` that f may stand on. Returns it, or -1. */
+int spawn_unit(Game *g, int f, int kind, int near);
+/* A unit dies (killer: the faction that killed it, or -1). */
+void kill_unit(Game *g, int u, int killer);
+/* n units of f of a kind (-1: any) die, the nearest to `near` first (-1: anywhere); or a share of them. */
+void kill_units(Game *g, int f, int kind, int n, int near);
+void kill_share(Game *g, int f, int kind, double share);
+/* Whether f's units may stand on a hex: its own land, open land, or an enemy's. */
+bool can_enter(const Game *g, int f, int index);
+/* Half-days to step between two neighbouring hexes. */
+int step_cost(const Game *g, int from, int to);
+/* The way a unit would walk to a hex: the hexes after where it stands, `to` last. Returns their count, or -1. */
+int unit_route(const Game *g, int u, int to, int16_t *out, int max);
+/* Days that route would take, -1 if there is none. */
+int route_days(const Game *g, int u, int to);
+
+/* Training at a barracks. */
+const char *can_train(const Game *g, int index, int kind, int f);
+const char *do_train(Game *g, int index, int kind, int f);
+/* Soldiers and drones waiting at a barracks, and the days left on the first (0 if none). */
+int queue_at(const Game *g, int index, int *days_left);
+/* Credits and machine parts a kind of unit costs. */
+int unit_credits(int kind);
+
+/* Orders. */
+const char *can_order(const Game *g, int u, int to);
+const char *do_order(Game *g, int u, int to);
+/* Several units sent to a hex: one onto it, the rest around it. Returns how many were sent. */
+int do_order_group(Game *g, const int *units, int n, int to);
+void do_halt(Game *g, int u);
+/* A soldier goes back to work, a drone is scrapped. */
+const char *do_disband_unit(Game *g, int u);
+/* Days to take a holding, and the unit taking it (-1: none). */
+int taking_need(const Game *g, int index);
+int taker_at(const Game *g, int index);
+/* f's units on land of factions it is no longer at war with walk home. */
+void units_home(Game *g, int f);
+/* A day for every unit: training, steps, battles, taking, healing. */
+void units_day(Game *g);
+/* The quarter's pay: unpaid soldiers go home, unpaid drones rust. Computer houses train what they want. */
+void pay_units(Game *g, int f, SeasonReport *rep);
 const char *can_declare_war(const Game *g, int f);
 const char *do_declare_war(Game *g, int f);
 
@@ -961,7 +1035,6 @@ void rejoin_federation(Game *g, int f, SeasonReport *rep);
 /* Pay, troops, the computer's wars, battles and raids, terms. News goes into the report. */
 void war_season(Game *g, SeasonReport *rep);
 /* A computer house keeps troops by its temper, and pays them, for one season. */
-void house_troops(Game *g, int f);
 /* Why a house wants war with another, as a sentence part; empty for none. Returns how many reasons. */
 int reasons_for_war(Game *g, int f, int target, char *out, int n);
 

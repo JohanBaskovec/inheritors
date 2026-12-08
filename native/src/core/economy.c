@@ -270,6 +270,10 @@ static void produce_of(const Game *g, int f, Production *p, double scale, const 
             p->state[i] = ST_PAUSED;
             continue;
         }
+        if (g->unit_count && taker_at(g, i) >= 0) {
+            stop(p, g, i, "Held by enemy soldiers");
+            continue;
+        }
         const char *withheld = harvest_blocked(g, i);
         if (withheld) {
             stop(p, g, i, withheld);
@@ -1101,6 +1105,7 @@ bool advance_day(Game *g) {
     if (g->over) return false;
     /* Work finished today is in use today. */
     work_day(g);
+    units_day(g);
     economy_day(g);
     g->day++;
     Date d = date_of(g->day);

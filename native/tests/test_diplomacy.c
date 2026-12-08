@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "unit_fixtures.h"
 #include "game.h"
 
 static Game g;
@@ -147,7 +148,7 @@ static void test_pacts(void) {
     game_new(&g, 15);
     Offer protect = {.kind = OFFER_PROTECTION, .give = true};
     CHECK(offer_block(&g, 0, 1, &protect) != NULL, "you have no army to protect them with");
-    player(&g)->army.troops = 100;
+    set_units(&g, 0, -1, 60);
     CHECK(offer_block(&g, 0, 1, &protect) == NULL, "now you do");
 }
 

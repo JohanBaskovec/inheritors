@@ -412,7 +412,7 @@ static void clan_life(Game *g, int c, SeasonReport *rep) {
     /* A house the clan has raided into hatred, with the army and the temper for it, drives the clan out. */
     for (int f = 0; f < g->faction_count; f++) {
         Faction *h = &g->factions[f];
-        if (f == you || !is_house(g, f) || !h->ai || h->army.target >= 0) continue;
+        if (f == you || !is_house(g, f) || !h->ai || wars_of(g, f)) continue;
         if (k->regard[f] > CLAN_RETALIATE_HATRED || temper_aggression(head_of(g, f)) < CLAN_RETALIATE_AGGRESSION) continue;
         if (field_strength(g, f) < fmax(3, clan_warriors(g, c) * way->defence) * CLAN_RETALIATE_STRENGTH) continue;
         bool known = clan_known(g, c);
@@ -434,7 +434,8 @@ static void clan_life(Game *g, int c, SeasonReport *rep) {
         double fond = clan_opinion(g, c, f);
         double chance = CLAN_RAID_CHANCE * way->raid + (fond <= CLAN_HOSTILE_AT ? CLAN_RAID_HATRED * temper : 0);
         if (fond >= CLAN_FRIENDLY_AT || game_rand(g) >= chance) continue;
-        double guard = home_strength(g, f);
+        /* Its soldiers near enough to come to the guard. */
+        double guard = strength_near(g, f, k->village, CLAN_RAID_REACH + 2);
         if (guard < weakest) weakest = guard, target = f;
     }
     if (target < 0) return;
@@ -621,10 +622,8 @@ static int displace_troops(const Game *g, int c) {
 
 const char *can_displace(const Game *g, int c) {
     if (!clan_alive(g, c)) return "That clan is gone";
-    const Army *a = &player_c(g)->army;
-    if (a->target >= 0) return "The army is away at a siege";
-    int need = displace_troops(g, c);
-    if (a->troops < need) return say("Needs %d troops at home, you have %d", need, a->troops);
+    int need = displace_troops(g, c), have = units_near(g, g->player, g->clans[c].village, CLAN_DISPLACE_REACH);
+    if (have < need) return say("Needs %d of your units within %d hexes of the village, you have %d", need, CLAN_DISPLACE_REACH, have);
     if (g->clans[c].guarded) return "Lift your protection first";
     return NULL;
 }

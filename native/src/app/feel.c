@@ -38,7 +38,7 @@ void app_float(App *a, int index, const char *text, uint32_t color) {
     snprintf(f->text, sizeof f->text, "%s", text);
 }
 
-static int army_size(const Game *g) { return player_c(g)->army.troops + player_c(g)->army.drones; }
+static int army_size(const Game *g) { return units_of(g, g->player, -1); }
 
 static int wars_on(const Game *g) {
     int n = 0;

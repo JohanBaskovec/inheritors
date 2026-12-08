@@ -18,6 +18,9 @@ typedef enum {
 typedef struct {
     const char *name;
     const char *description;
+    /* Half-days for a unit to step onto it off the roads, and how much it helps a defender. */
+    int move;
+    double defence;
 } TerrainDef;
 
 extern const TerrainDef TERRAIN[TERRAIN_COUNT];

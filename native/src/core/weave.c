@@ -397,8 +397,7 @@ static void cut(Game *g, int f, int i) {
     Tile *t = &g->world.tiles[i];
     t->terrain = TERRAIN_PLAINS;
     if (is_organ(t->building)) t->building = B_NONE;
-    Faction *h = &g->factions[f];
-    if (dens_near(g, i)) h->army.troops = imax(0, h->army.troops - WEAVE_DEN_LOSSES);
+    if (dens_near(g, i)) kill_units(g, f, UNIT_TROOP, WEAVE_DEN_LOSSES, i);
     shift_weave(g, f, -WEAVE_CLEAR_HARM);
     clans_hear_clearing(g, i, f, false);
 }
@@ -534,7 +533,7 @@ static int creature_strength(const Game *g, int index) { return WEAVE_OVERGROW_B
 
 static int edge_guard(const Game *g, int index) {
     int owner = g->world.tiles[index].owner;
-    return is_house(g, owner) ? imax(WEAVE_MIN_DEFENCE, (int)js_round(g->factions[owner].army.troops * WEAVE_HOLDING_DEFENCE)) : 0;
+    return is_house(g, owner) ? imax(WEAVE_MIN_DEFENCE, (int)js_round(units_near(g, owner, index, 3) * WEAVE_HOLDING_DEFENCE)) : 0;
 }
 
 /* Forest an organ could grow on. */
@@ -595,7 +594,7 @@ static void overgrowth(Game *g, SeasonReport *rep) {
     char what[32];
     snprintf(what, sizeof what, "%s", BUILDINGS[t->building].name);
     if (what[0] >= 'A' && what[0] <= 'Z') what[0] = (char)(what[0] + 32);
-    h->army.troops = imax(0, h->army.troops - 1);
+    kill_units(g, enemy, UNIT_TROOP, 1, target);
     if (creature_strength(g, target) * (0.75 + game_rand(g) * 0.5) > edge_guard(g, target)) {
         raze(g, target);
         t->road = ROAD_NONE;
@@ -621,7 +620,7 @@ static int storm(Game *g, SeasonReport *rep, int spared) {
     w->spores -= WEAVE_STORM_COST;
     Faction *h = &g->factions[enemy];
     h->credits -= loss(h->credits, WEAVE_STORM_WEALTH);
-    h->army.troops = (int)floor(h->army.troops * (1 - WEAVE_STORM_TROOPS));
+    kill_share(g, enemy, UNIT_TROOP, WEAVE_STORM_TROOPS);
     if (enemy == g->player) {
         w->exposure = fmin(100, w->exposure + SPORES_STORM_EXPOSURE);
         news(rep, "A spore storm rolled out of the forest over your land: work stopped, troops fell sick, and everyone breathed the spores (exposure +%d).",
