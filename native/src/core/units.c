@@ -766,7 +766,19 @@ static void healing(Game *g) {
         if (g->units[u].used && g->units[u].foe >= 0) fighting[u] = 1, fighting[g->units[u].foe] = 1;
     for (int u = 0; u < g->unit_count; u++) {
         Unit *x = &g->units[u];
-        if (!x->used || fighting[u] || x->hp >= UNIT_HP) continue;
+        if (!x->used) continue;
+        /* Hungry soldiers weaken; at the end of their strength they go home to eat. */
+        if (x->kind == UNIT_TROOP && g->factions[x->owner].hungry) {
+            if (x->hp > UNIT_HUNGER) {
+                x->hp = (uint8_t)(x->hp - UNIT_HUNGER);
+                continue;
+            }
+            g->factions[x->owner].population++;
+            if (x->owner == g->player) add_chronicle(g, "A starving soldier left the ranks to find food.");
+            remove_unit(g, u);
+            continue;
+        }
+        if (fighting[u] || x->hp >= UNIT_HP) continue;
         int heal = g->world.tiles[x->at].owner == x->owner ? UNIT_HEAL_HOME : UNIT_HEAL_AWAY;
         x->hp = (uint8_t)imin(UNIT_HP, x->hp + heal);
     }
@@ -829,13 +841,23 @@ void units_day(Game *g) {
 /* --- Pay --------------------------------------------------------------------------------------------- */
 
 /* The computer's houses train soldiers by their temper at their least busy barracks. */
+/* Its stores could hardly feed its soldiers another quarter. */
+static bool ai_low_food(const Game *g, int f) {
+    int stock[RES_COUNT];
+    total_stock(g, f, stock);
+    return stock[RES_FOOD] < units_of(g, f, UNIT_TROOP) * TROOP_FOOD + AI_TROOP_FOOD_LOW;
+}
+
 static void ai_train(Game *g, int f) {
     Faction *r = &g->factions[f];
     int want = (int)js_round(troop_target(g, f) * (wars_of(g, f) ? AI_AT_WAR_TROOPS : 1));
     int have = units_of(g, f, UNIT_TROOP) + training_of(g, f, UNIT_TROOP);
     int keep = imax(RIVAL_KEEP_COLONISTS, (int)ceil((r->population + have) * RIVAL_WORK_SHARE));
-    /* At war it spends what it must; at peace, only what it can spare. */
+    /* At war it spends what it must; at peace, only what it can spare. It raises no one it can't feed. */
     if (have >= want || r->credits <= (wars_of(g, f) ? TROOP_CREDITS : RIVAL_RECRUIT_ABOVE)) return;
+    int stock[RES_COUNT];
+    total_stock(g, f, stock);
+    if (r->hungry || stock[RES_FOOD] < AI_TROOP_FOOD_STOCK + have * TROOP_FOOD || (r->month_days && r->month_eaten < r->month_needed * 0.98)) return;
     int n = imax(0, imin(imin(3, want - have), r->population - keep));
     for (; n > 0; n--) {
         int best = -1, shortest = 1 << 30;
@@ -863,6 +885,11 @@ void pay_units(Game *g, int f, SeasonReport *rep) {
             h->credits += n * TROOP_CREDITS;
         } else if (!wars_of(g, f) && troops * RIVAL_TROOP_UPKEEP > h->credits) {
             int n = troops - h->credits / RIVAL_TROOP_UPKEEP;
+            kill_units(g, f, UNIT_TROOP, n, -1);
+            h->population += n;
+        } else if (!wars_of(g, f) && (h->hungry || ai_low_food(g, f))) {
+            /* Short of food at peace: a quarter of them go back to the fields. */
+            int n = (troops + 3) / 4;
             kill_units(g, f, UNIT_TROOP, n, -1);
             h->population += n;
         }

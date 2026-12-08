@@ -252,6 +252,42 @@ static void test_odds(void) {
 
 static int unit_on(Game *x, int f, int at);
 
+/* Soldiers eat what the colonists leave; without food they weaken, and at last go home to eat. */
+static void test_rations(void) {
+    game_new(&g, 6);
+    set_units(&g, 0, -1, 0);
+    int cap = g.factions[0].capital;
+    for (int k = 0; k < 4; k++) spawn_unit(&g, 0, UNIT_TROOP, cap);
+    spawn_unit(&g, 0, UNIT_DRONE, cap);
+    static Production p;
+    double scale = 1.0 / QUARTER_DAYS;
+    produce(&g, 0, &p, scale);
+    CHECK(fabs(p.ration_needed - 4 * TROOP_FOOD * scale) < 1e-9, "four soldiers eat, the drone doesn't: %.4f", p.ration_needed);
+    CHECK(fabs(p.ration_eaten - p.ration_needed) < 1e-9, "fed from the stores");
+    economy_day(&g);
+    CHECK(!g.factions[0].hungry, "not hungry");
+    for (int i = 0; i < world_size(&g.world); i++)
+        if (g.world.tiles[i].owner == 0) g.world.tiles[i].stock[RES_FOOD] = 0;
+    produce(&g, 0, &p, scale);
+    CHECK(p.ration_eaten == 0 && p.ration_needed > 0, "nothing to eat");
+    g.factions[0].hungry = true;
+    int u = -1;
+    for (int k = 0; k < g.unit_count && u < 0; k++)
+        if (g.units[k].used && g.units[k].owner == 0 && g.units[k].kind == UNIT_TROOP) u = k;
+    int drone = -1;
+    for (int k = 0; k < g.unit_count && drone < 0; k++)
+        if (g.units[k].used && g.units[k].owner == 0 && g.units[k].kind == UNIT_DRONE) drone = k;
+    g.units[drone].hp = 50;
+    days(&g, 1);
+    CHECK(g.units[u].hp == UNIT_HP - UNIT_HUNGER, "a hungry soldier weakens: %d", g.units[u].hp);
+    CHECK(g.units[drone].hp > 50, "a drone doesn't eat, and heals");
+    int pop = g.factions[0].population;
+    days(&g, UNIT_HP / UNIT_HUNGER);
+    CHECK(units_of(&g, 0, UNIT_TROOP) == 0 && g.factions[0].population == pop + 4, "they went home to eat: %d left, %d colonists", units_of(&g, 0, UNIT_TROOP),
+          g.factions[0].population);
+    CHECK(units_of(&g, 0, UNIT_DRONE) == 1, "the drone stays");
+}
+
 /* An enemy unit's zone of control: stepping into it ends the day, slipping through it is slow. */
 static void test_zones(void) {
     game_new(&g, 6);
@@ -660,6 +696,7 @@ void test_war(void) {
     test_peace();
     test_odds();
     test_zones();
+    test_rations();
     test_weave_fights();
     test_federation();
     test_ai_war();

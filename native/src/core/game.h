@@ -13,7 +13,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 26
+#define SAVE_VERSION 27
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -222,6 +222,8 @@ typedef struct {
     /* Last season: colonists with no work, and whether buildings stood idle for want of crews. */
     int idle;
     bool short_handed;
+    /* Its soldiers found no food today. */
+    bool hungry;
     /* The people holding posts at its court. */
     int16_t court[COURT_MAX];
     int court_count;
@@ -752,6 +754,8 @@ typedef struct {
     double produced[RES_COUNT], consumed[RES_COUNT];
     double pollution;
     double food_needed, food_eaten;
+    /* The soldiers' rations: they eat before the colonists. */
+    double ration_needed, ration_eaten;
 } Production;
 
 /* Groups the faction's buildings and roads into networks and sites. */

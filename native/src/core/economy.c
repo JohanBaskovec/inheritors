@@ -323,7 +323,9 @@ static void produce_of(const Game *g, int f, Production *p, double scale, const 
         }
     }
 
-    /* 2. Colonists eat from wherever food is, fullest store first. They walk: no freight. */
+    /* 2. Colonists, then soldiers, eat from wherever food is, fullest store first. They walk: no freight. */
+    p->ration_needed = units_of(g, f, UNIT_TROOP) * TROOP_FOOD * scale;
+    p->ration_eaten = 0;
     p->food_needed = h->population * COL_FOOD_EACH * scale;
     p->food_eaten = 0;
     static int sites[SITE_MAX];
@@ -345,7 +347,15 @@ static void produce_of(const Game *g, int f, Production *p, double scale, const 
             p->food_eaten += bite;
         }
     }
-    p->consumed[RES_FOOD] += p->food_eaten;
+    for (int k = 0; k < p->site_count && p->ration_eaten < p->ration_needed - EPS; k++) {
+        double *pool = &p->pools[sites[k]][RES_FOOD];
+        double bite = fmin(*pool, p->ration_needed - p->ration_eaten);
+        if (bite > 0) {
+            *pool -= bite;
+            p->ration_eaten += bite;
+        }
+    }
+    p->consumed[RES_FOOD] += p->ration_eaten + p->food_eaten;
 }
 
 void produce(const Game *g, int f, Production *p, double scale) {
@@ -840,6 +850,7 @@ static void finish_day(Game *g, Production *p, const Desk *buying, const Desk *s
     h->month_days++;
     /* What the other houses know of its hands, for deals. */
     h->idle = imax(0, p->workers - p->employed);
+    h->hungry = p->ration_eaten < p->ration_needed - EPS;
     h->short_handed = false;
     for (int s = 0; s < p->stop_count; s++) h->short_handed |= strstr(p->stops[s].reason, "crew") != NULL;
 }

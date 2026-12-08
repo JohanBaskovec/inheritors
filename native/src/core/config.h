@@ -52,6 +52,8 @@
 
 /* Colonists: how they eat, grow, work and feel. */
 #define COL_FOOD_EACH 0.5        /* food per colonist per season, total rounded up */
+#define TROOP_FOOD 0.5            /* food per soldier per season, from what the colonists leave */
+#define UNIT_HUNGER 2             /* hit points a hungry soldier loses a day, instead of healing */
 #define COL_MOOD_BASE 55         /* mood drifts halfway to its target each season */
 #define COL_MOOD_FED 10
 #define COL_MOOD_HUNGRY 40       /* scaled by the share left hungry */
@@ -272,6 +274,8 @@
 #define AI_MARCH_AT 0.9           /* marches on a holding when its army is this share of the units guarding it */
 #define AI_UNIT_DAYS 3            /* its units get new orders this often */
 #define AI_HOME_GUARD 0.3         /* share of its units kept home at war */
+#define AI_TROOP_FOOD_STOCK 15    /* food a computer house keeps, beyond a quarter of its soldiers' rations, before it raises more */
+#define AI_TROOP_FOOD_LOW 5       /* ...and below which, at peace, it sends a quarter of them back to work */
 #define AI_RETREAT_HP 35          /* a unit this hurt goes home to heal */
 #define AI_GUARD_REACH 2          /* enemy units this near its buildings are driven off */
 #define AI_PEACE_AFTER 1095       /* days (three years): wars between other factions end in white peace after this, if no one is winning */

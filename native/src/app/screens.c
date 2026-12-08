@@ -518,8 +518,8 @@ static void barracks_section(App *a, int i) {
     }
     if (why_troop && !strstr(why_troop, "built")) text(ui, ui_str(ui, "Soldier: %s.", why_troop), FONT_SMALL, COLOR_MUTED);
     if (why_drone && strcmp(why_drone, why_troop ? why_troop : "")) text(ui, ui_str(ui, "Drone: %s.", why_drone), FONT_SMALL, COLOR_MUTED);
-    text(ui, ui_str(ui, "One at a time, up to %d waiting. A soldier is a colonist taken from work, %d credits a quarter; a drone is %.1f times as strong, %d a quarter. Each steps out beside the barracks.",
-                    BARRACKS_QUEUE, TROOP_UPKEEP, DRONE_STRENGTH, DRONE_UPKEEP),
+    text(ui, ui_str(ui, "One at a time, up to %d waiting. A soldier is a colonist taken from work, %d credits and %.1f food a quarter from what the colonists leave; a drone is %.1f times as strong, %d credits a quarter and no food. Each steps out beside the barracks.",
+                    BARRACKS_QUEUE, TROOP_UPKEEP, TROOP_FOOD, DRONE_STRENGTH, DRONE_UPKEEP),
          FONT_SMALL, COLOR_MUTED);
 }
 
@@ -592,6 +592,8 @@ static void unit_sheet(App *a, float max_h) {
             button(a, CLAY_STRING("Close"), A_UNIT_CLOSE, 0, true, BTN_NORMAL);
         }
         if (a->aim >= 0) attack_card(a);
+        if (troops && g->factions[g->player].hungry)
+            text(ui, ui_str(ui, "Hungry: your stores have no food for your soldiers. They lose %d health a day instead of healing.", UNIT_HUNGER), FONT_BODY, COLOR_BAD);
         text(ui, ui_str(ui, "%s", unit_doing(a, u)), FONT_BODY, x->foe >= 0 ? COLOR_BAD : x->to >= 0 ? COLOR_AMBER : COLOR_TEXT);
         if (creatures_hunt(g, x->owner, x->at))
             text(ui,
@@ -1869,6 +1871,9 @@ static void army_panel(App *a) {
         if (nled++ < 4) snprintf(leaders + strlen(leaders), sizeof leaders - strlen(leaders), "%s%s (war %d)", leaders[0] ? ", " : "", c->name, s[SK_WAR]);
     }
     if (nled) text(ui, ui_str(ui, "Commanders: %s%s.", leaders, nled > 4 ? ui_str(ui, " and %d more", nled - 4).chars : ""), FONT_BODY, COLOR_TEXT);
+    if (g->factions[g->player].hungry && units_of(g, g->player, UNIT_TROOP))
+        text(ui, ui_str(ui, "Your soldiers are hungry: there is no food in your stores. Each loses %d health a day instead of healing, and leaves the ranks when it has none left.", UNIT_HUNGER),
+             FONT_BODY, COLOR_BAD);
     else if (troops + drones) text(ui, CLAY_STRING("No unit has a commander. Command a unit and choose one from your family on its sheet: their war skill makes it stronger."), FONT_SMALL, COLOR_MUTED);
     int barracks = -1, n_barracks = 0;
     for (int i = 0; i < world_size(&g->world); i++)
