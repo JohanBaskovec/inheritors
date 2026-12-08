@@ -217,6 +217,79 @@ static void test_battle(void) {
     CHECK(g.units[u].hp == 50 + UNIT_HEAL_AWAY, "slowly away from home: %d", g.units[u].hp);
 }
 
+/* An empty, unowned forest hex beside another, the first holding a den; the second, or -1. */
+static int den_beside(Game *x) {
+    const World *w = &x->world;
+    for (int i = 0; i < world_size(w); i++) {
+        const Tile *t = &w->tiles[i];
+        if (t->terrain != TERRAIN_FOREST || t->owner != NO_OWNER || t->building || clan_at(x, i) >= 0 || unit_at(x, i) >= 0) continue;
+        int nb[6], n = hex_neighbors(i, w->width, w->height, nb);
+        for (int k = 0; k < n; k++) {
+            const Tile *s = &w->tiles[nb[k]];
+            if (s->terrain != TERRAIN_FOREST || s->owner != NO_OWNER || s->building || clan_at(x, nb[k]) >= 0 || unit_at(x, nb[k]) >= 0) continue;
+            x->world.tiles[i].building = B_DEN;
+            return nb[k];
+        }
+    }
+    return -1;
+}
+
+/* A unit of f put down on hex `at`. */
+static int unit_on(Game *x, int f, int at) {
+    int u = spawn_unit(x, f, UNIT_TROOP, at);
+    if (u >= 0) x->units[u].at = (int16_t)at;
+    return u;
+}
+
+/* The Weave fights: blood spilled in its forest angers it, and its creatures hunt units that linger near its dens. */
+static void test_weave_fights(void) {
+    game_new(&g, 6);
+    set_units(&g, 0, -1, 0);
+    int at = den_beside(&g);
+    CHECK(at >= 0, "a den in the forest");
+    if (at < 0) return;
+    CHECK(den_reach(&g, at), "within its reach");
+    int u = unit_on(&g, 0, at);
+    CHECK(u >= 0 && g.units[u].at == at, "your soldier beside it");
+    g.weave.regard[0] = 0;
+    CHECK(!creatures_hunt(&g, 0, at), "it only watches those it doesn't mind");
+    days(&g, 30);
+    CHECK(g.units[u].used && g.units[u].hp == UNIT_HP && !g.units[u].lurk, "untouched: %d", g.units[u].hp);
+    g.weave.regard[0] = -30;
+    CHECK(creatures_hunt(&g, 0, at), "hostile, it hunts");
+    days(&g, WEAVE_LINGER_DAYS);
+    CHECK(g.units[u].hp == UNIT_HP && g.units[u].lurk == WEAVE_LINGER_DAYS, "not at once: lurk %d", g.units[u].lurk);
+    int d = 0;
+    while (g.units[u].used && d < 120) days(&g, 1), d++;
+    CHECK(!g.units[u].used, "the creatures killed it in %d days", d);
+    const ChronicleEntry *last = chronicle_at(&g, g.chronicle_count - 1);
+    CHECK(last && strstr(last->text, "creatures"), "the chronicle tells it: %s", last ? last->text : "");
+    /* A pact holds them back. */
+    g.weave.pact_until[0] = g.day + 400;
+    u = unit_on(&g, 0, at);
+    days(&g, 30);
+    CHECK(g.units[u].used && g.units[u].hp == UNIT_HP, "a pact keeps them off: %d", g.units[u].hp);
+    g.weave.pact_until[0] = 0;
+    set_units(&g, 0, -1, 0);
+    /* Fighting in the forest angers it, on both sides. */
+    int foe = 2;
+    at_war(&g, foe);
+    set_units(&g, foe, -1, 0);
+    g.weave.regard[0] = g.weave.regard[foe] = 0;
+    int nb[6], n = hex_neighbors(at, g.world.width, g.world.height, nb), there = -1;
+    for (int k = 0; k < n && there < 0; k++)
+        if (!g.world.tiles[nb[k]].building && unit_at(&g, nb[k]) < 0 && clan_at(&g, nb[k]) < 0) there = nb[k];
+    CHECK(there >= 0, "room beside it");
+    if (there < 0) return;
+    int mine = unit_on(&g, 0, there), them = unit_on(&g, foe, at);
+    CHECK(mine >= 0 && them >= 0, "two units face each other");
+    CHECK(!do_order(&g, mine, at), "yours attacks theirs in the forest");
+    days(&g, 3);
+    CHECK(g.units[mine].foe == them || !g.units[them].used, "they fight");
+    CHECK(weave_regard(&g, 0) <= -WEAVE_BATTLE_HARM + 1e-9, "it thinks less of you: %.2f", weave_regard(&g, 0));
+    CHECK(weave_regard(&g, foe) <= -WEAVE_BATTLE_HARM + 1e-9, "and of them: %.2f", weave_regard(&g, foe));
+}
+
 /* Standing on an enemy holding occupies it: it stops working, counts for the war, and peace can cede it. */
 static void test_occupation(void) {
     game_new(&g, 6);
@@ -518,6 +591,7 @@ void test_war(void) {
     test_declaring();
     test_seat();
     test_peace();
+    test_weave_fights();
     test_federation();
     test_ai_war();
     test_years();

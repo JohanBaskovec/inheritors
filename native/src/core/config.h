@@ -551,6 +551,11 @@
 #define WEAVE_AI_CLEAR_COST 60
 #define WEAVE_CLEAR_ABOVE 300
 #define WEAVE_DEN_LOSSES 2
+#define WEAVE_BATTLE_HARM 0.25       /* regard each house loses for each blow struck a day on a forest hex */
+#define WEAVE_CREATURES_AT (-5)      /* below this regard its creatures hunt a house's units near its dens */
+#define WEAVE_LINGER_DAYS 5          /* days a unit may stand near a den before they come */
+#define WEAVE_CREATURE_CHANCE 0.35   /* a day, once they do */
+#define WEAVE_CREATURE_DAMAGE 14     /* hit points a strike takes, give or take the luck of battle */
 #define WEAVE_OFFERING_COST 100
 #define WEAVE_OFFERING_ABOVE 400
 #define WEAVE_OFFERING_GAIN 10

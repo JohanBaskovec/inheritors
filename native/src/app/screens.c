@@ -548,6 +548,16 @@ static void unit_sheet(App *a, float max_h) {
             button(a, CLAY_STRING("Close"), A_UNIT_CLOSE, 0, true, BTN_NORMAL);
         }
         text(ui, ui_str(ui, "%s", unit_doing(a, u)), FONT_BODY, x->foe >= 0 ? COLOR_BAD : x->to >= 0 ? COLOR_AMBER : COLOR_TEXT);
+        if (creatures_hunt(g, x->owner, x->at))
+            text(ui,
+                 x->lurk > WEAVE_LINGER_DAYS ? CLAY_STRING("The Weave's creatures are attacking it. Move it away from the den.")
+                                             : ui_str(ui, "A creature den is near, and the Weave is hostile to you: its creatures attack after %s here.",
+                                                      plural(a, WEAVE_LINGER_DAYS + 1 - x->lurk, "more day")),
+                 FONT_SMALL, COLOR_BAD);
+        else if (den_reach(g, x->at))
+            text(ui, CLAY_STRING("A creature den is near. Its creatures leave your units alone while the Weave isn't hostile to you."), FONT_SMALL, COLOR_MUTED);
+        if (x->foe >= 0 && g->world.tiles[g->units[x->foe].at].terrain == TERRAIN_FOREST)
+            text(ui, CLAY_STRING("Fighting in the forest angers the Weave, on both sides."), FONT_SMALL, COLOR_AMBER);
         text(ui, ui_str(ui, "Tap a hex to send %s there, an enemy unit to attack it. Roads and rail are quicker than open ground; forest is slowest.", n == 1 ? "it" : "them"),
              FONT_SMALL, COLOR_MUTED);
         CLAY({.layout = {.childGap = ui_px(ui, 8), .padding = {0, 0, ui_px(ui, 4), 0}}}) {

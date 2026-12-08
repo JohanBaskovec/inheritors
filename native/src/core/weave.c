@@ -168,6 +168,17 @@ static int dens_near(const Game *g, int index) {
     return count;
 }
 
+bool den_reach(const Game *g, int index) { return is_forest(g, index) && dens_near(g, index) > 0; }
+
+bool creatures_hunt(const Game *g, int f, int index) {
+    if (weave_dead(g) || !is_house(g, f) || weave_pact(g, f) || weave_regard(g, f) >= WEAVE_CREATURES_AT) return false;
+    return den_reach(g, index);
+}
+
+void weave_battle(Game *g, int f, int index) {
+    if (!weave_dead(g) && is_house(g, f) && is_forest(g, index)) shift_weave(g, f, -WEAVE_BATTLE_HARM);
+}
+
 /* --- Axes and fire ------------------------------------------------------------------------- */
 
 void clans_hear_clearing(Game *g, int index, int f, bool anywhere) {

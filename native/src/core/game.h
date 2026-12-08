@@ -13,7 +13,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 24
+#define SAVE_VERSION 25
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -163,6 +163,8 @@ typedef struct {
     uint8_t raze;
     /* The person leading it (their post: commander of this unit), or -1. */
     int16_t leader;
+    /* Days it has stood in the Weave's forest near a den while the Weave hunts its house's units. */
+    uint8_t lurk;
 } Unit;
 
 /* A soldier or drone in training at a barracks, in order: each barracks works on its first. */
@@ -988,8 +990,8 @@ void free_holding(Game *g, int f, int index);
 void raze_holding(Game *g, int f, int index);
 /* The holdings of `owner`'s that `holder` occupies, a seat aside: what peace could cede. */
 int held_holdings(const Game *g, int holder, int owner);
-/* A unit's commander may fall when an enemy kills it. */
-void leader_risk(Game *g, int u);
+/* A unit's commander may fall when an enemy, or the Weave's creatures, kill it; `how` ends the chronicle's line. */
+void leader_risk(Game *g, int u, const char *how);
 
 /* --- Units (units.c) -------------------------------------------------------- */
 
@@ -1298,6 +1300,12 @@ double weave_regard(const Game *g, int f);
 /* Changes it; harm is remembered. */
 void shift_weave(Game *g, int f, double amount);
 bool weave_pact(const Game *g, int f);
+/* A forest hex within reach of one of the Weave's dens. */
+bool den_reach(const Game *g, int index);
+/* The Weave's creatures hunt f's units standing at `index`: near a den, and the Weave ill-disposed to f with no pact. */
+bool creatures_hunt(const Game *g, int f, int index);
+/* f's units fought a day on hex `index`: if it is forest, the Weave thinks less of f. */
+void weave_battle(Game *g, int f, int index);
 const char *weave_mood(double regard);
 const char *spore_stage(double exposure);
 static inline bool is_organ(int b) { return b == B_SPORE_TOWER || b == B_DIGESTER || b == B_DEN; }

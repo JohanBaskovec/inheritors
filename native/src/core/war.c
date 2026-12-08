@@ -355,7 +355,7 @@ const char *do_ask_rejoin(Game *g) {
 
 /* --- Battles ------------------------------------------------------------------------------------- */
 
-void leader_risk(Game *g, int u) {
+void leader_risk(Game *g, int u, const char *how) {
     const Unit *x = &g->units[u];
     const Person *c = leader_of(g, x);
     if (!c) return;
@@ -369,10 +369,10 @@ void leader_risk(Game *g, int u) {
     release_post(g, id);
     g->people[id].died = g->day;
     if (f == g->player) {
-        add_chronicle(g, "%s fell in battle.", name);
+        add_chronicle(g, "%s %s.", name, how);
         handle_death(g, id, NULL);
     } else {
-        add_chronicle(g, "%s of %s fell in battle.", name, g->factions[f].name);
+        add_chronicle(g, "%s of %s %s.", name, g->factions[f].name, how);
         if (g->people[id].household == f) rival_head_died(g, f, id);
     }
 }

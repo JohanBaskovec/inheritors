@@ -263,7 +263,7 @@ void kill_unit(Game *g, int u, int killer) {
     int f = x->owner;
     War *w = killer >= 0 ? war_between(g, killer, f) : NULL;
     if (w) w->score = imax(-100, imin(100, w->score + ((w->defenders >> killer) & 1 ? -SCORE_KILL : SCORE_KILL)));
-    if (killer >= 0) leader_risk(g, u);
+    if (killer >= 0) leader_risk(g, u, "fell in battle");
     remove_unit(g, u);
 }
 
@@ -535,6 +535,9 @@ static void battles(Game *g) {
         dmg[u] += BATTLE_DAMAGE * 2 * ds / (as + ds) * luck(g) / attackers[a->foe];
         hit_by[a->foe] = a->owner;
         if (hit_by[u] < 0) hit_by[u] = v->owner;
+        /* Blood spilled in its forest: the Weave remembers both sides. */
+        weave_battle(g, a->owner, v->at);
+        weave_battle(g, v->owner, v->at);
         any = true;
     }
     if (!any) return;
@@ -685,6 +688,29 @@ static void healing(Game *g) {
     }
 }
 
+/* The Weave's creatures come for units that linger near its dens while it is ill-disposed to their house. */
+static void creatures(Game *g) {
+    for (int u = 0; u < g->unit_count; u++) {
+        Unit *x = &g->units[u];
+        if (!x->used) continue;
+        if (!creatures_hunt(g, x->owner, x->at)) {
+            x->lurk = 0;
+            continue;
+        }
+        if (x->lurk < 255) x->lurk++;
+        if (x->lurk <= WEAVE_LINGER_DAYS || game_rand(g) >= WEAVE_CREATURE_CHANCE) continue;
+        int hp = x->hp - (int)js_round(WEAVE_CREATURE_DAMAGE * luck(g));
+        if (hp > 0) {
+            x->hp = (uint8_t)hp;
+            continue;
+        }
+        int w = g->world.width;
+        if (x->owner == g->player) add_chronicle(g, "The Weave's creatures killed your %s at hex %d, %d.", x->kind == UNIT_DRONE ? "drone" : "soldier", x->at % w, x->at / w);
+        leader_risk(g, u, "was killed by the Weave's creatures");
+        kill_unit(g, u, -1);
+    }
+}
+
 /* What units see, their houses remember. */
 static void explore(Game *g) {
     World *w = &g->world;
@@ -710,6 +736,7 @@ void units_day(Game *g) {
     battles(g);
     steps(g);
     occupying(g);
+    creatures(g);
     healing(g);
     explore(g);
 }
@@ -814,10 +841,10 @@ static void ai_units(Game *g, int f) {
     }
     static bool busy[UNIT_MAX];
     memset(busy, 0, sizeof busy);
-    /* The badly hurt go home to heal. */
+    /* The badly hurt go home to heal, and those idling where the Weave's creatures hunt them leave. */
     for (int k = 0; k < n; k++) {
         Unit *x = &g->units[mine[k]];
-        if (x->hp >= AI_RETREAT_HP) continue;
+        if (x->hp >= AI_RETREAT_HP && !(x->lurk && idle(x))) continue;
         busy[k] = true;
         if (w->tiles[x->at].owner != f && (x->to < 0 || w->tiles[x->to].owner != f)) go_home(g, mine[k]);
     }
