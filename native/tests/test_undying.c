@@ -103,10 +103,12 @@ static void test_law(void) {
     CHECK(player(&g)->head != h && alive(&g.people[h]), "stepped down");
     CHECK(find_heir(&g, player(&g)->head) != h, "the undying don't inherit under limited rights");
     /* No rights: no new bodies, and no command. */
-    player(&g)->army.commander = (int16_t)h;
+    int unit = spawn_unit(&g, g.player, UNIT_TROOP, player(&g)->capital);
+    CHECK(!do_appoint(&g, h, (Post){POST_COMMANDER, (int16_t)unit}) && g.units[unit].leader == h, "a robot body commands under limited rights");
     g.laws[LAW_UNDYING] = UNDYING_NONE;
     enforce_undying(&g);
-    CHECK(player(&g)->army.commander == -1 && !can_command(&g, h), "no command");
+    CHECK(g.units[unit].leader == -1 && g.people[h].post == POST_NONE, "no command");
+    CHECK(can_appoint(&g, g.player, h, (Post){POST_COMMANDER, (int16_t)unit}) != NULL, "none without rights");
     CHECK(robot_blocked(&g) != NULL, "no new bodies");
     g.laws[LAW_UNDYING] = UNDYING_FULL;
     g.laws[LAW_ROBOTICS] = ROBOTICS_LICENSED;

@@ -96,19 +96,14 @@ static void release_held(Game *g, uint8_t a, uint8_t b);
 
 /* --- Armies --------------------------------------------------------------------------------- */
 
-const Person *commander_of(const Game *g, int f) {
-    int c = g->factions[f].army.commander;
-    return c >= 0 && c < g->people_count && alive(&g->people[c]) ? &g->people[c] : NULL;
+const Person *leader_of(const Game *g, const Unit *x) {
+    int c = x->leader;
+    if (c < 0 || c >= g->people_count) return NULL;
+    const Person *p = &g->people[c];
+    return alive(p) && p->employer == x->owner && p->post == POST_COMMANDER && &g->units[p->post_arg] == x ? p : NULL;
 }
 
-double command_of(const Game *g, int f) {
-    const Person *c = commander_of(g, f);
-    double minister = war_minister_bonus(g, f);
-    if (!c) return 1 + minister;
-    int s[SKILL_COUNT];
-    effective_skills(c, s);
-    return 1 + s[SK_WAR] * COMMAND_PER_WAR + minister;
-}
+double command_of(const Game *g, int f) { return 1 + war_minister_bonus(g, f); }
 
 double field_strength(const Game *g, int f) {
     /* Your allied clans count beside your army, in the eyes of others. */
@@ -127,20 +122,6 @@ static const char *say(const char *fmt, ...) {
     vsnprintf(why_buf, sizeof why_buf, fmt, ap);
     va_end(ap);
     return why_buf;
-}
-
-bool can_command(const Game *g, int who) {
-    if (who < 0 || who >= g->people_count) return false;
-    const Person *c = &g->people[who];
-    return alive(c) && c->household == g->player && age_of(c, g->day) >= ADULT_AGE && (c->fate != FATE_ROBOT || g->laws[LAW_UNDYING] != UNDYING_NONE);
-}
-
-const char *do_set_commander(Game *g, int who) {
-    if (who >= 0 && !can_command(g, who)) return "They cannot lead the army";
-    /* Leading the army is a post of its own. */
-    if (who >= 0 && g->people[who].post) release_post(g, who);
-    player(g)->army.commander = who;
-    return NULL;
 }
 
 /* --- Going to war ---------------------------------------------------------------------------- */
@@ -374,22 +355,25 @@ const char *do_ask_rejoin(Game *g) {
 
 /* --- Battles ------------------------------------------------------------------------------------- */
 
-void commander_risk(Game *g, int f) {
-    const Person *c = commander_of(g, f);
-    if (!c || game_rand(g) >= COMMANDER_DEATH) return;
-    int id = g->factions[f].army.commander;
+void leader_risk(Game *g, int u) {
+    const Unit *x = &g->units[u];
+    const Person *c = leader_of(g, x);
+    if (!c) return;
+    int id = x->leader, f = x->owner;
+    if (game_rand(g) >= COMMANDER_DEATH) {
+        release_post(g, id);
+        return;
+    }
     char name[48];
     full_name(g, c, name, sizeof name);
+    release_post(g, id);
     g->people[id].died = g->day;
-    g->factions[f].army.commander = -1;
-    /* A computer house's commander may hold a post too. */
-    if (g->people[id].post) release_post(g, id);
     if (f == g->player) {
         add_chronicle(g, "%s fell in battle.", name);
         handle_death(g, id, NULL);
     } else {
         add_chronicle(g, "%s of %s fell in battle.", name, g->factions[f].name);
-        rival_head_died(g, f, id);
+        if (g->people[id].household == f) rival_head_died(g, f, id);
     }
 }
 
@@ -658,20 +642,26 @@ int reasons_for_war(Game *g, int f, int target, char *out, int n) {
     return k;
 }
 
-/* The best warrior of a house's family takes its army. */
-static void pick_commander(Game *g, int f) {
-    if (commander_of(g, f)) return;
-    int best = -1, best_war = -1;
-    for (int k = 0; k < g->people_count; k++) {
-        const Person *c = &g->people[k];
-        if (!alive(c) || c->household != f) continue;
-        int age = age_of(c, g->day);
-        if (age < ADULT_AGE || age > 65) continue;
-        int s[SKILL_COUNT];
-        effective_skills(c, s);
-        if (s[SK_WAR] > best_war) best_war = s[SK_WAR], best = k;
+/* Its best warriors of the family lead its units: no wage, and their war skill counts. */
+static void pick_commanders(Game *g, int f) {
+    int led = 0;
+    for (int u = 0; u < g->unit_count; u++) led += g->units[u].used && g->units[u].owner == f && leader_of(g, &g->units[u]);
+    while (led < AI_COMMANDERS) {
+        int fam[PEOPLE_MAX], n = free_family(g, f, fam), best = -1, best_war = 2;
+        for (int k = 0; k < n; k++) {
+            const Person *c = &g->people[fam[k]];
+            if (age_of(c, g->day) > 65) continue;
+            int s[SKILL_COUNT];
+            effective_skills(c, s);
+            if (s[SK_WAR] > best_war) best_war = s[SK_WAR], best = fam[k];
+        }
+        int unit = -1;
+        for (int u = 0; u < g->unit_count && unit < 0; u++)
+            if (g->units[u].used && g->units[u].owner == f && !leader_of(g, &g->units[u])) unit = u;
+        if (best < 0 || unit < 0 || can_appoint(g, f, best, (Post){POST_COMMANDER, (int16_t)unit})) return;
+        appoint_in(g, f, best, (Post){POST_COMMANDER, (int16_t)unit});
+        led++;
     }
-    g->factions[f].army.commander = best;
 }
 
 static bool readmit_waiting(const Game *g, int f) {
@@ -684,7 +674,7 @@ void ai_war(Game *g, int f, SeasonReport *rep) {
     Faction *h = &g->factions[f];
     /* At war, its units do the fighting (ai_units). */
     if (wars_of(g, f)) {
-        pick_commander(g, f);
+        pick_commanders(g, f);
         return;
     }
     /* Out of the federation and at peace: ask to come back, unless its head wants war. */

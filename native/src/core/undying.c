@@ -61,7 +61,6 @@ int step_down(Game *g) {
     full_name(g, &g->people[heir], heir_name, sizeof heir_name);
     me->head = heir;
     if (g->people[heir].post) release_post(g, heir);
-    if (me->army.commander == heir) me->army.commander = -1;
     add_chronicle(g, "%s handed the house to %s, %d.", name, heir_name, age_of(&g->people[heir], g->day));
     return heir;
 }
@@ -69,8 +68,9 @@ int step_down(Game *g) {
 void enforce_undying(Game *g) {
     Faction *me = player(g);
     if (me->head >= 0 && is_robot(&g->people[me->head]) && !undying_may_lead(g)) step_down(g);
-    int c = me->army.commander;
-    if (g->laws[LAW_UNDYING] == UNDYING_NONE && c >= 0 && is_robot(&g->people[c])) me->army.commander = -1;
+    /* Without rights, robot bodies lead no units. */
+    for (int u = 0; u < g->unit_count && g->laws[LAW_UNDYING] == UNDYING_NONE; u++)
+        if (g->units[u].used && leader_of(g, &g->units[u]) && is_robot(&g->people[g->units[u].leader])) release_post(g, g->units[u].leader);
 }
 
 void robot_season(Game *g, SeasonReport *rep) {

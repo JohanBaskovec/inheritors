@@ -10,7 +10,7 @@
 #include "game.h"
 #include "util.h"
 
-const char *const POST_NAMES[POST_KINDS] = {"", "Minister", "Director", "Governor", "Envoy", "Spy"};
+const char *const POST_NAMES[POST_KINDS] = {"", "Minister", "Director", "Governor", "Envoy", "Spy", "Commander"};
 const char *const POST_TEXT[POST_KINDS] = {
     "",
     "Runs one area for the house in place of its head.",
@@ -18,6 +18,7 @@ const char *const POST_TEXT[POST_KINDS] = {
     "Runs an outpost: claims priced from it cost half per hex, and it brings influence.",
     "Lives at another house's court: it warms to you, and you hear what it plans.",
     "Planted in another house: you see around its seat, your schemes against it go better, and the spy may be caught.",
+    "Leads one soldier or drone in the field: each point of war skill makes it stronger, and a commander may fall when it is killed.",
 };
 const char *const MINISTRIES[SKILL_COUNT] = {"industry", "the treasury", "diplomacy", "war", "science", "intelligence"};
 
@@ -62,7 +63,8 @@ int seekers(const Game *g, int *out) {
 static bool free_to_serve(const Game *g, int who, int f) {
     const Person *c = &g->people[who];
     const Faction *h = &g->factions[f];
-    return c->household == f && alive(c) && c->fate == FATE_NONE && who != h->head && who != h->army.commander && c->post == POST_NONE &&
+    bool body = c->fate == FATE_NONE || (c->fate == FATE_ROBOT && g->laws[LAW_UNDYING] != UNDYING_NONE);
+    return c->household == f && alive(c) && body && who != h->head && c->post == POST_NONE &&
            age_of(c, g->day) >= ADULT_AGE;
 }
 
@@ -79,6 +81,7 @@ int post_skill(Post p) {
     case POST_MINISTER: return p.arg;
     case POST_DIRECTOR: return SK_INDUSTRY;
     case POST_SPY: return SK_INTRIGUE;
+    case POST_COMMANDER: return SK_WAR;
     default: return SK_DIPLOMACY;
     }
 }
@@ -127,6 +130,12 @@ void post_name(const Game *g, Post p, char *out, int n) {
         snprintf(out, n, "%s %s %s", POST_NAMES[p.kind], p.kind == POST_ENVOY ? "to" : "in", h);
         break;
     }
+    case POST_COMMANDER: {
+        const Unit *x = p.arg >= 0 && p.arg < g->unit_count && g->units[p.arg].used ? &g->units[p.arg] : NULL;
+        if (!x) snprintf(out, n, "Commander of a lost unit");
+        else snprintf(out, n, "Commander of a %s at hex %d, %d", x->kind == UNIT_DRONE ? "drone" : "soldier", x->at % g->world.width, x->at / g->world.width);
+        break;
+    }
     default: snprintf(out, n, "No post"); break;
     }
 }
@@ -160,6 +169,8 @@ const char *post_block(const Game *g, int f, Post p) {
     case POST_SPY:
         if (!valid_faction(g, p.arg) || g->factions[p.arg].gone || p.arg == f) return "No such house";
         return NULL;
+    case POST_COMMANDER:
+        return p.arg >= 0 && p.arg < g->unit_count && g->units[p.arg].used && g->units[p.arg].owner == f ? NULL : "Not one of your units";
     default: return "No such post";
     }
 }
@@ -178,6 +189,8 @@ int all_posts(const Game *g, int f, Post *out, int max) {
         if (n < max) out[n++] = (Post){POST_ENVOY, (int16_t)x};
         if (n < max) out[n++] = (Post){POST_SPY, (int16_t)x};
     }
+    for (int u = 0; u < g->unit_count && n < max; u++)
+        if (g->units[u].used && g->units[u].owner == f) out[n++] = (Post){POST_COMMANDER, (int16_t)u};
     return n;
 }
 
@@ -240,6 +253,7 @@ void appoint_in(Game *g, int f, int who, Post p) {
     }
     c->post = p.kind;
     c->post_arg = p.arg;
+    if (p.kind == POST_COMMANDER) g->units[p.arg].leader = (int16_t)who;
     /* The list keeps those who left or died until the court's day: they make room now. */
     Faction *h = &g->factions[f];
     int m = 0;
@@ -252,6 +266,7 @@ void appoint_in(Game *g, int f, int who, Post p) {
 void release_post(Game *g, int who) {
     Person *c = &g->people[who];
     int f = c->employer;
+    if (c->post == POST_COMMANDER && c->post_arg >= 0 && c->post_arg < UNIT_MAX && g->units[c->post_arg].leader == who) g->units[c->post_arg].leader = -1;
     bool family = f >= 0 && in_family(g, who, f);
     if (f >= 0) drop_from_court(g, f, who);
     c->post = POST_NONE;
@@ -423,7 +438,7 @@ static void check_posts(Game *g, int f, SeasonReport *rep) {
     int list[COURT_MAX], n = courtiers(g, f, list);
     for (int k = 0; k < n; k++) {
         int who = list[k];
-        bool leads = who == h->head || who == h->army.commander;
+        bool leads = who == h->head;
         if (!leads && !post_block(g, f, post_of(&g->people[who]))) continue;
         if (f == g->player && !leads) {
             char name[48], post[64], line[NEWS_LEN];
@@ -647,7 +662,6 @@ static void forgotten(const Game *g, uint8_t *free_slot) {
     }
     for (int f = 0; f < g->faction_count; f++) {
         if (g->factions[f].head >= 0) kept[g->factions[f].head] = 1;
-        if (g->factions[f].army.commander >= 0) kept[g->factions[f].army.commander] = 1;
     }
     for (int e = 0; e < g->event_count; e++) {
         const PendingEvent *x = &g->events[e];

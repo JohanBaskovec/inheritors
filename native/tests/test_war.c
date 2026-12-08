@@ -1,5 +1,6 @@
 /* Armies and war: barracks, units on the map, moving, battles, occupying holdings, declaring, the
  * federation, peace, and the computer's wars. */
+#include <math.h>
 #include <string.h>
 
 #include "check.h"
@@ -69,7 +70,7 @@ static void at_war(Game *x, int foe) {
 
 static void test_barracks(void) {
     game_new(&g, 4);
-    CHECK(units_of(&g, 0, -1) == 0 && player(&g)->army.target == -1 && player(&g)->army.commander == -1, "you land without an army");
+    CHECK(units_of(&g, 0, -1) == 0 && player(&g)->army.target == -1, "you land without an army");
     for (int f = 1; f < g.faction_count; f++) CHECK(units_of(&g, f, UNIT_TROOP) > 0, "house %d lands with soldiers", f);
     for (int k = 0; k < WAR_MAX; k++) CHECK(!g.wars[k].on, "no wars yet");
     CHECK(can_train(&g, player(&g)->capital, UNIT_TROOP, 0) != NULL, "soldiers train only at a barracks");
@@ -117,9 +118,19 @@ static void test_barracks(void) {
         }
     CHECK(units_of(&g, 0, UNIT_TROOP) == 1 && player(&g)->population == pop + 1, "a soldier goes home");
     double before = field_strength(&g, 0);
-    int head = player(&g)->head;
-    CHECK(can_command(&g, head) && do_set_commander(&g, head) == NULL, "the head leads");
+    /* A grown member of the family commands a unit: a post at court, its war skill the unit's strength. */
+    int fam[PEOPLE_MAX], nf = free_family(&g, 0, fam), led = -1;
+    for (int k = 0; k < g.unit_count && led < 0; k++)
+        if (g.units[k].used && g.units[k].owner == 0) led = k;
+    CHECK(nf > 0 && led >= 0, "someone to lead, something to lead");
+    double alone = unit_strength(&g, &g.units[led]);
+    CHECK(!do_appoint(&g, fam[0], (Post){POST_COMMANDER, (int16_t)led}), "appointed: %s", do_appoint(&g, fam[0], (Post){POST_COMMANDER, (int16_t)led}));
+    CHECK(g.units[led].leader == fam[0] && leader_of(&g, &g.units[led]) == &g.people[fam[0]], "leads it");
+    int sk[SKILL_COUNT];
+    effective_skills(&g.people[fam[0]], sk);
+    CHECK(fabs(unit_strength(&g, &g.units[led]) - alone * (1 + (sk[SK_WAR] * COMMAND_PER_WAR) / command_of(&g, 0))) < 1e-9, "war %d: strength %.3f from %.3f", sk[SK_WAR], unit_strength(&g, &g.units[led]), alone);
     CHECK(field_strength(&g, 0) >= before, "a commander adds strength");
+    CHECK(can_appoint(&g, 0, player(&g)->head, (Post){POST_COMMANDER, (int16_t)led}) != NULL, "the head rules, and leads no unit");
     /* Pay: soldiers and drones cost credits each season. */
     credits = player(&g)->credits;
     SeasonReport rep;
@@ -129,6 +140,7 @@ static void test_barracks(void) {
     player(&g)->credits = 0;
     war_season(&g, &rep);
     CHECK(units_of(&g, 0, UNIT_TROOP) == 0, "unpaid soldiers go home");
+    CHECK(g.people[fam[0]].post == POST_NONE || g.units[led].used, "a commander's post ends with the unit");
 }
 
 static void test_moving(void) {

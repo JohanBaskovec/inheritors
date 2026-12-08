@@ -557,6 +557,44 @@ static void unit_sheet(App *a, float max_h) {
             button(a, CLAY_STRING("Show the hex"), A_GOTO, x->at, true, BTN_QUIET);
             button(a, n == 1 ? CLAY_STRING("Disband") : ui_str(ui, "Disband %d", n), A_DISBAND, 0, true, BTN_DANGER);
         }
+        if (n == 1) {
+            const Person *c = leader_of(g, x);
+            if (c) {
+                int s[SKILL_COUNT];
+                effective_skills(c, s);
+                CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+                    CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) {
+                        text(ui, ui_str(ui, "Led by %s: war %d, +%d%% strength. A commander may fall when the unit is killed.", c->name, s[SK_WAR], (int)(s[SK_WAR] * COMMAND_PER_WAR * 100 + 0.5)),
+                             FONT_SMALL, COLOR_TEXT);
+                    }
+                    button(a, CLAY_STRING("Relieve"), A_DISMISS, x->leader, true, BTN_QUIET);
+                }
+            } else {
+                int fam[PEOPLE_MAX], nf = free_family(g, g->player, fam);
+                /* The best warriors first. */
+                for (int i = 1; i < nf; i++)
+                    for (int j = i; j > 0; j--) {
+                        int sa[SKILL_COUNT], sb[SKILL_COUNT];
+                        effective_skills(&g->people[fam[j]], sa);
+                        effective_skills(&g->people[fam[j - 1]], sb);
+                        if (sa[SK_WAR] <= sb[SK_WAR]) break;
+                        int t = fam[j];
+                        fam[j] = fam[j - 1], fam[j - 1] = t;
+                    }
+                if (nf) {
+                    text(ui, CLAY_STRING("No commander. A grown member of the family can lead it, each point of war skill adding strength:"), FONT_SMALL, COLOR_MUTED);
+                    CLAY({.layout = {.childGap = ui_px(ui, 8), .padding = {0, 0, ui_px(ui, 2), 0}}}) {
+                        for (int k = 0; k < nf && k < 3; k++) {
+                            int s[SKILL_COUNT];
+                            effective_skills(&g->people[fam[k]], s);
+                            button(a, ui_str(ui, "%s" DOT "war %d", g->people[fam[k]].name, s[SK_WAR]), A_COMMANDER, fam[k], true, BTN_NORMAL);
+                        }
+                    }
+                } else {
+                    text(ui, CLAY_STRING("No commander, and no one in the family free to lead it."), FONT_SMALL, COLOR_MUTED);
+                }
+            }
+        }
         if (razable)
             text(ui, ui_str(ui, "Razing takes %d days: the building is gone for good, its land stays theirs. War score +%d; they think %d less of you, every other house %d less.",
                             RAZE_DAYS, SCORE_RAZE, -RAZE_OPINION, -RAZE_OPINION_ALL),
@@ -1526,7 +1564,6 @@ static void character(App *a, float max_h) {
             if (show) {
                 CLAY({.layout = {.childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
                     button(a, ui_str(ui, "Find a match" DOT "%d cr", MATCHMAKER_FEE), A_MATCH, id, !why, BTN_NORMAL);
-                    if (can_command(g, id) && player_c(g)->army.commander != id) button(a, CLAY_STRING("Lead the army"), A_COMMANDER, id, true, BTN_NORMAL);
                 }
                 if (why) text(ui, ui_str(ui, "%s", why), FONT_SMALL, COLOR_MUTED);
                 else text(ui, CLAY_STRING("A matchmaker finds a specialist from the colony's notable families. You can still say no."), FONT_SMALL, COLOR_MUTED);
@@ -1767,17 +1804,17 @@ static void army_panel(App *a) {
         stat(a, ui_str(ui, "%d", drones).chars, "drones");
         stat(a, ui_str(ui, "%.0f", field_strength(g, me)).chars, "strength");
     }
-    const Person *c = commander_of(g, me);
-    if (c) {
+    char leaders[256] = "";
+    int nled = 0;
+    for (int u = 0; u < g->unit_count; u++) {
+        const Person *c = g->units[u].used && g->units[u].owner == me ? leader_of(g, &g->units[u]) : NULL;
+        if (!c) continue;
         int s[SKILL_COUNT];
         effective_skills(c, s);
-        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
-            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) {
-                text(ui, ui_str(ui, "Led by %s (war %d: +%d%% strength).", c->name, s[SK_WAR], (int)(s[SK_WAR] * COMMAND_PER_WAR * 100 + 0.5)), FONT_BODY, COLOR_TEXT);
-            }
-            button(a, CLAY_STRING("Relieve"), A_COMMANDER, -1, true, BTN_QUIET);
-        }
-    } else text(ui, CLAY_STRING("No one leads it. Any grown member of the family can, from their character sheet; their war skill adds strength."), FONT_SMALL, COLOR_MUTED);
+        if (nled++ < 4) snprintf(leaders + strlen(leaders), sizeof leaders - strlen(leaders), "%s%s (war %d)", leaders[0] ? ", " : "", c->name, s[SK_WAR]);
+    }
+    if (nled) text(ui, ui_str(ui, "Commanders: %s%s.", leaders, nled > 4 ? ui_str(ui, " and %d more", nled - 4).chars : ""), FONT_BODY, COLOR_TEXT);
+    else if (troops + drones) text(ui, CLAY_STRING("No unit has a commander. Command a unit and choose one from your family on its sheet: their war skill makes it stronger."), FONT_SMALL, COLOR_MUTED);
     int barracks = -1, n_barracks = 0;
     for (int i = 0; i < world_size(&g->world); i++)
         if (g->world.tiles[i].building == B_BARRACKS && g->world.tiles[i].owner == me) n_barracks++, barracks = barracks < 0 ? i : barracks;
@@ -3355,7 +3392,7 @@ static void press(App *a, int action, int arg) {
                 if (a->picked[k] && g->units[k].used && g->units[k].owner == g->player) do_disband_unit(g, k);
             app_command(a, -1);
             break;
-        case A_COMMANDER: e = do_set_commander(g, arg); break;
+        case A_COMMANDER: e = a->unit >= 0 ? do_appoint(g, arg, (Post){POST_COMMANDER, (int16_t)a->unit}) : "No unit under command"; break;
         case A_DECLARE: e = do_declare_war(g, arg); break;
         case A_PEACE: e = do_make_peace(g, arg / 4, arg % 4); break;
         case A_LEAVE_FEDERATION: e = do_leave_federation(g); break;

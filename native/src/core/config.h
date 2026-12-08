@@ -211,11 +211,12 @@
 #define RECRUIT_DAYS 30           /* a barracks trains a soldier this long */
 #define DRONE_DAYS 45             /* and builds a drone this long */
 #define DRONE_STRENGTH 1.5
-#define COMMAND_PER_WAR 0.04      /* strength per point of the commander's war skill */
+#define COMMAND_PER_WAR 0.05      /* a unit's strength per point of its commander's war skill */
 #define DEFENCE 1.25              /* a unit defending its own building */
 #define HALL_DEFENCE 1.5          /* ...its house's seat or a hall */
 #define WAR_LUCK 0.25             /* each day's blows are scaled by up to this much either way */
-#define COMMANDER_DEATH 0.02      /* the commander's risk each time the house loses a unit */
+#define COMMANDER_DEATH 0.4       /* a commander's risk of falling when an enemy kills their unit */
+#define AI_COMMANDERS 3           /* a computer house at war gives this many units a commander from its family */
 
 /* Units on the map: one soldier or drone each, one to a hex. */
 #define UNIT_MAX 320

@@ -236,8 +236,6 @@ void wed(Game *g, int a, int b) {
     /* Marrying one of a house's blood into yours gives you a claim on it. */
     int house = g->people[b].house;
     if (g->people[a].household == g->player && house >= 0 && house != g->player) g->claims |= (uint8_t)(1u << house);
-    for (int f = 0; f < g->faction_count; f++)
-        if (g->factions[f].army.commander == b) g->factions[f].army.commander = -1;
     g->people[a].spouse = (int16_t)b;
     g->people[b].spouse = (int16_t)a;
     g->people[b].household = g->people[a].household;

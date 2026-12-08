@@ -1091,7 +1091,6 @@ static void apply(Game *g, PendingEvent *e, const Choice *ch) {
             if (c && alive(c) && c->household == g->player && me->head != x->who) {
                 me->head = x->who;
                 if (c->post) release_post(g, x->who);
-                if (me->army.commander == x->who) me->army.commander = -1;
                 full_name(g, c, name, sizeof name);
                 add_chronicle(g, "%s now leads the house.", name);
             }

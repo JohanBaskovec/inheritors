@@ -41,7 +41,14 @@ int training_of(const Game *g, int f, int kind) {
 
 double unit_strength(const Game *g, const Unit *u) {
     double base = u->kind == UNIT_DRONE ? DRONE_STRENGTH : 1;
-    return base * (WOUNDED_STRENGTH + (1 - WOUNDED_STRENGTH) * u->hp / (double)UNIT_HP) * command_of(g, u->owner);
+    double led = command_of(g, u->owner);
+    const Person *c = leader_of(g, u);
+    if (c) {
+        int s[SKILL_COUNT];
+        effective_skills(c, s);
+        led += s[SK_WAR] * COMMAND_PER_WAR;
+    }
+    return base * (WOUNDED_STRENGTH + (1 - WOUNDED_STRENGTH) * u->hp / (double)UNIT_HP) * led;
 }
 
 double army_strength(const Game *g, int f) {
@@ -238,11 +245,14 @@ int spawn_unit(Game *g, int f, int kind, int near) {
     if (at < 0) return -1;
     int u = free_slot(g);
     if (u < 0) return -1;
-    g->units[u] = (Unit){.used = true, .owner = (int8_t)f, .kind = (uint8_t)kind, .hp = UNIT_HP, .at = (int16_t)at, .to = -1, .next = -1, .foe = -1};
+    g->units[u] = (Unit){.used = true, .owner = (int8_t)f, .kind = (uint8_t)kind, .hp = UNIT_HP, .at = (int16_t)at, .to = -1, .next = -1, .foe = -1, .leader = -1};
     return u;
 }
 
 static void remove_unit(Game *g, int u) {
+    /* Its commander's post ends with it. */
+    if (leader_of(g, &g->units[u])) release_post(g, g->units[u].leader);
+    g->units[u].leader = -1;
     g->units[u].used = false;
     while (g->unit_count > 0 && !g->units[g->unit_count - 1].used) g->unit_count--;
 }
@@ -253,8 +263,8 @@ void kill_unit(Game *g, int u, int killer) {
     int f = x->owner;
     War *w = killer >= 0 ? war_between(g, killer, f) : NULL;
     if (w) w->score = imax(-100, imin(100, w->score + ((w->defenders >> killer) & 1 ? -SCORE_KILL : SCORE_KILL)));
+    if (killer >= 0) leader_risk(g, u);
     remove_unit(g, u);
-    if (in_play(g, f)) commander_risk(g, f);
 }
 
 void kill_units(Game *g, int f, int kind, int n, int near) {

@@ -54,7 +54,7 @@ enum {
     A_RAZE,      /* the units commanded raze the occupied holdings they stand on */
     A_SEND,      /* arg: a hex to send the units commanded to */
     A_DISBAND,   /* the units commanded go home for good */
-    A_COMMANDER, /* arg: person, or -1 */
+    A_COMMANDER, /* arg: a person, to command the unit under command */
     A_DECLARE,   /* arg: faction */
     A_PEACE,     /* arg: faction * 4 + terms */
     A_LEAVE_FEDERATION,

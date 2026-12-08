@@ -13,7 +13,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 23
+#define SAVE_VERSION 24
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -135,8 +135,6 @@ typedef struct {
 
 /* A faction's army is its units on the map (Game.units); this is what it holds as a whole. */
 typedef struct {
-    /* A family member leading it, or -1: their war skill strengthens every unit. */
-    int commander;
     /* The enemy holding a computer house's units march on, or -1. */
     int target;
 } Army;
@@ -163,6 +161,8 @@ typedef struct {
     int16_t occupying;
     /* Ordered to raze the occupied holding it stands on; the days of work are counted in `occupying`. */
     uint8_t raze;
+    /* The person leading it (their post: commander of this unit), or -1. */
+    int16_t leader;
 } Unit;
 
 /* A soldier or drone in training at a barracks, in order: each barracks works on its first. */
@@ -971,16 +971,14 @@ int wars_of(const Game *g, int f);
 uint8_t enemies_of(const Game *g, int f);
 bool in_truce(const Game *g, int a, int b);
 
-const Person *commander_of(const Game *g, int f);
-/* Every unit's strength scales by this: its commander's war skill and its minister of war. */
+/* The person leading a unit, or NULL. */
+const Person *leader_of(const Game *g, const Unit *x);
+/* Every unit's strength scales by its minister of war (this), and by its own commander's war skill. */
 double command_of(const Game *g, int f);
 /* The strength of all its units, and of its allied clans for the player: what others weigh. */
 double field_strength(const Game *g, int f);
 /* Soldiers a computer house wants: its head's temper, growing with its colony. */
 int troop_target(const Game *g, int f);
-/* Whether a person can lead the player's army. */
-bool can_command(const Game *g, int who);
-const char *do_set_commander(Game *g, int who);
 /* Halls and a house's seat stand behind stronger walls and take longer to take. */
 bool seat_like(const Game *g, int index);
 /* f's unit stood long enough on an enemy holding to occupy it, or on its own side's to free it. */
@@ -990,8 +988,8 @@ void free_holding(Game *g, int f, int index);
 void raze_holding(Game *g, int f, int index);
 /* The holdings of `owner`'s that `holder` occupies, a seat aside: what peace could cede. */
 int held_holdings(const Game *g, int holder, int owner);
-/* The commander of f may fall when one of its units does. */
-void commander_risk(Game *g, int f);
+/* A unit's commander may fall when an enemy kills it. */
+void leader_risk(Game *g, int u);
 
 /* --- Units (units.c) -------------------------------------------------------- */
 
@@ -1145,7 +1143,7 @@ void join_war_side(Game *g, int war_id, int f, bool attackers);
 
 /* A post: a minister runs an area in place of the head, a director a building, a governor an outpost;
  * an envoy sits at another house's court and a spy hides in it. */
-enum { POST_NONE, POST_MINISTER, POST_DIRECTOR, POST_GOVERNOR, POST_ENVOY, POST_SPY, POST_KINDS };
+enum { POST_NONE, POST_MINISTER, POST_DIRECTOR, POST_GOVERNOR, POST_ENVOY, POST_SPY, POST_COMMANDER, POST_KINDS };
 typedef struct {
     uint8_t kind;
     int16_t arg;
