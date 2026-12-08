@@ -12,6 +12,7 @@
 
 #include "app.h"
 #include "hex.h"
+#include "sfx.h"
 #include "theme.h"
 
 /* --- Saves ------------------------------------------------------------------ */
@@ -38,6 +39,48 @@ static char *save_path(void) {
 }
 
 static bool no_save;
+
+/* --- Settings: sound and vibration, kept apart from the save ------------------- */
+
+static char *settings_path(void) {
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+    return SDL_strdup("/save/settings.txt");
+#else
+    char *dir = SDL_GetPrefPath("Inheritors", "Inheritors");
+    if (!dir) return NULL;
+    char *out = NULL;
+    SDL_asprintf(&out, "%ssettings.txt", dir);
+    SDL_free(dir);
+    return out;
+#endif
+}
+
+void app_save_settings(void) {
+    if (no_save) return;
+    char *path = settings_path();
+    if (!path) return;
+    SDL_IOStream *io = SDL_IOFromFile(path, "wb");
+    if (io) {
+        SDL_IOprintf(io, "sound=%d\nvibration=%d\n", feel_settings.sound, feel_settings.vibration);
+        SDL_CloseIO(io);
+    }
+    SDL_free(path);
+#ifdef SDL_PLATFORM_EMSCRIPTEN
+    EM_ASM(FS.syncfs(false, function(err) { if (err) console.warn("settings sync", err); }););
+#endif
+}
+
+static void load_settings(void) {
+    char *path = settings_path();
+    if (!path) return;
+    size_t len = 0;
+    char *text = SDL_LoadFile(path, &len);
+    SDL_free(path);
+    if (!text) return;
+    if (SDL_strstr(text, "sound=0")) feel_settings.sound = false;
+    if (SDL_strstr(text, "vibration=0")) feel_settings.vibration = false;
+    SDL_free(text);
+}
 
 void app_save(App *a) {
     if (no_save || !a->loaded) return;
@@ -93,6 +136,8 @@ static void start(App *a) {
     a->show_weave = false;
     a->cancel_ask = -1;
     a->opening = OPENING_NONE;
+    a->float_count = 0;
+    a->last_card = a->game->event_count ? a->game->events[0].id : -1;
     a->toast[0] = 0;
     memcpy(a->turn_start, a->game, sizeof(Game));
     mapview_center_on(&a->map, &a->game->world, a->game->factions[a->game->player].capital);
@@ -209,11 +254,11 @@ EMSCRIPTEN_KEEPALIVE const char *inh_state(void) {
     snprintf(out, sizeof out,
              "{\"turn\":%d,\"credits\":%d,\"population\":%d,\"buildings\":%d,\"selected\":%d,\"tab\":%d,\"report\":%d,\"undo\":%d,"
              "\"seed\":%u,\"loaded\":%d,\"down\":%d,\"scroll\":%.0f,\"events\":%d,\"showing_events\":%d,\"person\":%d,\"over\":%d,"
-             "\"people\":%d,\"head\":%d,\"house\":%d,\"influence\":%d,\"proposal\":%d,\"laws\":\"%d%d%d%d%d\",\"member\":%d,\"troops\":%d,\"target\":%d,\"siege\":%d,\"wars\":%d,\"score\":%d,\"opening\":%d,\"offers\":%d,\"contracts\":%d,\"offer_id\":%d,\"toast\":\"%.80s\"}",
+             "\"people\":%d,\"head\":%d,\"house\":%d,\"influence\":%d,\"proposal\":%d,\"laws\":\"%d%d%d%d%d\",\"member\":%d,\"troops\":%d,\"target\":%d,\"siege\":%d,\"wars\":%d,\"score\":%d,\"opening\":%d,\"offers\":%d,\"contracts\":%d,\"offer_id\":%d,\"sound\":%d,\"vibration\":%d,\"toast\":\"%.80s\"}",
              g->turn, player_c(g)->credits, player_c(g)->population, buildings, a->selected, a->tab, a->show_report, a->undo_count,
              g->world.seed, a->loaded, a->down, sheet_scroll(), g->event_count, a->show_events, a->person, g->over, g->people_count,
              player_c(g)->head, a->house, player_c(g)->influence, g->proposal_law, g->laws[0], g->laws[1], g->laws[2], g->laws[3], g->laws[4],
-             player_c(g)->member, player_c(g)->army.troops, player_c(g)->army.target, player_c(g)->army.siege, wars, score, a->opening, g->offer_count, g->contract_count, g->offer_count ? g->offers[0].id : -1, a->toast);
+             player_c(g)->member, player_c(g)->army.troops, player_c(g)->army.target, player_c(g)->army.siege, wars, score, a->opening, g->offer_count, g->contract_count, g->offer_count ? g->offers[0].id : -1, feel_settings.sound, feel_settings.vibration, a->toast);
     return out;
 }
 #endif
@@ -238,8 +283,9 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     a->game = SDL_calloc(1, sizeof(Game));
     a->scratch = SDL_calloc(1, sizeof(Game));
     a->turn_start = SDL_calloc(1, sizeof(Game));
+    a->before = SDL_calloc(1, sizeof(Game));
     a->fc = SDL_calloc(1, sizeof(Forecast));
-    if (!a->game || !a->scratch || !a->turn_start || !a->fc) return SDL_APP_FAILURE;
+    if (!a->game || !a->scratch || !a->turn_start || !a->fc || !a->before) return SDL_APP_FAILURE;
 
     // On the web the shell's CSS sizes the canvas to the page; SDL follows it.
     SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
@@ -269,7 +315,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     uint32_t seed = 0;
     int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, war = -1, deal = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1, post = -1, clan = -1, mystery = 0, ending = 0;
     bool want_robot = false, want_contracts = false;
-    int opening = 0;
+    int opening = 0, burst = -1;
     bool want_demo = false, want_report = false, want_menu = false, want_court = false, want_weave = false, want_commune = false;
     for (int k = 1; k < argc; k++) {
         const char *next = k + 1 < argc ? argv[k + 1] : "";
@@ -293,6 +339,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         else if (SDL_strcmp(argv[k], "--weave") == 0) want_weave = true;
         else if (SDL_strcmp(argv[k], "--contracts") == 0) want_contracts = true;
         else if (SDL_strcmp(argv[k], "--opening") == 0) opening = SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--burst") == 0) burst = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--commune") == 0) want_commune = true;
         else if (SDL_strcmp(argv[k], "--robot") == 0) want_robot = true;
         else if (SDL_strcmp(argv[k], "--mystery") == 0) mystery = SDL_atoi(next);
@@ -316,6 +363,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     }
 #else
     if (!no_save && load(a)) start(a);
+    if (!no_save) load_settings();
     a->loaded = true;
 #endif
     if (want_demo) demo(a);
@@ -458,6 +506,14 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         start(a);
         a->tab = TAB_MARKET;
     }
+    if (burst >= 0 && burst <= FX_PULSE) {
+        /* An effect at your seat, a quarter of a second in, with credits rising. */
+        int cap = player(a->game)->capital;
+        mapview_burst(&a->map, cap, burst, 0);
+        a->map.fx[a->map.fx_count - 1].start -= 250;
+        app_float(a, cap, "+50\xc2\xa2", COLOR_AMBER);
+        a->floats[a->float_count - 1].start -= 300;
+    }
     if (opening == 1 || opening == 2) a->opening = opening == 1 ? OPENING_SETUP : OPENING_INTRO;
     if (a->person >= 0 || a->house >= 0 || a->post_for >= 0 || a->clan >= 0 || a->show_weave || a->show_report || tab != TAB_WORLD || select >= 0) a->show_events = false;
     a->last_ticks = SDL_GetTicks();
@@ -520,6 +576,8 @@ SDL_AppResult SDL_AppEvent(void *state, SDL_Event *e) {
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN: {
         if (e->button.button != SDL_BUTTON_LEFT) break;
+        /* Browsers let audio start only from a gesture. */
+        sfx_unlock();
         Clay_SetPointerState((Clay_Vector2){e->button.x, e->button.y}, true);
         a->down = true;
         a->dragged = false;
@@ -554,6 +612,7 @@ SDL_AppResult SDL_AppEvent(void *state, SDL_Event *e) {
             if (a->dragged) animate(a, 1500);
         } else if (!a->dragged) {
             int tile = mapview_pick(&a->map, &a->game->world, e->button.x, e->button.y, a->width, a->height);
+            if (tile >= 0 && tile != a->selected) sfx_play(SND_TAP, 0);
             a->selected = tile == a->selected ? -1 : tile;
             if (a->selected >= 0) {
                 keep_above_sheet(a, a->selected);
@@ -635,11 +694,15 @@ SDL_AppResult SDL_AppIterate(void *state) {
 #ifdef SDL_PLATFORM_EMSCRIPTEN
     if (!a->loaded && EM_ASM_INT(return Module.inhSaveReady | 0)) {
         if (load(a)) start(a);
+        load_settings();
         a->loaded = true;
         a->dirty = true;
     }
 #endif
-    bool animating = now < a->animate_until;
+    /* Effects on the map and rising numbers keep the frames coming. */
+    Uint64 busy = mapview_busy_until(&a->map);
+    for (int k = 0; k < a->float_count; k++) busy = SDL_max(busy, a->floats[k].start + 1400);
+    bool animating = now < a->animate_until || now < busy;
     if (!a->dirty && !animating) return SDL_APP_CONTINUE;
     a->dirty = false;
     float dt = (float)(now - a->last_ticks) / 1000.0f;
@@ -683,6 +746,7 @@ void SDL_AppQuit(void *state, SDL_AppResult result) {
     App *a = state;
     if (!a) return;
     mapview_free(&a->map);
+    sfx_quit();
     portrait_forget();
     ui_free(&a->ui);
     for (int k = 0; k < UNDO_MAX; k++) SDL_free(a->undo[k]);

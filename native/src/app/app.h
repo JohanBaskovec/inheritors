@@ -75,6 +75,8 @@ enum {
     A_REROLL,        /* the setup: another house, family, rivals and planet */
     A_SETUP_BEGIN,   /* from the setup to the introduction */
     A_INTRO_CLOSE,
+    A_SOUND,         /* turns sound on or off */
+    A_VIBRATION,
 };
 
 enum { CT_ACCEPT, CT_DECLINE, CT_CANCEL_ASK, CT_CANCEL };
@@ -128,6 +130,18 @@ typedef struct {
     /* A contract you are asked to confirm cancelling, or -1. */
     int cancel_ask;
     int opening;
+    /* The game before the move being made, to work out how it should feel. */
+    Game *before;
+    /* Numbers rising from hexes: credits spent or earned, goodwill won. */
+    struct {
+        int index;
+        Uint64 start;
+        uint32_t color;
+        char text[24];
+    } floats[8];
+    int float_count;
+    /* The card last announced with a sound. */
+    int last_card;
     char toast[320];
 
     int width, height; /* pixels */
@@ -156,8 +170,15 @@ void app_press(App *a, int action, int arg);
 /* Recomputes what depends on the game after it changed. */
 void app_refresh(App *a);
 
+/* feel.c: sounds, effects on the map, shakes and buzzes for what a move did. */
+void app_feel(App *a, const Game *prev, int action, int arg);
+/* The season passing: a sweep over the map and a sound for how it went. */
+void app_turn_felt(App *a, const Game *prev);
+void app_float(App *a, int index, const char *text, uint32_t color);
+
 /* main.c */
 void app_save(App *a);
+void app_save_settings(void);
 void app_new_game(App *a, uint32_t seed);
 uint32_t app_fresh_seed(void);
 /* Centres the map on a hex, a little above the middle so a sheet leaves it in view. */

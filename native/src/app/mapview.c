@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "hex.h"
 #include "terrain.h"
@@ -326,8 +327,195 @@ static SDL_FColor faction_color(const Game *g, int f) {
     return RGB(c);
 }
 
+/* --- Effects (src/ui/mapView.ts in the TypeScript game) ------------------------------------------ */
+
+static uint32_t fx_seed = 0x2545f491u;
+static float rnd(float a, float b) {
+    fx_seed = fx_seed * 1664525u + 1013904223u;
+    return a + (b - a) * (float)(fx_seed >> 8) / (float)(1 << 24);
+}
+
+static void add(MapEffect *e, Particle p) {
+    if (e->n < FX_PARTICLES) e->p[e->n++] = p;
+}
+
+/* n particles flying out in all directions. */
+static void spray(MapEffect *e, int n, const uint32_t *colors, int nc, float v0, float v1, float gravity, float s0, float s1, float up, float alpha, uint8_t shape) {
+    for (int k = 0; k < n; k++) {
+        float a = rnd(0, 2 * SDL_PI_F), v = rnd(v0, v1);
+        add(e, (Particle){.x = rnd(-6, 6), .y = rnd(-6, 6), .vx = SDL_cosf(a) * v, .vy = SDL_sinf(a) * v - up, .size = rnd(s0, s1), .gravity = gravity,
+                          .color = colors[(int)rnd(0, (float)nc) % nc], .alpha = alpha, .shape = shape});
+    }
+}
+
+#define SPRAY(e, n, cols, ...) spray(e, n, cols, (int)(sizeof cols / sizeof cols[0]), __VA_ARGS__)
+
+void mapview_burst(MapView *m, int index, int kind, uint32_t color) {
+    if (index < 0) return;
+    if (m->fx_count == FX_MAX) memmove(m->fx, m->fx + 1, sizeof(MapEffect) * (FX_MAX - 1)), m->fx_count--;
+    MapEffect *e = &m->fx[m->fx_count++];
+    *e = (MapEffect){.kind = kind, .index = index, .start = SDL_GetTicks(), .color = color ? color : COLOR_AMBER};
+    const float r = (float)R;
+    static const uint32_t DUST[] = {0x8a7a66, 0xb59a72, 0x5b4d40}, GOLD[] = {COLOR_AMBER, 0xfff1c9}, RUBBLE[] = {COLOR_AMBER, 0x5b4d40, 0x2a2420, 0x8a7a66},
+                          GREY[] = {0x787878}, SOOT[] = {0x464646}, ROAD[] = {0x8a7a66, 0x5b4d40}, ORGAN[] = {COLOR_TEAL, 0xb8fff9, 0x7ff3ec},
+                          CLOD[] = {0x5b4d40, 0x8a7a66, COLOR_AMBER}, SPORE[] = {COLOR_TEAL, 0x7ff3ec};
+    switch (kind) {
+    case FX_BUILD: e->dur = 900, SPRAY(e, 14, DUST, 30, 90, 160, 1.5f, 3.5f, 40, 1, P_DOT); break;
+    case FX_UPGRADE: e->dur = 1000, SPRAY(e, 16, GOLD, 20, 70, -30, 1, 2.2f, 30, 1, P_DOT); break;
+    case FX_DEMOLISH:
+        e->dur = 1200;
+        SPRAY(e, 22, RUBBLE, 60, 160, 260, 2, 4.5f, 60, 1, P_DOT);
+        SPRAY(e, 8, GREY, 5, 20, -15, 6, 10, 0, 0.5f, P_SMOKE);
+        break;
+    case FX_ROAD: e->dur = 600, SPRAY(e, 8, ROAD, 20, 50, 120, 1.2f, 2.5f, 20, 1, P_DOT); break;
+    case FX_GROW:
+        e->color = color ? color : COLOR_TEAL, e->dur = 1600;
+        for (int k = 0; k < 16; k++)
+            add(e, (Particle){.x = rnd(-r * 0.7f, r * 0.7f), .y = rnd(-r * 0.5f, r * 0.6f), .vy = rnd(-28, -12), .size = rnd(1.2f, 2.6f),
+                              .color = rnd(0, 1) < 0.5f ? COLOR_TEAL : 0xb8fff9, .wobble = rnd(4, 9), .alpha = 1});
+        break;
+    case FX_ORGAN: e->color = color ? color : COLOR_TEAL, e->dur = 1400, SPRAY(e, 18, ORGAN, 15, 50, -20, 1.2f, 2.8f, 10, 1, P_DOT); break;
+    case FX_CLEAR:
+        e->color = color ? color : COLOR_TEAL, e->dur = 1500;
+        for (int k = 0; k < 12; k++)
+            add(e, (Particle){.x = rnd(-r * 0.6f, r * 0.6f), .y = rnd(-r * 0.6f, 0), .vx = rnd(-20, 20), .vy = rnd(-30, -5), .size = rnd(2.5f, 4),
+                              .color = rnd(0, 1) < 0.6f ? 0x2f8f88 : COLOR_TEAL, .gravity = 70, .spin = rnd(-6, 6), .alpha = 1, .shape = P_LEAF});
+        break;
+    case FX_BURN:
+        e->color = color ? color : 0xff7a2f, e->dur = 1800;
+        for (int k = 0; k < 24; k++)
+            add(e, (Particle){.x = rnd(-r * 0.6f, r * 0.6f), .y = rnd(-r * 0.4f, r * 0.5f), .vx = rnd(-10, 10), .vy = rnd(-60, -25), .size = rnd(1, 2.4f),
+                              .color = rnd(0, 1) < 0.5f ? 0xffb347 : 0xff5a2f, .gravity = -10, .wobble = rnd(3, 8), .alpha = 1});
+        SPRAY(e, 8, SOOT, 5, 15, -25, 7, 12, 0, 0.45f, P_SMOKE);
+        break;
+    case FX_OVERGROW:
+        e->color = color ? color : COLOR_TEAL, e->dur = 1500;
+        SPRAY(e, 14, CLOD, 50, 120, 200, 2, 4, 40, 1, P_DOT);
+        SPRAY(e, 14, SPORE, 10, 40, -20, 1.2f, 2.6f, 0, 1, P_DOT);
+        break;
+    case FX_CAPTURE: {
+        const uint32_t cols[] = {e->color, 0xffffff};
+        e->dur = 1300, SPRAY(e, 18, cols, 40, 110, 120, 1.5f, 3, 50, 1, P_DOT);
+        break;
+    }
+    default: e->dur = 900; break;
+    }
+}
+
+void mapview_shake(MapView *m, bool hard) {
+    m->shake_start = SDL_GetTicks();
+    m->shake_hard = hard;
+}
+
+void mapview_flash(MapView *m) { m->flash_start = SDL_GetTicks(); }
+
+#define SHAKE_MS(m) ((m)->shake_hard ? 380 : 240)
+#define FLASH_MS 700
+
+Uint64 mapview_busy_until(const MapView *m) {
+    Uint64 until = 0;
+    for (int k = 0; k < m->fx_count; k++) until = SDL_max(until, m->fx[k].start + (Uint64)m->fx[k].dur);
+    if (m->shake_start) until = SDL_max(until, m->shake_start + SHAKE_MS(m));
+    if (m->flash_start) until = SDL_max(until, m->flash_start + FLASH_MS);
+    return until;
+}
+
+/* A round outline. */
+static void circle(Batch *b, float x, float y, float radius, float width, SDL_FColor c) {
+    enum { N = 28 };
+    reserve(b, 2 * N, 6 * N);
+    int base = b->nv;
+    for (int k = 0; k < N; k++) {
+        float a = k * 2 * SDL_PI_F / N, cx = SDL_cosf(a), sy = SDL_sinf(a);
+        b->m->verts[b->nv++] = (SDL_Vertex){{x + cx * (radius + width / 2), y + sy * (radius + width / 2)}, c, {0, 0}};
+        b->m->verts[b->nv++] = (SDL_Vertex){{x + cx * fmaxf(0, radius - width / 2), y + sy * fmaxf(0, radius - width / 2)}, c, {0, 0}};
+    }
+    for (int k = 0; k < N; k++) {
+        int o0 = base + 2 * k, i0 = o0 + 1, o1 = base + 2 * ((k + 1) % N), i1 = o1 + 1;
+        int quad[6] = {o0, o1, i1, o0, i1, i0};
+        for (int j = 0; j < 6; j++) b->m->indices[b->ni++] = quad[j];
+    }
+}
+
+static void draw_effects(Batch *b, MapView *m, const World *w, int width, int height) {
+    Uint64 now = SDL_GetTicks();
+    int kept = 0;
+    for (int k = 0; k < m->fx_count; k++)
+        if (now < m->fx[k].start + (Uint64)m->fx[k].dur) m->fx[kept++] = m->fx[k];
+    m->fx_count = kept;
+    float s = (float)m->scale;
+    for (int k = 0; k < m->fx_count; k++) {
+        MapEffect *e = &m->fx[k];
+        float x, y;
+        tile_screen(m, w, e->index, width, height, &x, &y);
+        float age = (float)(now - e->start), t = age / (float)e->dur, sec = age / 1000.0f, fadev = 1 - t;
+        float flash = fmaxf(0, 1 - t * 3);
+        if (flash > 0) hexagon(b, x, y, (float)(R - 1) * s, RGBA(e->color, flash * (e->kind == FX_BURN ? 0.5f : 0.35f)));
+        if (e->kind == FX_OVERGROW) {
+            circle(b, x, y, (float)R * s * (1.6f - 1.4f * fminf(1, t * 1.3f)), 3 * s, RGBA(e->color, fadev));
+        } else if (e->kind != FX_CLEAR && e->kind != FX_BURN) {
+            int rings = e->kind == FX_UPGRADE || e->kind == FX_ORGAN || e->kind == FX_PULSE ? 2 : 1;
+            for (int j = 0; j < rings; j++) {
+                float tk = fminf(1, fmaxf(0, t * 1.4f - j * 0.25f));
+                if (tk <= 0 || tk >= 1) continue;
+                circle(b, x, y, (float)R * s * (0.3f + 1.2f * tk), (2.5f * (1 - tk) + 0.5f) * s, RGBA(e->color, 1 - tk));
+            }
+        }
+        for (int j = 0; j < e->n; j++) {
+            const Particle *p = &e->p[j];
+            float px = p->x + p->vx * sec + (p->wobble ? SDL_sinf(sec * 6 + p->size * 10) * p->wobble : 0);
+            float py = p->y + p->vy * sec + 0.5f * p->gravity * sec * sec;
+            Pen pen = {b, x + px * s, y + py * s, s};
+            SDL_FColor c = RGBA(p->color, p->alpha * fadev);
+            if (p->shape == P_LEAF) {
+                float a = p->spin * sec, ca = SDL_cosf(a), sa = SDL_sinf(a), pts[16];
+                for (int q = 0; q < 8; q++) {
+                    float u = q * 2 * SDL_PI_F / 8, ex = SDL_cosf(u) * p->size, ey = SDL_sinf(u) * p->size * 0.45f;
+                    pts[2 * q] = ex * ca - ey * sa, pts[2 * q + 1] = ex * sa + ey * ca;
+                }
+                poly(&pen, pts, 8, c);
+            } else {
+                disc(&pen, 0, 0, p->size * (p->shape == P_SMOKE ? 1 + t : 1), c);
+            }
+        }
+    }
+    /* The season passes: a warm light from the middle that fades out. */
+    if (m->flash_start && now < m->flash_start + FLASH_MS) {
+        float a = 1 - (float)(now - m->flash_start) / FLASH_MS;
+        enum { N = 32 };
+        float cx = width * 0.5f, cy = height * 0.55f, radius = SDL_sqrtf((float)width * width + (float)height * height) * 0.75f;
+        reserve(b, N + 1, 3 * N);
+        int base = b->nv;
+        b->m->verts[b->nv++] = (SDL_Vertex){{cx, cy}, RGBA(COLOR_AMBER, 0.18f * a), {0, 0}};
+        for (int k = 0; k < N; k++) {
+            float u = k * 2 * SDL_PI_F / N;
+            b->m->verts[b->nv++] = (SDL_Vertex){{cx + SDL_cosf(u) * radius, cy + SDL_sinf(u) * radius}, RGBA(0x06090d, 0.55f * a), {0, 0}};
+        }
+        for (int k = 0; k < N; k++) {
+            b->m->indices[b->ni++] = base;
+            b->m->indices[b->ni++] = base + 1 + k;
+            b->m->indices[b->ni++] = base + 1 + (k + 1) % N;
+        }
+    }
+}
+
+/* How far the shake throws the map now, in pixels. */
+static void shake_offset(const MapView *m, float *dx, float *dy) {
+    *dx = *dy = 0;
+    if (!m->shake_start) return;
+    float t = (float)(SDL_GetTicks() - m->shake_start) / SHAKE_MS(m);
+    if (t >= 1) return;
+    float u = m->ui_scale, amp = (m->shake_hard ? 5.0f : 2.0f) * u * (1 - t);
+    *dx = SDL_sinf(t * 2 * SDL_PI_F * (m->shake_hard ? 4.5f : 2)) * amp;
+    *dy = m->shake_hard ? SDL_sinf(t * 2 * SDL_PI_F * 3.5f + 1) * amp * 0.4f : 0;
+}
+
 void mapview_draw(MapView *m, SDL_Renderer *r, const Game *g, const uint8_t *visible, const Production *prod, int selected, int width,
                   int height) {
+    float shx, shy;
+    shake_offset(m, &shx, &shy);
+    double keep_x = m->cx, keep_y = m->cy;
+    m->cx -= shx / m->scale, m->cy -= shy / m->scale;
     const World *w = &g->world;
     Batch b = {m, 0, 0};
     float s = (float)m->scale;
@@ -500,5 +688,7 @@ void mapview_draw(MapView *m, SDL_Renderer *r, const Game *g, const uint8_t *vis
         float thick = fmaxf(2.5f * s, 2.0f * m->ui_scale);
         ring(&b, x, y, (float)R * s + thick * 0.5f, (float)R * s - thick * 0.5f, RGB(COLOR_SELECT));
     }
+    draw_effects(&b, m, w, width, height);
     SDL_RenderGeometry(r, NULL, m->verts, b.nv, m->indices, b.ni);
+    m->cx = keep_x, m->cy = keep_y;
 }

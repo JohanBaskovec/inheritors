@@ -73,6 +73,8 @@ set(APP_SOURCES
   src/app/mapview.c
   src/app/portrait.c
   src/app/screens.c
+  src/app/feel.c
+  src/app/sfx.c
   src/app/ui.c
 )
 

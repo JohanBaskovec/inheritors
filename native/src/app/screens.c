@@ -8,6 +8,7 @@
 #include "app.h"
 #include "config.h"
 #include "hex.h"
+#include "sfx.h"
 #include "theme.h"
 
 #define MINUS "\xe2\x88\x92"
@@ -868,6 +869,10 @@ static void menu(App *a, float max_h) {
         text(ui, CLAY_STRING("Menu"), FONT_TITLE, COLOR_TEXT);
         text(ui, ui_str(ui, "Planet %s, seed %u. Your colony is saved after every move.", a->game->world.planet, a->game->world.seed), FONT_SMALL,
              COLOR_MUTED);
+        CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
+            button(a, feel_settings.sound ? CLAY_STRING("Sound: on") : CLAY_STRING("Sound: off"), A_SOUND, 0, true, BTN_NORMAL);
+            button(a, feel_settings.vibration ? CLAY_STRING("Vibration: on") : CLAY_STRING("Vibration: off"), A_VIBRATION, 0, true, BTN_NORMAL);
+        }
         CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
             button(a, CLAY_STRING("Reset this season"), A_RESET_TURN, 0, true, BTN_NORMAL);
             if (a->game->has_report) button(a, CLAY_STRING("Last report"), A_REPORT_OPEN, 0, true, BTN_NORMAL);
@@ -2482,6 +2487,22 @@ void app_layout(App *a) {
             }
         }
         bottom_nav(a, bottom);
+        /* Numbers rising from hexes, over the map. */
+        Uint64 now = SDL_GetTicks();
+        for (int k = 0; k < a->float_count; k++) {
+            float t = (float)(now - a->floats[k].start) / 1400.0f;
+            if (t >= 1) continue;
+            float x, y;
+            mapview_screen_of(&a->map, &a->game->world, a->floats[k].index, a->width, a->height, &x, &y);
+            y -= (float)(28 * 0.6 * a->map.scale) + 26 * ui->scale * SDL_sqrtf(t);
+            float w = 140 * ui->scale;
+            CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(w), CLAY_SIZING_FIT(0)}, .childAlignment = {.x = CLAY_ALIGN_X_CENTER}},
+                  .floating = {.attachTo = CLAY_ATTACH_TO_ROOT, .offset = {x - w / 2, y - 12 * ui->scale}, .zIndex = 5,
+                               .pointerCaptureMode = CLAY_POINTER_CAPTURE_MODE_PASSTHROUGH}}) {
+                CLAY_TEXT(ui_str(ui, "%s", a->floats[k].text),
+                          CLAY_TEXT_CONFIG({.fontId = FONT_BOLD, .textColor = cc(a->floats[k].color, SDL_min(1.0f, (1 - t) * 1.6f)), .wrapMode = CLAY_TEXT_WRAP_NONE}));
+            }
+        }
     }
 }
 
@@ -2539,7 +2560,43 @@ static void order_step(App *a, int arg) {
     app_save(a);
 }
 
+static void press(App *a, int action, int arg);
+
+/* A press, and how it felt: what changed is heard and seen, a refusal buzzes. */
 void app_press(App *a, int action, int arg) {
+    Game *g = a->game;
+    memcpy(a->before, g, sizeof *g);
+    char toast[sizeof a->toast];
+    memcpy(toast, a->toast, sizeof toast);
+    int tab = a->tab;
+    press(a, action, arg);
+    bool changed = memcmp(a->before, g, sizeof *g) != 0;
+    if (action == A_UNDO || action == A_RESET_TURN) {
+        if (changed) {
+            sfx_play(SND_UNDO, 0);
+            if (action == A_UNDO) sfx_vibrate((const int[]){10}, 1);
+            else sfx_vibrate((const int[]){10, 30, 10}, 3);
+        }
+    } else if (action == A_END_TURN && g->turn != a->before->turn) {
+        app_turn_felt(a, a->before);
+    } else if (action == A_NEW_GAME || action == A_REROLL) {
+        sfx_play(SND_CHOOSE, 0);
+    } else if (changed) {
+        app_feel(a, a->before, action, arg);
+    } else if (a->toast[0] && strcmp(a->toast, toast)) {
+        sfx_play(SND_ERROR, 0);
+        sfx_vibrate((const int[]){10, 30, 10}, 3);
+    } else if (action == A_TAB && a->tab != tab) {
+        sfx_play(SND_TAP, 0);
+    }
+    /* A new card waiting is announced. */
+    if (g->event_count && a->show_events && g->events[0].id != a->last_card) {
+        a->last_card = g->events[0].id;
+        sfx_play(SND_CARD, 0.15f);
+    }
+}
+
+static void press(App *a, int action, int arg) {
     Game *g = a->game;
     int i = a->selected;
     /* The opening screens come first. */
@@ -2839,6 +2896,16 @@ void app_press(App *a, int action, int arg) {
         app_save(a);
         break;
     case A_SETUP_BEGIN: a->opening = OPENING_INTRO; break;
+    case A_SOUND:
+        feel_settings.sound = !feel_settings.sound;
+        app_save_settings();
+        if (feel_settings.sound) sfx_play(SND_CHOOSE, 0);
+        break;
+    case A_VIBRATION:
+        feel_settings.vibration = !feel_settings.vibration;
+        app_save_settings();
+        if (feel_settings.vibration) sfx_vibrate((const int[]){20}, 1);
+        break;
     case A_INTRO_CLOSE: a->opening = OPENING_NONE; break;
     default: break;
     }
