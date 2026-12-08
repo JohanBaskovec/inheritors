@@ -13,7 +13,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 27
+#define SAVE_VERSION 28
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -143,7 +143,16 @@ typedef struct {
  * one to a hex (units.c). It walks a step at a time toward where it was sent,
  * fights an enemy unit it was sent against, and takes an enemy building it
  * stands on. */
-enum { UNIT_TROOP, UNIT_DRONE, UNIT_KINDS };
+enum { UNIT_TROOP, UNIT_DRONE, UNIT_GUN, UNIT_KINDS };
+/* What each kind of unit costs, takes to make, and does (units.c). */
+typedef struct {
+    const char *name, *title;
+    int credits, good, amount, days, upkeep;
+    const char *good_word; /* the good it is built with, in a sentence */
+    double strength, defence;
+    int range; /* hexes it strikes from; beyond 1, without being struck back */
+} UnitDef;
+extern const UnitDef UNIT_DEFS[UNIT_KINDS];
 typedef struct {
     bool used;
     int8_t owner;

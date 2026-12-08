@@ -805,6 +805,12 @@ void mapview_draw(MapView *m, SDL_Renderer *r, const Game *g, const uint8_t *vis
                 float dia[8] = {0, -0.75f, 0.6f, 0, 0, 0.75f, -0.6f, 0};
                 poly(&p, dia, 4, col);
                 disc(&p, 0, 0, 0.22f, RGBA(0x0b0f14, 0.9f));
+            } else if (x->kind == UNIT_GUN) {
+                /* A barrel raised on two wheels. */
+                float barrel[8] = {-0.62f, 0.12f, 0.5f, -0.58f, 0.66f, -0.36f, -0.46f, 0.34f};
+                poly(&p, barrel, 4, col);
+                disc(&p, -0.32f, 0.5f, 0.24f, col);
+                disc(&p, 0.22f, 0.5f, 0.24f, col);
             } else {
                 disc(&p, 0, -0.42f, 0.24f, col);
                 tri(&p, -0.45f, 0.62f, 0.45f, 0.62f, 0, -0.18f, col);

@@ -350,7 +350,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     update_size(a);
 
     uint32_t seed = 0;
-    bool want_aim = false;
+    bool want_aim = false, want_gun = false;
     int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, war = -1, occupy = 0, deal = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1, post = -1, clan = -1, mystery = 0, ending = 0;
     bool want_robot = false, want_contracts = false;
     int opening = 0, burst = -1, side = 0, days = 0, speed = 0, unit = -1, unit_to = -1, unit_days = 0;
@@ -380,6 +380,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         else if (SDL_strcmp(argv[k], "--war") == 0) war = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--occupy") == 0) occupy = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--aim") == 0) want_aim = true;
+        else if (SDL_strcmp(argv[k], "--gun") == 0) want_gun = true;
         else if (SDL_strcmp(argv[k], "--deal") == 0) deal = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--court") == 0) want_court = true;
         else if (SDL_strcmp(argv[k], "--clan") == 0) clan = SDL_atoi(next);
@@ -589,6 +590,13 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         app_refresh(a);
         app_command(a, u);
         if (a->unit >= 0) app_focus(a, g->units[a->unit].at);
+    }
+    if (want_gun && a->unit >= 0) {
+        /* Debug (with a unit under command): a gun of yours beside it, under command with it. */
+        Game *g = a->game;
+        int v = spawn_unit(g, g->player, UNIT_GUN, g->units[a->unit].at);
+        if (v >= 0) a->picked[v] = 1;
+        app_refresh(a);
     }
     if (want_aim && a->unit >= 0 && war >= 0) {
         /* Debug (with --war F and a unit under command): a dug-in soldier of theirs beside yours, the attack's odds shown. */

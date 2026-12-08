@@ -252,6 +252,44 @@ static void test_odds(void) {
 
 static int unit_on(Game *x, int f, int at);
 
+/* A gun, built with alloy, strikes from two hexes away without being struck back, holds a hex poorly and occupies nothing. */
+static void test_guns(void) {
+    game_new(&g, 6);
+    int foe = 2;
+    at_war(&g, foe);
+    set_units(&g, foe, -1, 0);
+    set_units(&g, 0, -1, 0);
+    int b = give_barracks(&g, 0);
+    CHECK(b >= 0, "a barracks");
+    g.factions[0].credits = 1000;
+    for (int i = 0; i < world_size(&g.world); i++)
+        if (g.world.tiles[i].owner == 0) g.world.tiles[i].stock[RES_ALLOY] = 0;
+    CHECK(can_train(&g, b, UNIT_GUN, 0) && strstr(can_train(&g, b, UNIT_GUN, 0), "alloy"), "needs alloy: %s", can_train(&g, b, UNIT_GUN, 0));
+    g.world.tiles[g.factions[0].capital].stock[RES_ALLOY] = GUN_ALLOY;
+    CHECK(!do_train(&g, b, UNIT_GUN, 0), "built with alloy");
+    CHECK(g.world.tiles[g.factions[0].capital].stock[RES_ALLOY] == 0 && g.factions[0].credits == 1000 - GUN_CREDITS, "paid for");
+    days(&g, GUN_DAYS);
+    CHECK(units_of(&g, 0, UNIT_GUN) == 1, "out in %d days", GUN_DAYS);
+    set_units(&g, 0, -1, 0);
+    int a = open_row(&g, 4);
+    int gun = spawn_unit(&g, 0, UNIT_GUN, a), them = spawn_unit(&g, foe, UNIT_TROOP, a + 2);
+    CHECK(g.units[gun].at == a && g.units[them].at == a + 2, "two hexes apart");
+    CHECK(fabs(unit_defence(&g, &g.units[gun]) - TERRAIN[g.world.tiles[a].terrain].defence * GUN_DEFENCE) < 1e-9, "it holds a hex poorly");
+    int list[1] = {gun};
+    Odds o = attack_odds(&g, list, 1, them);
+    CHECK(o.chance > 0.99 && o.hurt == 0, "from afar it can't lose: %.2f, %.0f", o.chance, o.hurt);
+    CHECK(!do_order(&g, gun, a + 2), "sent at it");
+    days(&g, 1);
+    CHECK(g.units[gun].foe == them && g.units[gun].at == a, "it fires from where it stands");
+    int d = 0;
+    while (g.units[them].used && d < 60) days(&g, 1), d++;
+    CHECK(!g.units[them].used && g.units[gun].hp == UNIT_HP, "it fell in %d days; the gun untouched: %d", d, g.units[gun].hp);
+    /* Guns don't occupy. */
+    int target = building_of(&g, foe, -1);
+    g.units[gun].at = (int16_t)target, g.units[gun].to = -1, g.units[gun].foe = -1;
+    CHECK(occupy_aim(&g, &g.units[gun]) == 0, "it holds no ground");
+}
+
 /* Soldiers eat what the colonists leave; without food they weaken, and at last go home to eat. */
 static void test_rations(void) {
     game_new(&g, 6);
@@ -697,6 +735,7 @@ void test_war(void) {
     test_odds();
     test_zones();
     test_rations();
+    test_guns();
     test_weave_fights();
     test_federation();
     test_ai_war();

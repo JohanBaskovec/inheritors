@@ -419,7 +419,7 @@ static void build_option(App *a, int i, int b) {
     }
 }
 
-static const char *unit_word(int kind) { return kind == UNIT_DRONE ? "drone" : "soldier"; }
+static const char *unit_word(int kind) { return UNIT_DEFS[kind].name; }
 
 /* What a unit is doing, in a few words. */
 static const char *unit_doing(App *a, int u) {
@@ -505,21 +505,35 @@ static void barracks_section(App *a, int i) {
     for (int e = 0; e < g->training_count; e++) {
         const Training *x = &g->training[e];
         if (x->at != i) continue;
-        int full = x->kind == UNIT_DRONE ? DRONE_DAYS : RECRUIT_DAYS;
+        int full = UNIT_DEFS[x->kind].days;
         if (k == 0) text(ui, ui_str(ui, "A %s, ready in %s", unit_word(x->kind), plural(a, x->left, "day")), FONT_BODY, COLOR_AMBER);
         else text(ui, ui_str(ui, "Then a %s, %s", unit_word(x->kind), plural(a, full, "day")), FONT_SMALL, COLOR_MUTED);
         k++;
     }
     if (!k) text(ui, CLAY_STRING("Nothing in training."), FONT_SMALL, COLOR_MUTED);
-    const char *why_troop = can_train(g, i, UNIT_TROOP, me), *why_drone = can_train(g, i, UNIT_DRONE, me);
-    CLAY({.layout = {.childGap = ui_px(ui, 8), .padding = {0, 0, ui_px(ui, 4), 0}}}) {
-        button(a, ui_str(ui, "Soldier: %d cr" DOT "%d days", TROOP_CREDITS, RECRUIT_DAYS), A_TRAIN, UNIT_TROOP, !why_troop, BTN_NORMAL);
-        button(a, ui_str(ui, "Drone: %d cr, %d parts" DOT "%d days", DRONE_CREDITS, DRONE_PARTS, DRONE_DAYS), A_TRAIN, UNIT_DRONE, !why_drone, BTN_NORMAL);
+    /* can_train's reasons share one buffer: keep a copy of each. */
+    char whys[UNIT_KINDS][96];
+    const char *why[UNIT_KINDS];
+    for (int k = 0; k < UNIT_KINDS; k++) {
+        const char *e = can_train(g, i, k, me);
+        why[k] = e ? (snprintf(whys[k], sizeof whys[k], "%s", e), whys[k]) : NULL;
     }
-    if (why_troop && !strstr(why_troop, "built")) text(ui, ui_str(ui, "Soldier: %s.", why_troop), FONT_SMALL, COLOR_MUTED);
-    if (why_drone && strcmp(why_drone, why_troop ? why_troop : "")) text(ui, ui_str(ui, "Drone: %s.", why_drone), FONT_SMALL, COLOR_MUTED);
-    text(ui, ui_str(ui, "One at a time, up to %d waiting. A soldier is a colonist taken from work, %d credits and %.1f food a quarter from what the colonists leave; a drone is %.1f times as strong, %d credits a quarter and no food. Each steps out beside the barracks.",
-                    BARRACKS_QUEUE, TROOP_UPKEEP, TROOP_FOOD, DRONE_STRENGTH, DRONE_UPKEEP),
+    CLAY({.layout = {.childGap = ui_px(ui, 8), .padding = {0, 0, ui_px(ui, 4), 0}}}) {
+        for (int k = 0; k < UNIT_KINDS; k++) {
+            const UnitDef *d = &UNIT_DEFS[k];
+            button(a,
+                   d->good >= 0 ? ui_str(ui, "%s: %d cr, %d %s" DOT "%d days", d->title, d->credits, d->amount, d->good == RES_PARTS ? "parts" : d->good_word, d->days)
+                                : ui_str(ui, "%s: %d cr" DOT "%d days", d->title, d->credits, d->days),
+                   A_TRAIN, k, !why[k], BTN_NORMAL);
+        }
+    }
+    for (int k = 0; k < UNIT_KINDS; k++) {
+        bool same = false;
+        for (int j = 0; j < k; j++) same |= why[j] && why[k] && !strcmp(why[j], why[k]);
+        if (why[k] && !same && !(k == 0 && strstr(why[k], "built"))) text(ui, ui_str(ui, "%s: %s.", UNIT_DEFS[k].title, why[k]), FONT_SMALL, COLOR_MUTED);
+    }
+    text(ui, ui_str(ui, "One at a time, up to %d waiting. A soldier is a colonist taken from work, %d credits and %.1f food a quarter from what the colonists leave; a drone is %.1f times as strong, %d credits a quarter and no food; a gun strikes at %.1f from up to %d hexes away without being struck back, but holds its hex at half strength and can't occupy, %d credits a quarter. Each steps out beside the barracks.",
+                    BARRACKS_QUEUE, TROOP_UPKEEP, TROOP_FOOD, DRONE_STRENGTH, DRONE_UPKEEP, GUN_STRENGTH, GUN_RANGE, GUN_UPKEEP),
          FONT_SMALL, COLOR_MUTED);
 }
 
@@ -566,9 +580,9 @@ static void attack_card(App *a) {
 static void unit_sheet(App *a, float max_h) {
     Ui *ui = &a->ui;
     Game *g = a->game;
-    int u = a->unit, n = 0, troops = 0, hp = 0;
+    int u = a->unit, n = 0, troops = 0, guns = 0, hp = 0;
     for (int k = 0; k < g->unit_count; k++)
-        if (a->picked[k] && g->units[k].used) n++, troops += g->units[k].kind == UNIT_TROOP, hp += g->units[k].hp;
+        if (a->picked[k] && g->units[k].used) n++, troops += g->units[k].kind == UNIT_TROOP, guns += g->units[k].kind == UNIT_GUN, hp += g->units[k].hp;
     const Unit *x = &g->units[u];
     int near = 0, razable = 0;
     for (int k = 0; k < g->unit_count; k++) {
@@ -579,13 +593,17 @@ static void unit_sheet(App *a, float max_h) {
         CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
             CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 2)}}) {
                 if (n == 1) {
-                    text(ui, x->kind == UNIT_DRONE ? CLAY_STRING("Drone") : CLAY_STRING("Soldier"), FONT_TITLE, COLOR_TEXT);
+                    text(ui, ui_str(ui, "%s", UNIT_DEFS[x->kind].title), FONT_TITLE, COLOR_TEXT);
                     text(ui, ui_str(ui, "Health %d of %d" DOT "strength %.1f" DOT "defence \xc3\x97%.2f%s", x->hp, UNIT_HP, unit_strength(g, x), unit_defence(g, x),
                                     fortified(x) ? ", dug in" : ui_str(ui, ", digs in after %s standing still", plural(a, FORTIFY_DAYS - x->still, "day")).chars),
                          FONT_SMALL, COLOR_MUTED);
                 } else {
                     text(ui, ui_str(ui, "%d units", n), FONT_TITLE, COLOR_TEXT);
-                    text(ui, ui_str(ui, "%s, %s" DOT "health %d on average", plural(a, troops, "soldier"), plural(a, n - troops, "drone"), hp / (n ? n : 1)), FONT_SMALL,
+                    text(ui, ui_str(ui, "%s, %s" DOT "health %d on average", plural(a, troops, "soldier"),
+                                    guns ? (n - troops - guns ? ui_str(ui, "%s, %s", plural(a, n - troops - guns, "drone"), plural(a, guns, "gun")).chars : plural(a, guns, "gun"))
+                                         : plural(a, n - troops, "drone"),
+                                    hp / (n ? n : 1)),
+                             FONT_SMALL,
                          COLOR_MUTED);
                 }
             }
@@ -1854,11 +1872,12 @@ static void army_panel(App *a) {
     Ui *ui = &a->ui;
     Game *g = a->game;
     int me = g->player;
-    int troops = units_of(g, me, UNIT_TROOP), drones = units_of(g, me, UNIT_DRONE), training = training_of(g, me, -1);
+    int troops = units_of(g, me, UNIT_TROOP), drones = units_of(g, me, UNIT_DRONE), guns = units_of(g, me, UNIT_GUN), training = training_of(g, me, -1);
     text(ui, CLAY_STRING("Your army"), FONT_TITLE, COLOR_TEXT);
     CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
         stat(a, ui_str(ui, "%d", troops).chars, "soldiers");
         stat(a, ui_str(ui, "%d", drones).chars, "drones");
+        if (guns) stat(a, ui_str(ui, "%d", guns).chars, "guns");
         stat(a, ui_str(ui, "%.0f", field_strength(g, me)).chars, "strength");
     }
     char leaders[256] = "";
@@ -2491,7 +2510,8 @@ static void house_card(App *a, float max_h) {
         static const char *PRODUCT[PROD_COUNT] = {"alloy", "machine parts", "food"};
         if (nf) text(ui, ui_str(ui, "Builds its colony around %s%s%s.", PRODUCT[focus_line[0]], nf > 1 ? " and " : "", nf > 1 ? PRODUCT[focus_line[1]] : ""), FONT_SMALL, COLOR_MUTED);
         /* Its army, and war or peace with you. */
-        text(ui, ui_str(ui, "%s, %s: strength %.0f against your %.0f.%s", plural(a, units_of(g, f, UNIT_TROOP), "soldier"), plural(a, units_of(g, f, UNIT_DRONE), "drone"),
+        text(ui, ui_str(ui, "%s, %s%s: strength %.0f against your %.0f.%s", plural(a, units_of(g, f, UNIT_TROOP), "soldier"), plural(a, units_of(g, f, UNIT_DRONE), "drone"),
+                        units_of(g, f, UNIT_GUN) ? ui_str(ui, ", %s", plural(a, units_of(g, f, UNIT_GUN), "gun")).chars : "",
                         army_strength(g, f), field_strength(g, g->player), h->member ? "" : " It has left the federation."),
              FONT_SMALL, COLOR_MUTED);
         const War *w = war_between_c(g, g->player, f);

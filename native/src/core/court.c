@@ -133,7 +133,7 @@ void post_name(const Game *g, Post p, char *out, int n) {
     case POST_COMMANDER: {
         const Unit *x = p.arg >= 0 && p.arg < g->unit_count && g->units[p.arg].used ? &g->units[p.arg] : NULL;
         if (!x) snprintf(out, n, "Commander of a lost unit");
-        else snprintf(out, n, "Commander of a %s at hex %d, %d", x->kind == UNIT_DRONE ? "drone" : "soldier", x->at % g->world.width, x->at / g->world.width);
+        else snprintf(out, n, "Commander of a %s at hex %d, %d", UNIT_DEFS[x->kind].name, x->at % g->world.width, x->at / g->world.width);
         break;
     }
     default: snprintf(out, n, "No post"); break;

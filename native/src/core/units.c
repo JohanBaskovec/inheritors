@@ -40,7 +40,7 @@ int training_of(const Game *g, int f, int kind) {
 }
 
 double unit_strength(const Game *g, const Unit *u) {
-    double base = u->kind == UNIT_DRONE ? DRONE_STRENGTH : 1;
+    double base = UNIT_DEFS[u->kind].strength;
     double led = command_of(g, u->owner);
     const Person *c = leader_of(g, u);
     if (c) {
@@ -78,7 +78,7 @@ int units_near(const Game *g, int f, int index, int reach) {
 
 double unit_defence(const Game *g, const Unit *u) {
     const Tile *t = &g->world.tiles[u->at];
-    double d = TERRAIN[t->terrain].defence;
+    double d = TERRAIN[t->terrain].defence * UNIT_DEFS[u->kind].defence;
     if (t->building && t->owner == u->owner) d *= seat_like(g, u->at) ? HALL_DEFENCE : DEFENCE;
     if (fortified(u)) d *= FORTIFY_DEFENCE;
     return d;
@@ -111,13 +111,16 @@ Odds attack_odds(const Game *g, const int *units, int n, int target) {
             Unit tv = v;
             tv.hp = (uint8_t)(vhp > 0 ? vhp : 0);
             double ds = unit_strength(g, &tv) * vdef, blow = 0;
-            int fighting = alive;
+            /* Guns fire from afar and take no blows back; the others share them. */
+            int fighting = 0;
+            for (int k = 0; k < n; k++) fighting += hp[k] > 0 && UNIT_DEFS[g->units[units[k]].kind].range <= 1;
             for (int k = 0; k < n; k++) {
                 if (hp[k] <= 0) continue;
                 Unit ta = g->units[units[k]];
                 ta.hp = (uint8_t)hp[k];
                 double as = unit_strength(g, &ta);
                 blow += BATTLE_DAMAGE * 2 * as / (as + ds) * (1 + WAR_LUCK * (odds_rand(&seed) * 2 - 1));
+                if (UNIT_DEFS[ta.kind].range > 1) continue;
                 hp[k] -= js_round(BATTLE_DAMAGE * 2 * ds / (as + ds) * (1 + WAR_LUCK * (odds_rand(&seed) * 2 - 1)) / fighting);
                 if (hp[k] <= 0) alive--;
             }
@@ -359,7 +362,13 @@ void kill_share(Game *g, int f, int kind, double share) {
 
 /* --- Barracks -------------------------------------------------------------------------------------- */
 
-int unit_credits(int kind) { return kind == UNIT_DRONE ? DRONE_CREDITS : TROOP_CREDITS; }
+const UnitDef UNIT_DEFS[UNIT_KINDS] = {
+    [UNIT_TROOP] = {"soldier", "Soldier", TROOP_CREDITS, -1, 0, RECRUIT_DAYS, TROOP_UPKEEP, NULL, 1, 1, 1},
+    [UNIT_DRONE] = {"drone", "Drone", DRONE_CREDITS, RES_PARTS, DRONE_PARTS, DRONE_DAYS, DRONE_UPKEEP, "machine parts", DRONE_STRENGTH, 1, 1},
+    [UNIT_GUN] = {"gun", "Gun", GUN_CREDITS, RES_ALLOY, GUN_ALLOY, GUN_DAYS, GUN_UPKEEP, "alloy", GUN_STRENGTH, GUN_DEFENCE, GUN_RANGE},
+};
+
+int unit_credits(int kind) { return UNIT_DEFS[kind].credits; }
 
 int queue_at(const Game *g, int index, int *days_left) {
     int n = 0;
@@ -385,11 +394,12 @@ const char *can_train(const Game *g, int index, int kind, int f) {
         return why;
     }
     if (kind == UNIT_TROOP && h->population <= 1) return "Not enough colonists";
-    if (kind == UNIT_DRONE) {
+    const UnitDef *d = &UNIT_DEFS[kind];
+    if (d->good >= 0) {
         int stock[RES_COUNT];
         total_stock(g, f, stock);
-        if (stock[RES_PARTS] < DRONE_PARTS) {
-            snprintf(why, sizeof why, "Needs %d machine parts, you have %d", DRONE_PARTS, stock[RES_PARTS]);
+        if (stock[d->good] < d->amount) {
+            snprintf(why, sizeof why, "Needs %d %s, you have %d", d->amount, d->good_word, stock[d->good]);
             return why;
         }
     }
@@ -401,18 +411,19 @@ const char *do_train(Game *g, int index, int kind, int f) {
     if (e) return e;
     Faction *h = &g->factions[f];
     h->credits -= unit_credits(kind);
+    const UnitDef *d = &UNIT_DEFS[kind];
     if (kind == UNIT_TROOP) h->population -= 1;
-    else {
-        double parts = DRONE_PARTS;
-        for (int i = 0; i < world_size(&g->world) && parts > 1e-9; i++) {
+    if (d->good >= 0) {
+        double left = d->amount;
+        for (int i = 0; i < world_size(&g->world) && left > 1e-9; i++) {
             Tile *t = &g->world.tiles[i];
             if (t->owner != f) continue;
-            double take = fmin(parts, t->stock[RES_PARTS]);
-            t->stock[RES_PARTS] -= take;
-            parts -= take;
+            double take = fmin(left, t->stock[d->good]);
+            t->stock[d->good] -= take;
+            left -= take;
         }
     }
-    g->training[g->training_count++] = (Training){(int16_t)index, (int8_t)f, (uint8_t)kind, (int16_t)(kind == UNIT_DRONE ? DRONE_DAYS : RECRUIT_DAYS)};
+    g->training[g->training_count++] = (Training){(int16_t)index, (int8_t)f, (uint8_t)kind, (int16_t)d->days};
     return NULL;
 }
 
@@ -581,19 +592,35 @@ static void battles(Game *g) {
     for (int u = 0; u < g->unit_count; u++) {
         Unit *a = &g->units[u];
         if (!a->used) continue;
+        int range = UNIT_DEFS[a->kind].range;
         if (a->foe >= 0) {
             const Unit *v = &g->units[a->foe];
-            if (!v->used || !foes(g, a->owner, v->owner) || hex_distance_i(a->at, v->at, w->width) != 1) a->foe = -1;
+            int d = hex_distance_i(a->at, v->at, w->width);
+            if (!v->used || !foes(g, a->owner, v->owner) || d < 1 || d > range) a->foe = -1;
         }
-        /* Idle units drive off enemies standing on their house's land beside them. */
+        /* Idle units drive off enemies standing on their house's land within reach: beside them, or a gun's range. */
         if (a->foe < 0 && a->to < 0 && a->next < 0) {
-            int nb[6], m = hex_neighbors(a->at, w->width, w->height, nb);
-            for (int k = 0; k < m && a->foe < 0; k++) {
-                int v = occ[nb[k]];
-                if (v >= 0 && foes(g, a->owner, g->units[v].owner) && w->tiles[nb[k]].owner == a->owner) a->foe = (int16_t)v;
+            if (range <= 1) {
+                int nb[6], m = hex_neighbors(a->at, w->width, w->height, nb);
+                for (int k = 0; k < m && a->foe < 0; k++) {
+                    int v = occ[nb[k]];
+                    if (v >= 0 && foes(g, a->owner, g->units[v].owner) && w->tiles[nb[k]].owner == a->owner) a->foe = (int16_t)v;
+                }
+            } else {
+                int best = range + 1;
+                for (int v = 0; v < g->unit_count; v++) {
+                    const Unit *y = &g->units[v];
+                    if (!y->used || !foes(g, a->owner, y->owner) || w->tiles[y->at].owner != a->owner) continue;
+                    int d = hex_distance_i(a->at, y->at, w->width);
+                    if (d >= 1 && d < best) best = d, a->foe = (int16_t)v;
+                }
             }
         }
-        if (a->foe >= 0) attackers[a->foe]++, a->next = -1, a->step = 0;
+        if (a->foe >= 0) {
+            /* Only those beside it share its blows back; a gun firing from afar takes none. */
+            if (hex_distance_i(a->at, g->units[a->foe].at, w->width) == 1) attackers[a->foe]++;
+            a->next = -1, a->step = 0;
+        }
     }
     bool any = false;
     for (int u = 0; u < g->unit_count; u++) {
@@ -601,10 +628,11 @@ static void battles(Game *g) {
         if (!a->used || a->foe < 0) continue;
         const Unit *v = &g->units[a->foe];
         double as = unit_strength(g, a), ds = unit_strength(g, v) * unit_defence(g, v);
+        bool afar = hex_distance_i(a->at, v->at, w->width) > 1;
         dmg[a->foe] += BATTLE_DAMAGE * 2 * as / (as + ds) * luck(g);
-        dmg[u] += BATTLE_DAMAGE * 2 * ds / (as + ds) * luck(g) / attackers[a->foe];
+        if (!afar) dmg[u] += BATTLE_DAMAGE * 2 * ds / (as + ds) * luck(g) / attackers[a->foe];
         hit_by[a->foe] = a->owner;
-        if (hit_by[u] < 0) hit_by[u] = v->owner;
+        if (!afar && hit_by[u] < 0) hit_by[u] = v->owner;
         /* Blood spilled in its forest: the Weave remembers both sides. */
         weave_battle(g, a->owner, v->at);
         weave_battle(g, v->owner, v->at);
@@ -635,6 +663,12 @@ static void steps(Game *g) {
         while (budget > 0 && x->to >= 0) {
             if (x->at == x->to) {
                 x->to = -1;
+                break;
+            }
+            /* A gun sent at an enemy unit fires once it is in range. */
+            int aim = occ[x->to], range = UNIT_DEFS[x->kind].range;
+            if (range > 1 && aim >= 0 && foes(g, x->owner, g->units[aim].owner) && hex_distance_i(x->at, x->to, g->world.width) <= range && x->next < 0) {
+                x->foe = (int16_t)aim;
                 break;
             }
             if (x->next < 0) {
@@ -693,6 +727,7 @@ static void steps(Game *g) {
 
 int occupy_aim(const Game *g, const Unit *x) {
     const Tile *t = &g->world.tiles[x->at];
+    if (x->kind == UNIT_GUN) return 0; /* guns don't hold ground */
     if (!t->building || is_organ(t->building) || t->owner < 0) return 0;
     int holder = t->held ? t->held - 1 : -1;
     if (foes(g, x->owner, t->owner)) return holder >= 0 && !foes(g, x->owner, holder) ? 0 : 1;
@@ -801,7 +836,7 @@ static void creatures(Game *g) {
             continue;
         }
         int w = g->world.width;
-        if (x->owner == g->player) add_chronicle(g, "The Weave's creatures killed your %s at hex %d, %d.", x->kind == UNIT_DRONE ? "drone" : "soldier", x->at % w, x->at / w);
+        if (x->owner == g->player) add_chronicle(g, "The Weave's creatures killed your %s at hex %d, %d.", UNIT_DEFS[x->kind].name, x->at % w, x->at / w);
         leader_risk(g, u, "was killed by the Weave's creatures");
         kill_unit(g, u, -1);
     }
@@ -870,12 +905,25 @@ static void ai_train(Game *g, int f) {
     }
 }
 
+/* At war, a computer house builds a gun for every few soldiers, if it has the alloy and the credits. */
+static void ai_guns(Game *g, int f) {
+    int troops = units_of(g, f, UNIT_TROOP) + training_of(g, f, UNIT_TROOP);
+    if (!wars_of(g, f) || units_of(g, f, UNIT_GUN) + training_of(g, f, UNIT_GUN) >= troops / AI_GUN_SHARE) return;
+    if (g->factions[f].credits < GUN_CREDITS + TROOP_CREDITS) return;
+    for (int i = 0; i < world_size(&g->world); i++)
+        if (!can_train(g, i, UNIT_GUN, f)) {
+            do_train(g, i, UNIT_GUN, f);
+            return;
+        }
+}
+
 void pay_units(Game *g, int f, SeasonReport *rep) {
     Faction *h = &g->factions[f];
-    int troops = units_of(g, f, UNIT_TROOP), drones = units_of(g, f, UNIT_DRONE);
+    int troops = units_of(g, f, UNIT_TROOP), drones = units_of(g, f, UNIT_DRONE), guns = units_of(g, f, UNIT_GUN);
     if (h->ai) {
-        h->credits -= troops * RIVAL_TROOP_UPKEEP;
+        h->credits -= troops * RIVAL_TROOP_UPKEEP + guns * GUN_UPKEEP;
         ai_train(g, f);
+        ai_guns(g, f);
         /* Broke houses send soldiers home to work: in debt, enough to pay it off; at peace, those it could not pay next quarter. */
         troops = units_of(g, f, UNIT_TROOP);
         if (h->credits < 0) {
@@ -895,7 +943,7 @@ void pay_units(Game *g, int f, SeasonReport *rep) {
         }
         return;
     }
-    int upkeep = troops * TROOP_UPKEEP + drones * DRONE_UPKEEP;
+    int upkeep = troops * TROOP_UPKEEP + drones * DRONE_UPKEEP + guns * GUN_UPKEEP;
     if (!upkeep) return;
     if (h->credits >= upkeep) {
         h->credits -= upkeep;
@@ -907,7 +955,10 @@ void pay_units(Game *g, int f, SeasonReport *rep) {
     kill_units(g, f, UNIT_TROOP, deserters, -1);
     h->population += deserters;
     short_by -= deserters * TROOP_UPKEEP;
-    if (short_by > 0) kill_units(g, f, UNIT_DRONE, (short_by + DRONE_UPKEEP - 1) / DRONE_UPKEEP, -1);
+    int rusted = imin(drones, (imax(0, short_by) + DRONE_UPKEEP - 1) / DRONE_UPKEEP);
+    kill_units(g, f, UNIT_DRONE, rusted, -1);
+    short_by -= rusted * DRONE_UPKEEP;
+    if (short_by > 0) kill_units(g, f, UNIT_GUN, (short_by + GUN_UPKEEP - 1) / GUN_UPKEEP, -1);
     h->credits = 0;
     if (rep && rep->war_count < REPORT_NEWS && deserters)
         snprintf(rep->war[rep->war_count++], NEWS_LEN, "Unpaid, %d soldier%s went home.", deserters, deserters == 1 ? "" : "s");

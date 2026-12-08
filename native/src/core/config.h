@@ -213,6 +213,14 @@
 #define RECRUIT_DAYS 30           /* a barracks trains a soldier this long */
 #define DRONE_DAYS 45             /* and builds a drone this long */
 #define DRONE_STRENGTH 1.5
+#define GUN_CREDITS 90            /* artillery: a gun built at a barracks... */
+#define GUN_ALLOY 4
+#define GUN_DAYS 60
+#define GUN_UPKEEP 3
+#define GUN_STRENGTH 1.6          /* ...strikes hard... */
+#define GUN_DEFENCE 0.5           /* ...holds a hex poorly... */
+#define GUN_RANGE 2               /* ...and fires from this far without being struck back */
+#define AI_GUN_SHARE 4            /* a computer house at war keeps a gun for every this many soldiers */
 #define COMMAND_PER_WAR 0.05      /* a unit's strength per point of its commander's war skill */
 #define DEFENCE 1.25              /* a unit defending its own building */
 #define HALL_DEFENCE 1.5          /* ...its house's seat or a hall */
