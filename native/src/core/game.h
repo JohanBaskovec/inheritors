@@ -13,7 +13,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 15
+#define SAVE_VERSION 16
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -136,6 +136,9 @@ typedef struct {
 /* A faction's army: troops are colonists taken from work; drones cost parts and guard at home. */
 typedef struct {
     int troops, drones;
+    /* Troops in training and drones being built, and the days until they join. */
+    int recruits, recruit_days;
+    int new_drones, drone_days;
     /* A family member leading it, or -1. */
     int commander;
     /* The enemy holding it besieges, or -1 when home. */
@@ -630,7 +633,22 @@ void recipe_for(const Game *g, int index, int building, int tier, int owner, Rec
 void recipe_at(const Game *g, int index, Recipe *out);
 /* The rare good an extractor on this hex would make, or -1. */
 int rare_good(const Game *g, int index);
+/* Homes in a faction's finished habitats. */
 int housing(const Game *g, int f);
+
+/* Work under way on a hex (a JobId), or JOB_NONE once it is over or no longer
+ * fits what stands there (a building torn down, a forest that burned). */
+int tile_job(const Tile *t);
+/* A building stands here and is not still going up. */
+bool finished(const Tile *t);
+/* Days a building takes to put up. */
+int build_days(int building);
+void start_job(Tile *t, int job, int by, int days);
+void end_job(Tile *t);
+/* A day's work everywhere: hexes, troops in training, drones being built. */
+void work_day(Game *g);
+/* Troops into training: they join the army RECRUIT_DAYS later. */
+void train_troops(Army *a, int n);
 
 /* --- The season's work -------------------------------------------------------- */
 
@@ -639,7 +657,7 @@ int housing(const Game *g, int f);
 #define DEPOT_MAX 64
 #define FREIGHT_UNLIMITED (1 << 29)
 
-enum { ST_NONE, ST_RUNNING, ST_PAUSED, ST_STOPPED };
+enum { ST_NONE, ST_RUNNING, ST_PAUSED, ST_STOPPED, ST_BUILDING };
 
 /* A network: buildings next to each other or joined by roads. Goods and
  * power move inside it and not between networks. Its sites are groups of
@@ -687,6 +705,7 @@ typedef struct {
 
 /* Groups the faction's buildings and roads into networks and sites. */
 void find_networks(const Game *g, int f, Production *p);
+void find_planned_networks(const Game *g, int f, Production *p);
 /* The working part of a while: `scale` 1 for a quarter, day_share for a day. Reads the game and changes nothing. */
 void produce(const Game *g, int f, Production *p, double scale);
 /* How much of a good a network holds now (power: spare, at the production's scale). */

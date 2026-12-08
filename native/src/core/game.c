@@ -465,9 +465,77 @@ int housing(const Game *g, int f) {
     int homes = HOUSE_BASE_HOUSING;
     for (int i = 0; i < world_size(&g->world); i++) {
         const Tile *t = &g->world.tiles[i];
-        if (t->building && t->owner == f) homes += BUILDINGS[t->building].housing;
+        if (finished(t) && t->owner == f) homes += BUILDINGS[t->building].housing;
     }
     return homes;
+}
+
+/* --- Work that takes days ------------------------------------------------------------- */
+
+int tile_job(const Tile *t) {
+    switch (t->job) {
+    case JOB_BUILD:
+    case JOB_UPGRADE: return t->building && !is_organ(t->building) ? t->job : JOB_NONE;
+    case JOB_ROAD: return t->road ? t->job : JOB_NONE;
+    case JOB_RAIL: return t->road && ROADS[t->road].upgrades_to ? t->job : JOB_NONE;
+    case JOB_CLEAR:
+    case JOB_BURN: return t->terrain == TERRAIN_FOREST ? t->job : JOB_NONE;
+    default: return JOB_NONE;
+    }
+}
+
+bool finished(const Tile *t) { return t->building && tile_job(t) != JOB_BUILD; }
+
+int build_days(int building) { return BUILD_DAYS_BASE + (int)js_round(BUILDINGS[building].cost * BUILD_DAYS_PER_CREDIT); }
+
+void start_job(Tile *t, int job, int by, int days) {
+    t->job = (uint8_t)job;
+    t->job_by = (int8_t)by;
+    t->job_days = t->job_left = (uint16_t)imax(1, days);
+}
+
+void end_job(Tile *t) {
+    t->job = JOB_NONE;
+    t->job_by = NO_OWNER;
+    t->job_left = t->job_days = 0;
+}
+
+static void finish_job(Game *g, Tile *t, int job) {
+    end_job(t);
+    switch (job) {
+    case JOB_BUILD: {
+        Faction *h = t->owner >= 0 && t->owner < g->faction_count ? &g->factions[t->owner] : NULL;
+        if (h && h->built_count < BUILT_MAX) h->built[h->built_count++] = t->building;
+        break;
+    }
+    case JOB_UPGRADE:
+        if (t->tier + 1 < TIER_COUNT) t->tier++;
+        break;
+    case JOB_RAIL: t->road = (uint8_t)ROADS[t->road].upgrades_to; break;
+    case JOB_CLEAR:
+    case JOB_BURN:
+        t->terrain = TERRAIN_PLAINS;
+        if (is_organ(t->building)) t->building = B_NONE, t->tier = TIER_MANUAL;
+        memset(t->stock, 0, sizeof t->stock);
+        break;
+    default: break;
+    }
+}
+
+void work_day(Game *g) {
+    for (int i = 0; i < world_size(&g->world); i++) {
+        Tile *t = &g->world.tiles[i];
+        if (!t->job) continue;
+        int job = tile_job(t);
+        if (!job) end_job(t);
+        else if (t->job_left > 1) t->job_left--;
+        else finish_job(g, t, job);
+    }
+    for (int f = 0; f < g->faction_count; f++) {
+        Army *a = &g->factions[f].army;
+        if (a->recruit_days > 0 && --a->recruit_days == 0) a->troops += a->recruits, a->recruits = 0;
+        if (a->drone_days > 0 && --a->drone_days == 0) a->drones += a->new_drones, a->new_drones = 0;
+    }
 }
 
 void total_stock(const Game *g, int f, int out[RES_COUNT]) {

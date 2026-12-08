@@ -70,6 +70,9 @@ void app_feel(App *a, const Game *prev, int action, int arg) {
             sound(&c, SND_CHOOSE), burst(&c, i, FX_PULSE);
         } else if (x->tier != y->tier) {
             sound(&c, SND_UPGRADE), burst(&c, i, FX_UPGRADE), c.light = true;
+        } else if (!x->job && y->job) {
+            /* Work begun that shows nothing yet: an upgrade, felling or burning. */
+            sound(&c, y->job == JOB_BURN ? SND_BURN : SND_CHOOSE), burst(&c, i, FX_PULSE);
         }
         if (c.nbursts > had) continue;
         if (x->terrain != y->terrain) {
@@ -155,6 +158,30 @@ void app_feel(App *a, const Game *prev, int action, int arg) {
     } else if (c.light) {
         sfx_vibrate((const int[]){15}, 1);
     }
+}
+
+/* Work that finished today: where you can see it, the sound of the job done. */
+void app_work_felt(App *a, const int *where, const uint8_t *jobs, int n, int army_before) {
+    Cues c = {0};
+    const Game *g = a->game;
+    for (int k = 0; k < n; k++) {
+        int i = where[k];
+        if (g->world.tiles[i].job) continue;
+        switch (jobs[k]) {
+        case JOB_BUILD: sound(&c, SND_BUILD), burst(&c, i, FX_BUILD), c.light = true; break;
+        case JOB_UPGRADE: sound(&c, SND_UPGRADE), burst(&c, i, FX_UPGRADE), c.light = true; break;
+        case JOB_ROAD:
+        case JOB_RAIL: sound(&c, SND_ROAD), burst(&c, i, FX_ROAD); break;
+        case JOB_CLEAR: sound(&c, SND_CHOP), burst(&c, i, FX_CLEAR); break;
+        case JOB_BURN: sound(&c, SND_BURN), burst(&c, i, FX_BURN); break;
+        default: break;
+        }
+        if (g->world.tiles[i].owner == g->player) app_float(a, i, "Done", COLOR_AMBER);
+    }
+    if (army_size(g) > army_before) sound(&c, SND_RECRUIT), c.light = true;
+    for (int k = 0; k < c.nsounds && k < MAX_SOUNDS; k++) sfx_play(c.sounds[k], k * 0.14f);
+    for (int k = 0; k < c.nbursts; k++) mapview_burst(&a->map, c.burst_at[k], c.burst_kind[k], 0);
+    if (c.light) sfx_vibrate((const int[]){15}, 1);
 }
 
 void app_turn_felt(App *a, const Game *prev) {

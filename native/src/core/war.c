@@ -136,6 +136,13 @@ static const char *say(const char *fmt, ...) {
     return why_buf;
 }
 
+/* Recruits join the batch in training, which joins the army a training's length after the last of them. */
+void train_troops(Army *a, int n) {
+    if (n <= 0) return;
+    a->recruits += n;
+    a->recruit_days = RECRUIT_DAYS;
+}
+
 const char *can_recruit(const Game *g, int n) {
     const Faction *me = player_c(g);
     if (n <= 0) return "Nobody to recruit";
@@ -150,7 +157,7 @@ const char *do_recruit(Game *g, int n) {
     Faction *me = player(g);
     me->credits -= n * TROOP_CREDITS;
     me->population -= n;
-    me->army.troops += n;
+    train_troops(&me->army, n);
     return NULL;
 }
 
@@ -168,15 +175,17 @@ const char *do_build_drones(Game *g, int n) {
     const char *e = can_build_drones(g, n);
     if (e) return e;
     player(g)->credits -= n * DRONE_CREDITS;
-    int parts = n * DRONE_PARTS;
-    for (int i = 0; i < world_size(&g->world) && parts; i++) {
+    double parts = n * DRONE_PARTS;
+    for (int i = 0; i < world_size(&g->world) && parts > 1e-9; i++) {
         Tile *t = &g->world.tiles[i];
         if (t->owner != g->player) continue;
-        int take = imin(parts, t->stock[RES_PARTS]);
+        double take = fmin(parts, t->stock[RES_PARTS]);
         t->stock[RES_PARTS] -= take;
         parts -= take;
     }
-    player(g)->army.drones += n;
+    Army *a = &player(g)->army;
+    a->new_drones += n;
+    a->drone_days = DRONE_DAYS;
     return NULL;
 }
 
@@ -879,8 +888,8 @@ void house_troops(Game *g, int f) {
     int target = (int)js_round(troop_target(g, f) * (wars_of(g, f) ? AI_AT_WAR_TROOPS : 1));
     int keep = imax(RIVAL_KEEP_COLONISTS, (int)ceil((r->population + a->troops) * RIVAL_WORK_SHARE));
     if (a->troops < target && r->credits > RIVAL_RECRUIT_ABOVE) {
-        int n = imax(0, imin(imin(3, target - a->troops), r->population - keep));
-        a->troops += n;
+        int n = imax(0, imin(imin(3, target - a->troops - a->recruits), r->population - keep));
+        train_troops(a, n);
         r->population -= n;
         r->credits -= n * TROOP_CREDITS;
     }

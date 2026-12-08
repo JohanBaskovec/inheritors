@@ -50,6 +50,16 @@ static int reserve_of(const Game *g, int f) {
     return AI_RESERVE;
 }
 
+/* Homes once every habitat going up is done: the house plans with what it has started. */
+static int planned_homes(const Game *g, int f) {
+    int homes = HOUSE_BASE_HOUSING;
+    for (int i = 0; i < world_size(&g->world); i++) {
+        const Tile *t = &g->world.tiles[i];
+        if (t->building && t->owner == f) homes += BUILDINGS[t->building].housing;
+    }
+    return homes;
+}
+
 static int meals(const Game *g, int f) { return (int)ceil(g->factions[f].population * COL_FOOD_EACH); }
 
 static int count_owned(const Game *g, int f, int b) {
@@ -110,7 +120,7 @@ static bool place(Game *g, int f, int b, PlaceOpts o) {
     if (o.from) {
         for (int k = 0; k < o.from_count; k++) in_from[o.from[k]] = 1;
     } else {
-        find_networks(g, f, &net_work);
+        find_planned_networks(g, f, &net_work);
         if (!net_work.net_count) return false;
         int main = h->capital >= 0 ? net_work.net_of[h->capital] : -1;
         if (main < 0) main = 0;
@@ -200,7 +210,7 @@ static void wants(Game *g, int f, Wants *out) {
     Plan p;
     work_out_plan(g, f, &p);
     out->n = 0;
-    int homes = housing(g, f);
+    int homes = planned_homes(g, f);
     int food_need = meals(g, f);
     int free_crew = h->population - p.crew;
     int focus[PROD_COUNT];
@@ -271,7 +281,7 @@ static int wants_upgrade(const Game *g, int f) {
     int best = -1;
     for (int i = 0; i < world_size(&g->world); i++) {
         const Tile *t = &g->world.tiles[i];
-        if (t->owner != f || !t->building || t->tier != TIER_MANUAL || !mechanized(t->building)) continue;
+        if (t->owner != f || !t->building || t->tier != TIER_MANUAL || !mechanized(t->building) || tile_job(t)) continue;
         if (best < 0 || BUILDINGS[t->building].crew > BUILDINGS[g->world.tiles[best].building].crew) best = i;
     }
     if (best < 0) return -1;
@@ -312,10 +322,11 @@ static void set_orders(Game *g, int f, const Plan *p) {
     int nf = lines_of(g, f, p, focus);
     bool parts_line = false;
     for (int k = 0; k < nf; k++) parts_line |= focus[k] == PROD_PARTS;
-    /* Raw goods beyond what its own buildings use are for sale, past a couple of seasons' worth. */
+    /* Raw goods beyond a couple of seasons of what its own buildings use are for sale,
+     * so a store that runs over (its users stalled) is never wasted. */
     int raw[2] = {RES_ORE, RES_WATER};
     for (int k = 0; k < 2; k++)
-        if (p->made[raw[k]] > p->used[raw[k]]) want_[raw[k]] = sell_order(raw[k], p->used[raw[k]] * AI_FOOD_SEASONS_KEPT);
+        if (p->made[raw[k]]) want_[raw[k]] = sell_order(raw[k], p->used[raw[k]] * AI_FOOD_SEASONS_KEPT);
     want_[RES_ALLOY] = sell_order(RES_ALLOY, parts_line && p->used[RES_ALLOY] > 0 ? AI_ALLOY_KEPT : 0);
     if (parts_line) {
         want_[RES_PARTS] = sell_order(RES_PARTS, AI_PARTS_FOR_UPGRADE);
@@ -449,7 +460,7 @@ void ai_moves(Game *g, int f) {
     freight_step(g, f);
     /* Short of power, everything stalls: a generator first, from the reserve if need be. */
     work_out_plan(g, f, &p);
-    if (spare(&p, RES_POWER) < 0) place(g, f, B_GENERATOR, (PlaceOpts){.use_budget = true, .budget = h->credits - AI_RESERVE});
+    if (spare(&p, RES_POWER) < 0) place(g, f, B_GENERATOR, (PlaceOpts){.use_budget = true, .budget = h->credits});
     /* Hungry colonists come before any credits kept back. */
     work_out_plan(g, f, &p);
     if (p.made[RES_FOOD] < meals(g, f) && h->population > p.crew)

@@ -175,6 +175,19 @@ static void demo(App *a) {
     o.sell = default_side(&g->market, RES_ORE, false);
     do_set_order(g, RES_ORE, o, me);
     for (int t = 0; t < 3; t++) end_turn(g);
+    /* Work under way, to show: a generator going up and a road being laid near the seat. */
+    int jobs[2] = {B_GENERATOR, -1};
+    for (int k = 0; k < 2; k++) {
+        int best = -1, best_d = 1 << 30;
+        for (int i = 0; i < world_size(&g->world); i++) {
+            if (jobs[k] >= 0 ? can_build(g, i, jobs[k], me) != NULL : can_build_road(g, i, me) != NULL) continue;
+            int d = hex_distance_i(i, player(g)->capital, g->world.width);
+            if (d < best_d) best = i, best_d = d;
+        }
+        if (best >= 0 && jobs[k] >= 0) do_build(g, best, jobs[k], me);
+        else if (best >= 0) do_build_road(g, best, me);
+    }
+    if (!can_recruit(g, 2)) do_recruit(g, 2);
     start(a);
 }
 

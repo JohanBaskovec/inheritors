@@ -38,6 +38,9 @@
 #define STORAGE_CAP 50
 /* Share of the build cost returned on demolish. */
 #define DEMOLISH_REFUND 0.5
+/* Building takes days: a base, and more for dearer buildings (on their base cost). */
+#define BUILD_DAYS_BASE 15
+#define BUILD_DAYS_PER_CREDIT 0.2
 
 /* A house at the start of a campaign. */
 #define HOUSE_START_CREDITS 600
@@ -194,6 +197,8 @@
 #define DRONE_CREDITS 60
 #define DRONE_PARTS 2
 #define DRONE_UPKEEP 2
+#define RECRUIT_DAYS 30           /* troops train this long before they join the army */
+#define DRONE_DAYS 45             /* and drones take this long to build */
 #define DRONE_STRENGTH 1.5
 #define COMMAND_PER_WAR 0.04      /* strength per point of the commander's war skill */
 #define DEFENCE 1.25              /* defenders' advantage */
@@ -428,6 +433,8 @@
 #define WEAVE_BURN_COST 5
 #define WEAVE_BURN_HARM 15
 #define WEAVE_BURN_POLLUTION 3
+#define WEAVE_CLEAR_DAYS 20          /* felling a forest hex by hand */
+#define WEAVE_BURN_DAYS 3
 #define WEAVE_HARVEST_MIN (-20)      /* harvesters stop below this regard */
 #define WEAVE_SPREAD_HEALTH 40
 #define WEAVE_SPREAD_CHANCE 0.006

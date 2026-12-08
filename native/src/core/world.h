@@ -10,6 +10,9 @@
 #define NO_OWNER (-1)
 
 /* One hex of the planet. Plain data, so a whole world copies with memcpy. */
+/* Work on a hex takes days: a building going up, an upgrade, a road, rail, a forest cut or burned. */
+typedef enum { JOB_NONE, JOB_BUILD, JOB_UPGRADE, JOB_ROAD, JOB_RAIL, JOB_CLEAR, JOB_BURN, JOB_COUNT } JobId;
+
 typedef struct {
     uint8_t terrain;  /* TerrainId */
     uint8_t building; /* BuildingId, B_NONE if empty */
@@ -21,6 +24,10 @@ typedef struct {
     uint8_t rare;     /* RareId, hidden until surveyed */
     uint8_t surveyed; /* one bit per faction */
     uint8_t explored; /* one bit per faction: seen at least once */
+    /* Work under way here (JobId), by whom, and its days left of how many. */
+    uint8_t job;
+    int8_t job_by;
+    uint16_t job_left, job_days;
     /* Goods stored here: each site keeps its leftovers on its first building. */
     double stock[RES_COUNT]; /* fractional: goods arrive a day at a time */
 } Tile;

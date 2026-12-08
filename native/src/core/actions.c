@@ -130,11 +130,11 @@ const char *do_build(Game *g, int index, int building, int f) {
     t->tier = TIER_MANUAL;
     t->road = ROAD_NONE;
     t->owner = (int8_t)f;
+    /* It goes up over days, and counts as finished when it is. */
+    start_job(t, JOB_BUILD, f, build_days(building));
     /* Building on it shows what the ground is like. */
     t->surveyed |= (uint8_t)(1u << f);
-    Faction *h = &g->factions[f];
-    h->credits -= cost;
-    if (h->built_count < BUILT_MAX) h->built[h->built_count++] = (uint8_t)building;
+    g->factions[f].credits -= cost;
     return NULL;
 }
 
@@ -156,6 +156,7 @@ const char *do_build_road(Game *g, int index, int f) {
     if (e) return e;
     if (tile(g, index)->owner != f) take_land(g, index, f);
     g->world.tiles[index].road = ROAD_ROAD;
+    start_job(&g->world.tiles[index], JOB_ROAD, f, ROADS[ROAD_ROAD].days);
     g->factions[f].credits -= road_cost(g, ROAD_ROAD, f);
     return NULL;
 }
@@ -164,6 +165,7 @@ const char *can_upgrade_road(const Game *g, int index, int f) {
     const Tile *t = tile(g, index);
     if (t->owner != f) return "Not yours";
     if (!t->road || !ROADS[t->road].upgrades_to) return "Cannot be upgraded";
+    if (tile_job(t)) return "Work is already under way here";
     return afford(g, f, road_cost(g, ROADS[t->road].upgrades_to, f));
 }
 
@@ -171,8 +173,10 @@ const char *do_upgrade_road(Game *g, int index, int f) {
     const char *e = can_upgrade_road(g, index, f);
     if (e) return e;
     Tile *t = &g->world.tiles[index];
-    t->road = (uint8_t)ROADS[t->road].upgrades_to;
-    g->factions[f].credits -= road_cost(g, t->road, f);
+    int next = ROADS[t->road].upgrades_to;
+    /* It carries as a road until the rail is laid. */
+    start_job(t, JOB_RAIL, f, ROADS[next].days);
+    g->factions[f].credits -= road_cost(g, next, f);
     return NULL;
 }
 
@@ -192,12 +196,13 @@ bool upgrade_cost(const Game *g, int index, int *credits, int *parts) {
 /* Machine parts stored in the network of a tile. */
 static int parts_near(const Game *g, int index, Production *p) {
     find_networks(g, tile(g, index)->owner, p);
-    int k = p->net_of[index], sum = 0;
+    int k = p->net_of[index];
+    double sum = 0;
     if (k < 0) return 0;
     for (int i = 0; i < world_size(&g->world); i++) {
         if (p->net_of[i] == k && tile(g, i)->building) sum += tile(g, i)->stock[RES_PARTS];
     }
-    return sum;
+    return (int)floor(sum + 1e-6);
 }
 
 static Production *scratch_production(void) {
@@ -210,6 +215,7 @@ const char *can_upgrade(const Game *g, int index, int f) {
     if (tile(g, index)->owner != f) return "Not yours";
     int credits, parts;
     if (!upgrade_cost(g, index, &credits, &parts)) return "Cannot be upgraded further";
+    if (tile_job(tile(g, index))) return tile_job(tile(g, index)) == JOB_BUILD ? "Still being built" : "Already being upgraded";
     if (tile(g, index)->tier + 1 == TIER_AUTOMATED && g->laws[LAW_ROBOTICS] == ROBOTICS_BANNED) return "The council has banned automation";
     const char *e = afford(g, f, credits);
     if (e) return e;
@@ -224,15 +230,17 @@ const char *do_upgrade(Game *g, int index, int f) {
     int credits = 0, parts = 0;
     upgrade_cost(g, index, &credits, &parts);
     Tile *t = &g->world.tiles[index];
-    t->tier++;
+    /* Paid now; it runs as it was until the work is done. */
+    start_job(t, JOB_UPGRADE, f, TIERS[t->tier + 1].upgrade_days);
     g->factions[f].credits -= credits;
     Production *p = scratch_production();
     find_networks(g, f, p);
-    int k = p->net_of[index], left = parts;
-    for (int i = 0; i < world_size(&g->world) && left > 0; i++) {
+    int k = p->net_of[index];
+    double left = parts;
+    for (int i = 0; i < world_size(&g->world) && left > 1e-9; i++) {
         Tile *u = &g->world.tiles[i];
         if (p->net_of[i] != k || !u->building) continue;
-        int q = imin(u->stock[RES_PARTS], left);
+        double q = fmin(u->stock[RES_PARTS], left);
         u->stock[RES_PARTS] -= q;
         left -= q;
     }
@@ -273,7 +281,7 @@ const char *do_demolish(Game *g, int index, int f) {
             for (int r = 0; r < RES_COUNT; r++) u->stock[r] += t->stock[r];
             break;
         }
-        for (int b = 0; b < h->built_count; b++) {
+        for (int b = 0; b < h->built_count && finished(t); b++) {
             if (h->built[b] != t->building) continue;
             memmove(&h->built[b], &h->built[b + 1], (size_t)(h->built_count - b - 1));
             h->built_count--;
@@ -286,6 +294,7 @@ const char *do_demolish(Game *g, int index, int f) {
     } else {
         t->road = ROAD_NONE;
     }
+    end_job(t);
     return NULL;
 }
 
@@ -344,6 +353,7 @@ const char *can_pause(const Game *g, int index, int f) {
     const Tile *t = tile(g, index);
     if (!t->building) return "No building here";
     if (t->owner != f) return "Not yours";
+    if (!finished(t)) return "Still being built";
     const BuildingDef *def = &BUILDINGS[t->building];
     bool inputs = false;
     for (int r = 0; r < RES_COUNT; r++) inputs |= def->inputs[r] != 0;

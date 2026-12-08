@@ -92,7 +92,19 @@ void app_day(App *a) {
     bool quarter = next.mday == 1 && next.month % 3 == 0;
     if (quarter) memcpy(a->before, g, sizeof *g);
     a->undo_count = 0;
+    /* Work due to finish today, to be heard when it does. */
+    enum { ENDING_MAX = 32 };
+    int ending[ENDING_MAX], n = 0;
+    uint8_t jobs[ENDING_MAX];
+    for (int i = 0; i < world_size(&g->world) && n < ENDING_MAX; i++) {
+        const Tile *t = &g->world.tiles[i];
+        if (t->job && t->job_left <= 1 && (t->owner == g->player || a->visible[i])) ending[n] = i, jobs[n++] = t->job;
+    }
+    const Army *x = &player_c(g)->army;
+    int army = x->troops + x->drones;
+    bool training = (x->recruits && x->recruit_days <= 1) || (x->new_drones && x->drone_days <= 1);
     if (advance_day(g)) quarter_passed(a, a->before);
+    if (n || training) app_work_felt(a, ending, jobs, n, army);
     a->dirty = true;
 }
 

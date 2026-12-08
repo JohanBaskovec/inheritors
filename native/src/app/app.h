@@ -190,6 +190,7 @@ void app_refresh(App *a);
 
 /* feel.c: sounds, effects on the map, shakes and buzzes for what a move did. */
 void app_feel(App *a, const Game *prev, int action, int arg);
+void app_work_felt(App *a, const int *where, const uint8_t *jobs, int n, int army_before);
 /* A quarter passing: a sweep over the map and a sound for how it went. */
 void app_turn_felt(App *a, const Game *prev);
 

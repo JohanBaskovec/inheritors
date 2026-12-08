@@ -37,7 +37,7 @@ static int owned_by(const Game *g, int f, int *out) {
     return n;
 }
 
-static void networks_of(const Game *g, int f, Production *p, const int *own, int owned) {
+static void networks_of(const Game *g, int f, Production *p, const int *own, int owned, bool planned) {
     const World *w = &g->world;
     int n = world_size(w);
     static int stack[MAP_MAX_TILES], buildings[MAP_MAX_TILES];
@@ -69,7 +69,8 @@ static void networks_of(const Game *g, int f, Production *p, const int *own, int
             int nb[6], m = hex_neighbors(i, w->width, w->height, nb);
             for (int j = 0; j < m; j++) {
                 const Tile *u = &w->tiles[nb[j]];
-                if (p->net_of[nb[j]] < 0 && u->owner == f && (u->building || u->road)) {
+                /* A road still being laid links nothing yet. */
+                if (p->net_of[nb[j]] < 0 && u->owner == f && (u->building || (u->road && (planned || tile_job(u) != JOB_ROAD)))) {
                     p->net_of[nb[j]] = (int16_t)k;
                     stack[sp++] = nb[j];
                 }
@@ -105,7 +106,13 @@ static void networks_of(const Game *g, int f, Production *p, const int *own, int
 
 void find_networks(const Game *g, int f, Production *p) {
     static int own[MAP_MAX_TILES];
-    networks_of(g, f, p, own, owned_by(g, f, own));
+    networks_of(g, f, p, own, owned_by(g, f, own), false);
+}
+
+/* The same, counting roads still being laid: how a planner sees its land. */
+void find_planned_networks(const Game *g, int f, Production *p) {
+    static int own[MAP_MAX_TILES];
+    networks_of(g, f, p, own, owned_by(g, f, own), true);
 }
 
 /* --- Goods inside a network during a day ------------------------------------------- */
@@ -218,7 +225,7 @@ static void produce_of(const Game *g, int f, Production *p, double scale, const 
     static int order[MAP_MAX_TILES];
     p->faction = f;
     p->scale = scale;
-    networks_of(g, f, p, own, owned);
+    networks_of(g, f, p, own, owned, false);
     /* Roads carry their freight over time: a day's share of a quarter's. */
     for (int k = 0; k < p->net_count; k++)
         if (p->nets[k].capacity < FREIGHT_UNLIMITED) p->nets[k].capacity *= scale;
@@ -255,6 +262,10 @@ static void produce_of(const Game *g, int f, Production *p, double scale, const 
     for (int k = 0; k < count; k++) {
         int i = order[k];
         const Tile *t = &w->tiles[i];
+        if (!finished(t)) {
+            p->state[i] = ST_BUILDING;
+            continue;
+        }
         if (t->paused) {
             p->state[i] = ST_PAUSED;
             continue;
@@ -438,7 +449,7 @@ static void buying_desk(const Game *g, int f, Desk *d, double scale, const int *
         int i = own[o];
         const Tile *t = &g->world.tiles[i];
         for (int r = 0; r < RES_COUNT; r++) d->held[r] += t->stock[r];
-        if (t->building && BUILDINGS[t->building].trade_capacity && !t->paused && d->dock_count < DEPOT_MAX) {
+        if (finished(t) && BUILDINGS[t->building].trade_capacity && !t->paused && d->dock_count < DEPOT_MAX) {
             Recipe rc;
             recipe_at(g, i, &rc);
             d->docks[d->dock_count].tile = i;
@@ -686,7 +697,7 @@ static int depot_sites(const Game *g, int f, Production *p, int sites[SITE_MAX])
     int n = 0;
     for (int i = 0; i < world_size(&g->world); i++) {
         const Tile *t = &g->world.tiles[i];
-        if (t->owner == f && t->building && BUILDINGS[t->building].trade_capacity && !t->paused && p->net_of[i] >= 0) reached[p->net_of[i]] = true;
+        if (t->owner == f && finished(t) && BUILDINGS[t->building].trade_capacity && !t->paused && p->net_of[i] >= 0) reached[p->net_of[i]] = true;
     }
     for (int s = 0; s < p->site_count; s++)
         if (reached[p->site_net[s]]) sites[n++] = s;
@@ -1088,6 +1099,8 @@ static void end_quarter(Game *g) {
 
 bool advance_day(Game *g) {
     if (g->over) return false;
+    /* Work finished today is in use today. */
+    work_day(g);
     economy_day(g);
     g->day++;
     Date d = date_of(g->day);

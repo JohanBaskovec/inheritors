@@ -10,7 +10,8 @@ The game runs in real time, a day at a time, like Crusader Kings II (stage 6 in 
 2. **Act at any time**: tap hexes to build or fix things, check tabs, buy and sell, answer offers, with the clock running or stopped. While it is stopped, moves can be undone until the next day passes, except ones that reveal what chance decided.
 3. **The clock stops itself** for what needs you: an event card (it opens), a war on your house, a new head of your house, the end of the game. Press ▶ to go on once you have decided.
 4. **Every day**: buildings make a day's work, colonists eat, standing market orders trade (buying in the morning, selling in the evening) and prices move. The screens follow the stores and prices as the days pass.
-5. **Reports**: every three months a report of the quarter waits in the menu (Last report), and a notice says so. (The quarter is temporary: population, contract settling and the rest move to their own time in later parts of stage 6.)
+5. **Work takes days**: a building, an upgrade, a road, rail or a felling is paid for at once and done after its days (a building takes 15 days plus one per 5 credits, a road 10). A ring on the hex fills as the days pass, the hex panel says "6 of 31 days", and a sound plays when it is done. Recruits train for 30 days and drones take 45 to build, shown in the army panel. Nothing works until it is finished.
+6. **Reports**: every three months a report of the quarter waits in the menu (Last report), and a notice says so. (The quarter is temporary: population, contract settling and the rest move to their own time in later parts of stage 6.)
 
 ## Screen inventory
 

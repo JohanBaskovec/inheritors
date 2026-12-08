@@ -32,11 +32,18 @@ static void test_armies(void) {
     for (int k = 0; k < WAR_MAX; k++) CHECK(!g.wars[k].on, "no wars yet");
     int credits = player(&g)->credits, pop = player(&g)->population;
     CHECK(do_recruit(&g, 3) == NULL, "recruited");
-    CHECK(player(&g)->army.troops == 3 && player(&g)->population == pop - 3 && player(&g)->credits == credits - 3 * TROOP_CREDITS, "troops are colonists");
+    CHECK(player(&g)->army.troops == 0 && player(&g)->army.recruits == 3 && player(&g)->population == pop - 3 && player(&g)->credits == credits - 3 * TROOP_CREDITS,
+          "troops are colonists, trained first");
+    for (int d = 0; d < RECRUIT_DAYS - 1; d++) work_day(&g);
+    CHECK(player(&g)->army.troops == 0, "still training");
+    work_day(&g);
+    CHECK(player(&g)->army.troops == 3 && !player(&g)->army.recruits, "trained");
     CHECK(can_recruit(&g, 1000) != NULL, "not more than you can pay or spare");
     CHECK(can_build_drones(&g, 1) != NULL, "drones need machine parts");
     g.world.tiles[player(&g)->capital].stock[RES_PARTS] = 10;
-    CHECK(do_build_drones(&g, 2) == NULL && player(&g)->army.drones == 2, "drones built");
+    CHECK(do_build_drones(&g, 2) == NULL && player(&g)->army.new_drones == 2, "drones being built");
+    for (int d = 0; d < DRONE_DAYS; d++) work_day(&g);
+    CHECK(player(&g)->army.drones == 2, "drones built");
     CHECK(g.world.tiles[player(&g)->capital].stock[RES_PARTS] == 10 - 2 * DRONE_PARTS, "parts used");
     CHECK(do_disband(&g, false, 1) == NULL && player(&g)->army.troops == 2 && player(&g)->population == pop - 2, "a troop goes home");
     double before = field_strength(&g, 0);

@@ -71,15 +71,15 @@ const BuildingDef BUILDINGS[B_COUNT] = {
 };
 
 const TierDef TIERS[TIER_COUNT] = {
-    [TIER_MANUAL] = {"Manual", 1, 1, 1, 0, 0, 0, 0, "Colonist crews. Cheap, but needs workers."},
-    [TIER_MECHANIZED] = {"Mechanized", 0.5, 1.5, 1.5, 0, 1, 0.5, 2, "Half the crew, more power, 50% more output."},
-    [TIER_AUTOMATED] = {"Automated", 0, 2, 2, 1, 3, 1, 4, "Drones, no crew. Double output, double power, 1 machine part upkeep."},
+    [TIER_MANUAL] = {"Manual", 1, 1, 1, 0, 0, 0, 0, 0, "Colonist crews. Cheap, but needs workers."},
+    [TIER_MECHANIZED] = {"Mechanized", 0.5, 1.5, 1.5, 0, 1, 0.5, 2, 45, "Half the crew, more power, 50% more output."},
+    [TIER_AUTOMATED] = {"Automated", 0, 2, 2, 1, 3, 1, 4, 90, "Drones, no crew. Double output, double power, 1 machine part upkeep."},
 };
 
 const RoadDef ROADS[ROAD_COUNT] = {
-    [ROAD_NONE] = {"None", 0, 0, ROAD_NONE, ""},
-    [ROAD_ROAD] = {"Road", 10, 10, ROAD_RAIL, "Links buildings that are not next to each other. Carries 10 goods per quarter."},
-    [ROAD_RAIL] = {"Rail", 40, 30, ROAD_NONE, "Carries 30 goods per quarter."},
+    [ROAD_NONE] = {"None", 0, 0, ROAD_NONE, 0, ""},
+    [ROAD_ROAD] = {"Road", 10, 10, ROAD_RAIL, 10, "Links buildings that are not next to each other. Carries 10 goods per quarter."},
+    [ROAD_RAIL] = {"Rail", 40, 30, ROAD_NONE, 30, "Carries 30 goods per quarter."},
 };
 
 const RareDef RARES[RARE_COUNT] = {

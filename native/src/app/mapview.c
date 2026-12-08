@@ -138,6 +138,26 @@ static void ring(Batch *b, float x, float y, float outer, float inner, SDL_FColo
     }
 }
 
+/* A round band from twelve o'clock, clockwise, a share of the way round: work done. */
+static void arc(Batch *b, float x, float y, float outer, float inner, float share, SDL_FColor color) {
+    if (share <= 0) return;
+    if (share > 1) share = 1;
+    int steps = 4 + (int)(share * 36);
+    reserve(b, 2 * (steps + 1), 6 * steps);
+    int base = b->nv;
+    for (int k = 0; k <= steps; k++) {
+        double a = -SDL_PI_D / 2 + 2 * SDL_PI_D * share * k / steps;
+        float c = (float)cos(a), s = (float)sin(a);
+        b->m->verts[b->nv++] = (SDL_Vertex){{x + outer * c, y + outer * s}, color, {0, 0}};
+        b->m->verts[b->nv++] = (SDL_Vertex){{x + inner * c, y + inner * s}, color, {0, 0}};
+    }
+    for (int k = 0; k < steps; k++) {
+        int o0 = base + 2 * k, i0 = o0 + 1, o1 = o0 + 2, i1 = o0 + 3;
+        int quad[6] = {o0, o1, i1, o0, i1, i0};
+        for (int j = 0; j < 6; j++) b->m->indices[b->ni++] = quad[j];
+    }
+}
+
 /* A stable pseudo-random number in [0, 1) for decorations. */
 static float jitter(int i, int k) {
     uint32_t h = (uint32_t)i * 2654435761u ^ (uint32_t)(k + 1) * 40503u;
@@ -622,14 +642,32 @@ void mapview_draw(MapView *m, SDL_Renderer *r, const Game *g, const uint8_t *vis
                 poly(&p, gem, 4, rare_color(t->rare));
             }
         }
-        if (!t->building) continue;
+        /* Work under way, where you can see it: a ring that fills as the days pass. */
+        int job = (t->owner == me || visible[i]) ? tile_job(t) : JOB_NONE;
+        float done = job ? 1.0f - t->job_left / (float)(t->job_days ? t->job_days : 1) : 0;
         float u = (float)R * 0.36f * s;
+        if (job && !t->building) {
+            /* Roads being laid and forest being felled: a small ring at the hex's heart. */
+            uint32_t col = job == JOB_BURN ? 0xff7a3d : job == JOB_CLEAR ? 0xd8c27a : COLOR_AMBER;
+            disc(&(Pen){&b, x, y, u}, 0, 0, 0.95f, RGBA(0x0b0f14, 0.8f));
+            ring(&b, x, y, u * 0.9f, u * 0.62f, RGBA(0xffffff, 0.12f));
+            arc(&b, x, y, u * 0.9f, u * 0.62f, done, RGB(col));
+        } else if (job == JOB_BURN || job == JOB_CLEAR) {
+            /* An organ being cut down: the same ring round it. */
+            arc(&b, x, y, u * 2.0f, u * 1.72f, done, RGB(job == JOB_BURN ? 0xff7a3d : 0xd8c27a));
+        }
+        if (!t->building) continue;
         Pen p = {&b, x, y, u};
         bool paused = t->paused, stopped = t->owner == me && prod && prod->state[i] == ST_STOPPED;
-        disc(&p, 0, 0, 1.6f, fade(faction_color(g, t->owner), 0.9f));
+        bool building = job == JOB_BUILD;
+        disc(&p, 0, 0, 1.6f, fade(faction_color(g, t->owner), building ? 0.45f : 0.9f));
         disc(&p, 0, 0, 1.42f, RGBA(0x0b0f14, 0.92f));
+        if (job == JOB_BUILD || job == JOB_UPGRADE) {
+            ring(&b, x, y, u * 2.0f, u * 1.72f, RGBA(0xffffff, 0.14f));
+            arc(&b, x, y, u * 2.0f, u * 1.72f, done, RGB(COLOR_AMBER));
+        }
         if (!detail) continue;
-        building_icon(&p, t->building, t->rare, paused ? 0.4f : 1.0f);
+        building_icon(&p, t->building, t->rare, paused || building ? 0.4f : 1.0f);
         for (int k = 0; k < t->tier; k++) disc(&p, (k - (t->tier - 1) / 2.0f) * 0.5f, 1.95f, 0.2f, RGB(0xf4f1ea));
         if (stopped) {
             disc(&p, 1.2f, -1.2f, 0.62f, RGB(0xe5484d));

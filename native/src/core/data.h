@@ -103,6 +103,8 @@ typedef struct {
     /* Cost to upgrade to this tier: a share of the building's price plus parts. */
     double upgrade_cost;
     int upgrade_parts;
+    /* Days the upgrade to this tier takes. */
+    int upgrade_days;
     const char *description;
 } TierDef;
 
@@ -116,6 +118,8 @@ typedef struct {
     /* Goods per season a network can move between its sites, if this is its weakest link. */
     int capacity;
     int upgrades_to;
+    /* Days it takes to lay (or to upgrade to). */
+    int days;
     const char *description;
 } RoadDef;
 

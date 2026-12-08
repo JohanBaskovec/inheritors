@@ -32,6 +32,11 @@ static int flat(uint32_t seed) {
     return L;
 }
 
+/* Days of work pass, with nothing else. */
+static void work_days(int n) {
+    for (int k = 0; k < n; k++) work_day(&g);
+}
+
 static void put_building(int index, int building, int terrain) {
     Tile *t = &g.world.tiles[index];
     t->terrain = (uint8_t)terrain;
@@ -156,7 +161,10 @@ static void test_roads(void) {
     CHECK(fc.p.net_count == 2 && fc.p.state[L + 2] == ST_STOPPED, "cut off");
     /* Rail carries more. */
     do_build_road(&g, L + 1, 0);
-    CHECK(do_upgrade_road(&g, L + 1, 0) == NULL && g.world.tiles[L + 1].road == ROAD_RAIL, "rail");
+    work_days(ROADS[ROAD_ROAD].days);
+    CHECK(do_upgrade_road(&g, L + 1, 0) == NULL && g.world.tiles[L + 1].road == ROAD_ROAD, "rail being laid");
+    work_days(ROADS[ROAD_RAIL].days);
+    CHECK(g.world.tiles[L + 1].road == ROAD_RAIL && !tile_job(&g.world.tiles[L + 1]), "rail");
     produce(&g, 0, &fc.p, 1.0);
     CHECK(fc.p.nets[0].capacity == 30, "rail capacity");
 }
@@ -287,8 +295,14 @@ static void test_actions(void) {
     CHECK(strcmp(can_build(&g, L + 1, B_HALL, 0), "Not available to your faction") == 0, "halls are taken");
     credits = player(&g)->credits;
     CHECK(do_build(&g, L + 1, B_HABITAT, 0) == NULL, "built");
-    CHECK(player(&g)->credits == credits - 60 && player(&g)->built_count == 1, "paid");
-    CHECK(housing(&g, 0) == HOUSE_BASE_HOUSING + 6, "housing");
+    CHECK(player(&g)->credits == credits - 60 && player(&g)->built_count == 0, "paid");
+    /* It goes up over days: no homes until it is done. */
+    CHECK(tile_job(&w->tiles[L + 1]) == JOB_BUILD && w->tiles[L + 1].job_left == build_days(B_HABITAT), "going up");
+    CHECK(housing(&g, 0) == HOUSE_BASE_HOUSING, "no homes yet");
+    work_days(build_days(B_HABITAT) - 1);
+    CHECK(housing(&g, 0) == HOUSE_BASE_HOUSING && !finished(&w->tiles[L + 1]), "a day to go");
+    work_days(1);
+    CHECK(housing(&g, 0) == HOUSE_BASE_HOUSING + 6 && player(&g)->built_count == 1, "housing");
     CHECK(do_demolish(&g, L + 1, 0) == NULL && player(&g)->credits == credits - 30 && player(&g)->built_count == 0, "refund half");
     /* Extractors need a surveyed deposit. */
     w->tiles[L + 1].rare = RARE_CRYSTAL;
@@ -304,8 +318,11 @@ static void test_actions(void) {
     CHECK(strncmp(can_upgrade(&g, L, 0), "Needs 2 machine parts", 21) == 0, "%s", can_upgrade(&g, L, 0));
     w->tiles[L + 1].stock[RES_PARTS] = 3;
     credits = player(&g)->credits;
-    CHECK(do_upgrade(&g, L, 0) == NULL && w->tiles[L].tier == TIER_MECHANIZED, "mechanized");
+    CHECK(do_upgrade(&g, L, 0) == NULL && w->tiles[L].tier == TIER_MANUAL && tile_job(&w->tiles[L]) == JOB_UPGRADE, "being mechanized");
     CHECK(player(&g)->credits == credits - 40 && w->tiles[L + 1].stock[RES_PARTS] == 1 && g.market.spent[RES_PARTS] == 2, "paid");
+    CHECK(strcmp(can_upgrade(&g, L, 0), "Already being upgraded") == 0, "one upgrade at a time");
+    work_days(TIERS[TIER_MECHANIZED].upgrade_days);
+    CHECK(w->tiles[L].tier == TIER_MECHANIZED && !tile_job(&w->tiles[L]), "mechanized");
     /* Wrecks. */
     w->tiles[L - 1].rare = RARE_WRECK;
     credits = player(&g)->credits;

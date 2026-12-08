@@ -111,19 +111,26 @@ static void test_clearing(void) {
     CHECK(can_clear(&g, me->capital, false) != NULL, "not forest");
     int i = open_forest();
     CHECK(can_clear(&g, i, false) == NULL, "%s", can_clear(&g, i, false));
-    CHECK(do_clear(&g, i, false) == NULL && g.world.tiles[i].terrain == TERRAIN_PLAINS, "cleared");
+    CHECK(do_clear(&g, i, false) == NULL && g.world.tiles[i].terrain == TERRAIN_FOREST && tile_job(&g.world.tiles[i]) == JOB_CLEAR, "felling");
+    CHECK(strcmp(can_clear(&g, i, true), "Already being cleared") == 0, "once");
+    for (int d = 0; d < WEAVE_CLEAR_DAYS; d++) work_day(&g);
+    CHECK(g.world.tiles[i].terrain == TERRAIN_PLAINS && !g.world.tiles[i].job, "cleared");
     CHECK(me->credits == 1000 - WEAVE_CLEAR_COST && weave_regard(&g, you) == -WEAVE_CLEAR_HARM && g.weave.memory[you] == WEAVE_CLEAR_HARM, "it costs and hurts");
     CHECK(weave_health(&g) < 100, "a little less forest");
     /* Burning is cheaper and crueller. */
     int pollution = me->pollution;
     i = open_forest();
-    CHECK(do_clear(&g, i, true) == NULL, "burned");
+    CHECK(do_clear(&g, i, true) == NULL, "burning");
+    for (int d = 0; d < WEAVE_BURN_DAYS; d++) work_day(&g);
+    CHECK(g.world.tiles[i].terrain == TERRAIN_PLAINS, "burned");
     CHECK(weave_regard(&g, you) == -WEAVE_CLEAR_HARM - WEAVE_BURN_HARM && me->pollution == pollution + WEAVE_BURN_POLLUTION, "fire hurts more");
     /* One of its organs, twice over. */
     i = open_forest();
     g.world.tiles[i].building = B_DEN;
     double before = weave_regard(&g, you);
-    CHECK(do_clear(&g, i, false) == NULL && !g.world.tiles[i].building, "an organ cut down");
+    CHECK(do_clear(&g, i, false) == NULL, "felling an organ");
+    for (int d = 0; d < WEAVE_CLEAR_DAYS; d++) work_day(&g);
+    CHECK(!g.world.tiles[i].building, "an organ cut down");
     CHECK(weave_regard(&g, you) == before - 2 * WEAVE_CLEAR_HARM, "twice the harm");
     /* Clearing breaks a pact. */
     g.weave.regard[you] = 50;

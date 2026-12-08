@@ -193,6 +193,7 @@ const char *can_clear(const Game *g, int index, bool burn) {
     if (!seen(g, index)) return "Unexplored";
     if (t->owner != NO_OWNER && t->owner != g->player) return say("Held by %s", g->factions[t->owner].name);
     if (t->building && !is_organ(t->building)) return "Remove the building first";
+    if (tile_job(t) == JOB_CLEAR || tile_job(t) == JOB_BURN) return tile_job(t) == JOB_BURN ? "Already burning" : "Already being cleared";
     if (index == g->mystery.heart && !g->mystery.ending) return "The heart of the Weave is not cut down with axes";
     const char *village = village_block(g, index);
     if (village) return village;
@@ -210,9 +211,8 @@ const char *do_clear(Game *g, int index, bool burn) {
     break_pact(g, you);
     clans_hear_clearing(g, index, you, true);
     bool organ = is_organ(t->building);
-    t->terrain = TERRAIN_PLAINS;
-    t->building = B_NONE;
-    memset(t->stock, 0, sizeof t->stock);
+    /* The forest falls when the work is done (fire is quick); the Weave feels it from the first blow. */
+    start_job(t, burn ? JOB_BURN : JOB_CLEAR, you, burn ? WEAVE_BURN_DAYS : WEAVE_CLEAR_DAYS);
     me->credits -= burn ? WEAVE_BURN_COST : WEAVE_CLEAR_COST;
     bool first_fire = burn && g->weave.memory[you] < 1;
     /* Cutting down one of its organs hurts it twice over. */

@@ -246,6 +246,42 @@ static const char *richness_word(int rich) { return rich == RICH_RICH ? "rich gr
 
 static const char *person_name(App *a, const Person *c);
 
+static const char *plural(App *a, int n, const char *word);
+
+/* Work under way on a hex: what it is and how far along. */
+static const char *job_label(const Game *g, const Tile *t) {
+    switch (tile_job(t)) {
+    case JOB_BUILD: return "Being built";
+    case JOB_UPGRADE: return t->tier + 1 < TIER_COUNT ? TIERS[t->tier + 1].name : "Upgrading";
+    case JOB_ROAD: return "Road being laid";
+    case JOB_RAIL: return "Rail being laid";
+    case JOB_CLEAR: return "Being cleared";
+    case JOB_BURN: return "Burning";
+    default: (void)g; return NULL;
+    }
+}
+
+static void job_progress(App *a, int i) {
+    Ui *ui = &a->ui;
+    const Tile *t = &a->game->world.tiles[i];
+    const char *what = job_label(a->game, t);
+    if (!what) return;
+    int days = t->job_days ? t->job_days : 1, done = days - t->job_left;
+    float share = done / (float)days;
+    CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+        text(ui, ui_str(ui, "%s%s", what, tile_job(t) == JOB_UPGRADE ? " under way" : ""), FONT_BOLD, COLOR_AMBER);
+        CLAY({.layout = {.sizing = {CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(ui_px(ui, 8))}},
+              .backgroundColor = cc(COLOR_BUTTON, 1),
+              .cornerRadius = CLAY_CORNER_RADIUS(4 * ui->scale)}) {
+            if (share > 0)
+                CLAY({.layout = {.sizing = {CLAY_SIZING_PERCENT(share > 1 ? 1 : share), CLAY_SIZING_GROW(0)}},
+                      .backgroundColor = cc(COLOR_AMBER, 1),
+                      .cornerRadius = CLAY_CORNER_RADIUS(4 * ui->scale)}) {}
+        }
+        text(ui, ui_str(ui, "%d of %d days", done, days), FONT_SMALL, COLOR_MUTED);
+    }
+}
+
 static void building_card(App *a, int i) {
     Ui *ui = &a->ui;
     Game *g = a->game;
@@ -256,6 +292,9 @@ static void building_card(App *a, int i) {
     recipe_at(g, i, &rc);
     char buf[256];
     if (def->upgradable) text(ui, ui_str(ui, "%s tier", TIERS[t->tier].name), FONT_SMALL, COLOR_MUTED);
+    job_progress(a, i);
+    if (tile_job(t) == JOB_BUILD) text(ui, CLAY_STRING("Makes nothing and houses no one until it is finished."), FONT_SMALL, COLOR_MUTED);
+    else if (tile_job(t) == JOB_UPGRADE) text(ui, CLAY_STRING("Runs at its old tier until the work is done."), FONT_SMALL, COLOR_MUTED);
     if (t->owner == g->player) {
         if (p->state[i] == ST_STOPPED && p->stop_of[i] >= 0)
             text(ui, ui_str(ui, "Stopped: %s", p->stops[p->stop_of[i]].reason), FONT_BOLD, COLOR_BAD);
@@ -313,14 +352,15 @@ static void building_card(App *a, int i) {
     if (t->owner != g->player) return;
     CLAY({.layout = {.childGap = ui_px(ui, 8), .padding = {0, 0, ui_px(ui, 4), 0}}}) {
         int credits, parts;
-        if (upgrade_cost(g, i, &credits, &parts)) {
+        if (tile_job(t) != JOB_BUILD && upgrade_cost(g, i, &credits, &parts)) {
             const char *e = can_upgrade(g, i, g->player);
-            button(a, ui_str(ui, "%s: %d cr, %d parts", TIERS[t->tier + 1].name, credits, parts), A_UPGRADE, 0, !e, BTN_NORMAL);
+            button(a, ui_str(ui, "%s: %d cr, %d parts" DOT "%d days", TIERS[t->tier + 1].name, credits, parts, TIERS[t->tier + 1].upgrade_days), A_UPGRADE, 0, !e,
+                   BTN_NORMAL);
         }
         if (!can_pause(g, i, g->player)) button(a, t->paused ? CLAY_STRING("Resume") : CLAY_STRING("Pause"), t->paused ? A_RESUME : A_PAUSE, 0, true, BTN_NORMAL);
         button(a, ui_str(ui, "Demolish (+%d)", demolish_refund(g, i)), A_DEMOLISH, 0, true, BTN_DANGER);
     }
-    if (upgrade_cost(g, i, &(int){0}, &(int){0})) {
+    if (tile_job(t) != JOB_BUILD && upgrade_cost(g, i, &(int){0}, &(int){0})) {
         const char *e = can_upgrade(g, i, g->player);
         if (e) text(ui, ui_str(ui, "%s", e), FONT_SMALL, COLOR_MUTED);
     }
@@ -373,6 +413,7 @@ static void build_option(App *a, int i, int b) {
         char makes[160];
         if (amounts(makes, sizeof makes, rc.outputs, false)) text(ui, ui_str(ui, "Makes %s per quarter", makes), FONT_SMALL, COLOR_GOOD);
         if (BUILDINGS[b].housing) text(ui, ui_str(ui, "Homes for %d", BUILDINGS[b].housing), FONT_SMALL, COLOR_GOOD);
+        text(ui, ui_str(ui, "Takes %d days to build", build_days(price)), FONT_SMALL, COLOR_MUTED);
         if (short_any && !why) text(ui, CLAY_STRING("Would not run as things stand"), FONT_SMALL, COLOR_BAD);
         if (why && strncmp(why, "Costs", 5) == 0) text(ui, ui_str(ui, "%s", why), FONT_SMALL, COLOR_BAD);
         (void)line;
@@ -467,11 +508,13 @@ static void hex_sheet(App *a, float max_h) {
                 divider(ui);
                 text(ui, ui_str(ui, "%s" DOT "carries %d goods per quarter between sites", ROADS[t->road].name, ROADS[t->road].capacity), FONT_BODY,
                      COLOR_TEXT);
+                if (tile_job(t) == JOB_ROAD || tile_job(t) == JOB_RAIL) job_progress(a, i);
+                if (tile_job(t) == JOB_ROAD) text(ui, CLAY_STRING("It links sites already; goods move along it once it is done."), FONT_SMALL, COLOR_MUTED);
                 if (t->owner == me) {
                     CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
                         if (ROADS[t->road].upgrades_to) {
                             int to = ROADS[t->road].upgrades_to;
-                            button(a, ui_str(ui, "%s: %d cr", ROADS[to].name, ROADS[to].cost), A_UPGRADE_ROAD, 0, !can_upgrade_road(g, i, me), BTN_NORMAL);
+                            button(a, ui_str(ui, "%s: %d cr" DOT "%d days", ROADS[to].name, ROADS[to].cost, ROADS[to].days), A_UPGRADE_ROAD, 0, !can_upgrade_road(g, i, me), BTN_NORMAL);
                         }
                         button(a, ui_str(ui, "Demolish (+%d)", demolish_refund(g, i)), A_DEMOLISH, 0, true, BTN_DANGER);
                     }
@@ -483,7 +526,7 @@ static void hex_sheet(App *a, float max_h) {
             if (can_road || can_sur || can_cl || wreck) {
                 CLAY({.layout = {.childGap = ui_px(ui, 8), .padding = {0, 0, ui_px(ui, 4), 0}}}) {
                     if (can_cl) button(a, ui_str(ui, "Claim: %d", claim_price(g, i, me)), A_CLAIM, 0, true, BTN_NORMAL);
-                    if (can_road) button(a, ui_str(ui, "Road: %d", road_price(g, i, me)), A_ROAD, 0, true, BTN_NORMAL);
+                    if (can_road) button(a, ui_str(ui, "Road: %d" DOT "%d days", road_price(g, i, me), ROADS[ROAD_ROAD].days), A_ROAD, 0, true, BTN_NORMAL);
                     if (can_sur) button(a, ui_str(ui, "Survey: %d", SURVEY_COST), A_SURVEY, 0, true, BTN_NORMAL);
                     if (wreck) button(a, ui_str(ui, "Salvage: %d", SALVAGE_COST), A_SALVAGE, 0, !can_salvage(g, i, me), BTN_NORMAL);
                 }
@@ -501,8 +544,8 @@ static void hex_sheet(App *a, float max_h) {
                 heading(ui, heart ? "The heart of the Weave" : "The Weave's forest");
                 if (heart) text(ui, CLAY_STRING("Under this forest lies the Weave's heart, a root mass the size of a mountain, glowing with slow thought."), FONT_BODY, COLOR_WEAVE);
                 if (!heart) CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
-                    button(a, ui_str(ui, "Clear: %d", WEAVE_CLEAR_COST), A_CLEAR, 0, !why_clear, BTN_NORMAL);
-                    button(a, ui_str(ui, "Burn: %d", WEAVE_BURN_COST), A_CLEAR, 1, !why_burn, BTN_DANGER);
+                    button(a, ui_str(ui, "Clear: %d" DOT "%d days", WEAVE_CLEAR_COST, WEAVE_CLEAR_DAYS), A_CLEAR, 0, !why_clear, BTN_NORMAL);
+                    button(a, ui_str(ui, "Burn: %d" DOT "%d days", WEAVE_BURN_COST, WEAVE_BURN_DAYS), A_CLEAR, 1, !why_burn, BTN_DANGER);
                 }
                 if (!heart) text(ui, ui_str(ui, "Leaves open plains. Clearing hurts the Weave by %d, burning by %d and pollutes%s. Every Vael clan hears of it%s.",
                                 WEAVE_CLEAR_HARM * (organ ? 2 : 1), WEAVE_BURN_HARM * (organ ? 2 : 1), organ ? "; one of its organs, twice over" : "",
@@ -582,8 +625,10 @@ static void industry(App *a, float max_h) {
             count++;
             Clay_ElementId bid = ui_add_button(ui, A_GOTO, i, true);
             Coord c = hex_coord(i, g->world.width);
-            unsigned color = p->state[i] == ST_STOPPED ? COLOR_BAD : p->state[i] == ST_PAUSED ? COLOR_MUTED : COLOR_GOOD;
-            const char *state = p->state[i] == ST_STOPPED && p->stop_of[i] >= 0 ? p->stops[p->stop_of[i]].reason
+            unsigned color = tile_job(t) ? COLOR_AMBER : p->state[i] == ST_STOPPED ? COLOR_BAD : p->state[i] == ST_PAUSED ? COLOR_MUTED : COLOR_GOOD;
+            const char *state = tile_job(t) == JOB_BUILD     ? ui_str(ui, "being built, %s left", plural(a, t->job_left, "day")).chars
+                                : tile_job(t) == JOB_UPGRADE ? ui_str(ui, "upgrading, %s left", plural(a, t->job_left, "day")).chars
+                                : p->state[i] == ST_STOPPED && p->stop_of[i] >= 0 ? p->stops[p->stop_of[i]].reason
                                 : p->state[i] == ST_PAUSED                     ? "paused"
                                                                                : "running";
             CLAY({.id = bid,
@@ -1628,13 +1673,15 @@ static void army_panel(App *a) {
             button(a, CLAY_STRING("Recall"), A_RECALL, 0, true, BTN_NORMAL);
         }
     } else if (x->troops + x->drones) text(ui, CLAY_STRING("At home, guarding your buildings. To lay a siege, tap an enemy holding on the map."), FONT_SMALL, COLOR_MUTED);
+    if (x->recruits) text(ui, ui_str(ui, "In training: %s, ready in %s.", plural(a, x->recruits, "recruit"), plural(a, x->recruit_days, "day")), FONT_BODY, COLOR_AMBER);
+    if (x->new_drones) text(ui, ui_str(ui, "Being built: %s, ready in %s.", plural(a, x->new_drones, "drone"), plural(a, x->drone_days, "day")), FONT_BODY, COLOR_AMBER);
     CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6), .layoutDirection = CLAY_LEFT_TO_RIGHT}}) {
         button(a, ui_str(ui, "Recruit 1" DOT "%d cr", TROOP_CREDITS), A_RECRUIT, 1, !can_recruit(g, 1), BTN_NORMAL);
         button(a, ui_str(ui, "5" DOT "%d cr", 5 * TROOP_CREDITS), A_RECRUIT, 5, !can_recruit(g, 5), BTN_NORMAL);
         button(a, ui_str(ui, "Drone" DOT "%d cr, %d parts", DRONE_CREDITS, DRONE_PARTS), A_DRONES, 1, !can_build_drones(g, 1), BTN_NORMAL);
     }
     if (x->troops) CLAY({.layout = {.childGap = ui_px(ui, 6)}}) { button(a, CLAY_STRING("Send a troop home"), A_DISBAND, 1, true, BTN_QUIET); }
-    text(ui, ui_str(ui, "Troops are colonists taken from work and cost %d credits a quarter; drones cost machine parts and %d a quarter, and stay home to guard during a siege. Upkeep now: %d credits a quarter.", TROOP_UPKEEP, DRONE_UPKEEP, x->troops * TROOP_UPKEEP + x->drones * DRONE_UPKEEP),
+    text(ui, ui_str(ui, "Recruits train for %d days and drones take %d to build. Troops are colonists taken from work and cost %d credits a quarter; drones cost machine parts and %d a quarter, and stay home to guard during a siege. Upkeep now: %d credits a quarter.", RECRUIT_DAYS, DRONE_DAYS, TROOP_UPKEEP, DRONE_UPKEEP, x->troops * TROOP_UPKEEP + x->drones * DRONE_UPKEEP),
          FONT_SMALL, COLOR_MUTED);
 }
 
