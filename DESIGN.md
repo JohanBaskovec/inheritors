@@ -443,7 +443,16 @@ The game is being rewritten in C with SDL3, to run on Android, desktop and the w
            - *Alloy nobody buys:* with alloy at its floor and machine parts not, a house with spare alloy and three free hands builds a fabricator.
            - *A depot on the wrong site:* a house whose goods pile up behind full roads, too poor for a second depot, moves its depot there (the old one's refund pays part of the new one) when the old one's site holds less than half as much for sale.
          - **Balance:** houses grow faster. Over 12 maps × 25 years: 9 maps see a war, colonists end at 25 (your house, in a war) to 404, the median gap is 3.1, yours average 272 against the rivals' 231, and prices range from 0.34 to 1.63 times base. Run with the houses' days shifted six other ways, one map out of 32 without a war went past a gap of 8 (9.5); before these fixes, three runs in four had such a map. The core tests take about 4 minutes. Saves are version 19.
-      3. **Durations in days:** truces, terms and every count kept in quarters move to days and months, and the quarterly step is gone.
+      3. **Durations in days (done):** every time kept in quarters is now a day (`span_text` writes a span as "40 days", "6 months" or "2 years"). Saves are version 20.
+         - **Truces** last two years from the day of the peace (`Game.truce` holds the day). A war knows the day it began: white peace is on offer after 18 months not far behind, and wars between other houses with no winner end after three years.
+         - **The federation** takes a house back two years after it left or was turned away (`Faction.left_day`).
+         - **Agreements** run out on their day: trade four years, lent workers two (`Deal.until`); the house card says how long is left.
+         - **Waits:** one offer to a house, one plot against a house and one gift to a clan in 90 days, and a clan raids at most once in 90 days (each kept as the day plus one, `within`); the house card gives the date of your next offer.
+         - **The court:** a notable looks for a place for two years before giving up. A scandal lasts a year (`Faction.scandal_until`), and the house card gives its end.
+         - **The Weave:** a communion once in 365 days, the pact of the green for two years, a house's pact four, a call to communion at most once a year; organs grow with the years since the landing.
+         - **The mystery:** the dreams come by the start of year 6 at the latest, the voice a year after them, the heart two years after the voice and not before year 11 (`Mystery.heart_from`, which `--mystery` sets to the landing), the choice two years after the heart and again a year after a refusal.
+         - **Contracts** are first offered from 1 October of year 1. The harvest festival falls in July to September, and an inventor appears after two years.
+      4. **The quarterly step gone:** wages, upkeep, the colonies' growth, contracts, the council's payouts, agreements' payments and the seasonal doings of the court, wars, the Weave and the clans move to days and months of their own; the quarter's report stays as a summary.
 
 ## Build plan
 

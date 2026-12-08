@@ -54,7 +54,7 @@ static void test_offers(void) {
             end_turn(&g);
             g.event_count = 0;
             CHECK(g.offer_count <= CONTRACT_OFFERS, "seed %u: %d offers open", seed, g.offer_count);
-            if (g.turn < CONTRACT_FIRST_TURN) CHECK(g.offer_count == 0, "seed %u: an offer at turn %d", seed, g.turn);
+            if (g.day < CONTRACT_FIRST_DAY) CHECK(g.offer_count == 0, "seed %u: an offer on day %d", seed, g.day);
             if (g.offer_count <= before) continue;
             const Contract *o = &g.offers[g.offer_count - 1];
             seen++;

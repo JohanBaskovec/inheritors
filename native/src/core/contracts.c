@@ -43,7 +43,7 @@ int refresh_offers(Game *g) {
     for (int k = 0; k < g->contract_count; k++)
         if (house_open(g, g->contracts[k].house)) g->contracts[kept++] = g->contracts[k];
     g->contract_count = kept;
-    if (g->turn < CONTRACT_FIRST_TURN || g->offer_count >= CONTRACT_OFFERS) return 0;
+    if (g->day < CONTRACT_FIRST_DAY || g->offer_count >= CONTRACT_OFFERS) return 0;
     HouseEffects e;
     house_effects(g, g->player, &e);
     /* A quarter's chance, spread over its days. */

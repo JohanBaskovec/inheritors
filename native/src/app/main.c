@@ -462,7 +462,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         /* The head hears the Weave, and communes with it. */
         Game *g = a->game;
         if (player(g)->head >= 0) g->people[player(g)->head].traits |= 1u << TR_TOUCHED;
-        g->weave.communed_turn = -99;
+        g->weave.communed_day = NEVER_DAY;
         g->event_count = 0;
         do_commune(g);
         start(a);
@@ -484,15 +484,15 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         Game *g = a->game;
         g->event_count = 0;
         g->mystery.chapter = (int8_t)(mystery - 1);
-        g->mystery.since = (int16_t)(g->turn - 40);
-        if (mystery >= 3) g->turn = SDL_max(g->turn, MYSTERY_HEART_TURN);
-        if (mystery == 2) g->weave.communed_turn = (int16_t)g->turn;
+        g->mystery.since = g->day - MYSTERY_HEART_DAY;
+        if (mystery >= 3) g->mystery.heart_from = 0;
+        if (mystery == 2) g->weave.communed_day = g->day;
         if (mystery == 4) {
             g->mystery.heart = -1;
             g->mystery.chapter = 2;
             mystery_season(g, NULL);
             g->event_count = 0;
-            g->mystery.since = (int16_t)(g->turn - 40);
+            g->mystery.since = g->day - MYSTERY_HEART_DAY;
         }
         mystery_season(g, NULL);
         start(a);
@@ -500,9 +500,9 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     if (ending >= 1 && ending < ENDING_COUNT) {
         Game *g = a->game;
         g->event_count = 0;
-        g->turn = SDL_max(g->turn, MYSTERY_HEART_TURN);
+        g->mystery.heart_from = 0;
         g->mystery.chapter = 2;
-        g->mystery.since = (int16_t)(g->turn - 40);
+        g->mystery.since = g->day - MYSTERY_HEART_DAY;
         mystery_season(g, NULL);
         g->event_count = 0;
         apply_ending(g, ending);

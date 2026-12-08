@@ -60,7 +60,7 @@ int seats_of(const Game *g, int f) {
     int land = 0;
     for (int i = 0; i < world_size(&g->world); i++) land += g->world.tiles[i].owner == f;
     int n = 1 + imax(0, h->credits) / CREDITS_PER_SEAT + land / LAND_PER_SEAT + imax(0, h->influence) / INFLUENCE_PER_SEAT + halls_taken(g, f) -
-            (h->scandal > 0 ? SCANDAL_SEATS : 0);
+            (h->scandal_until > g->day ? SCANDAL_SEATS : 0);
     return imax(1, imin(SEAT_CAP, n));
 }
 
@@ -368,7 +368,6 @@ void politics_season(Game *g, SeasonReport *rep) {
         int paid = dividend * seats_of(g, f);
         h->credits += paid;
         if (paid && f == g->player) news(rep, "The council paid you %d credits from the trade tax.", paid);
-        if (h->scandal > 0) h->scandal--;
         h->influence = imin(INFLUENCE_MAX, h->influence + influence_income(g, f));
     }
     /* What happened between houses fades, a little each season. */

@@ -13,7 +13,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 19
+#define SAVE_VERSION 20
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -201,11 +201,11 @@ typedef struct {
     int influence;
     /* Sits on the federation's council. */
     bool member;
-    /* Seasons left of a scandal, which costs a council seat. */
-    int scandal;
+    /* The day a scandal, which costs a council seat, is forgotten. */
+    int scandal_until;
     Army army;
     /* When it last left the federation, or was turned away. */
-    int left_turn;
+    int left_day;
     /* Last season: colonists with no work, and whether buildings stood idle for want of crews. */
     int idle;
     bool short_handed;
@@ -253,9 +253,9 @@ typedef struct {
     int16_t post_arg; /* minister: a skill; director and governor: a tile; envoy and spy: a faction */
     int16_t wage;
     int8_t loyalty;
-    /* One of the colony's notables, and the turn they began looking for a place (-1: not looking). */
+    /* One of the colony's notables, and the day they began looking for a place (-1: not looking). */
     bool notable;
-    int16_t seeking;
+    int32_t seeking;
     /* Spores breathed, 0 to 100: at 100 they become Touched. */
     float exposure;
 } Person;
@@ -402,9 +402,9 @@ typedef struct {
     int8_t a, b;
     int8_t workers;
     int id;
-    int16_t since;
-    /* The turn it runs out, or -1: until broken. */
-    int16_t until;
+    int32_t since;
+    /* The day it runs out, or -1: until broken. */
+    int32_t until;
 } Deal;
 
 /* What one house puts to another. */
@@ -457,7 +457,8 @@ typedef struct {
     bool trade, allied, guarded;
     /* Vael working for you. */
     int hired;
-    int16_t gift_turn, raid_turn;
+    /* The day plus one of your last gift and of its last raid (0: never). */
+    int32_t gift_day, raid_day;
 } Clan;
 
 /* The Weave: the planet's one living mind. It regards every house apart,
@@ -466,14 +467,14 @@ typedef struct {
     /* How it regards each house, -100 to 100; and the harm each has done it. */
     double regard[FACTION_MAX];
     double memory[FACTION_MAX];
-    /* The turn a house's pact with it runs out (0: none). */
-    int16_t pact_until[FACTION_MAX];
+    /* The day a house's pact with it runs out (0: none). */
+    int32_t pact_until[FACTION_MAX];
     /* The computer's houses: how far the spores have changed their people, 0 to 100. */
     double touched[FACTION_MAX];
     int initial_forests;
     /* Your regard's change last season. */
     double last_change;
-    int16_t communed_turn, called_turn;
+    int32_t communed_day, called_day;
     /* What it spends on its turn. */
     int biomass, spores;
     /* Your colony: spores breathed (0 to 100), colonists Touched, and masks. */
@@ -491,8 +492,8 @@ typedef struct {
     /* What it will ask, set when the heart is found. */
     int8_t path;
     int8_t ending;
-    /* The turn the chapter began; the turn of the ending. */
-    int16_t since, ending_turn;
+    /* The day the chapter began; the day of the ending (-1: none); the first day the heart can be found. */
+    int32_t since, ending_day, heart_from;
     /* The hex of its heart, or -1. */
     int16_t heart;
 } Mystery;
@@ -568,18 +569,18 @@ typedef struct {
 
     War wars[WAR_MAX];
     int next_war_id;
-    /* Turn a truce between two factions lasts until. */
-    int16_t truce[FACTION_MAX][FACTION_MAX];
+    /* The day a truce between two factions lasts until. */
+    int32_t truce[FACTION_MAX][FACTION_MAX];
     /* Houses (bit per faction) you hold a claim on, and that hold one on you. */
     uint8_t claims, grievances;
 
     Deal deals[DEAL_MAX];
     int next_deal_id;
-    /* Your last offer to each house: the turn plus one (0: never), and how it was answered. */
-    int16_t offered[FACTION_MAX];
+    /* Your last offer to each house: the day plus one (0: never), and how it was answered. */
+    int32_t offered[FACTION_MAX];
     char offer_answer[FACTION_MAX][NEWS_LEN];
-    /* The turn plus one you last plotted against each house (0: never). */
-    int16_t schemed[FACTION_MAX];
+    /* The day plus one you last plotted against each house (0: never). */
+    int32_t schemed[FACTION_MAX];
     Clan clans[CLAN_MAX];
     int clan_count;
     Weave weave;
@@ -610,6 +611,9 @@ void place_deposits(World *w, const int *avoid, int avoid_count);
 double game_rand(Game *g);
 
 static inline Faction *player(Game *g) { return &g->factions[g->player]; }
+/* A stamp kept as the day plus one (0: never): whether it was set within the last `wait` days, and the day the wait ends. */
+static inline bool within(const Game *g, int32_t stamp, int wait) { return stamp && g->day - (stamp - 1) < wait; }
+static inline int wait_ends(int32_t stamp, int wait) { return stamp - 1 + wait; }
 static inline const Faction *player_c(const Game *g) { return &g->factions[g->player]; }
 
 /* --- The calendar ---------------------------------------------------------------
@@ -618,6 +622,8 @@ static inline const Faction *player_c(const Game *g) { return &g->factions[g->pl
  * every three months does so on the first of January, April, July and October,
  * and g->turn counts those quarters. */
 #define DAYS_PER_YEAR 365
+/* A day long before the landing: for "never" in fields kept as days. */
+#define NEVER_DAY (-100000)
 typedef struct {
     int year, month, mday; /* year from 1, month 0-11, day of the month from 1 */
 } Date;
@@ -629,6 +635,8 @@ void date_text(int day, char *out, size_t n);
 int quarter_day(int turn);
 /* "January to March, year 3" */
 void quarter_text(int turn, char *out, size_t n);
+/* A span of days in words: "40 days", "6 months", "2 years". */
+void span_text(int days, char *out, size_t n);
 static inline int year_of(int turn) { return turn / 4 + 1; }
 
 /* --- Land, sight and surveys -------------------------------------------------- */

@@ -51,7 +51,7 @@ void new_weave(Game *g) {
     Weave *w = &g->weave;
     memset(w, 0, sizeof *w);
     w->initial_forests = forest_count(g);
-    w->communed_turn = w->called_turn = -99;
+    w->communed_day = w->called_day = NEVER_DAY;
     /* It starts warmer toward houses whose heads believe in stewardship. */
     for (int f = 0; f < g->faction_count; f++)
         if (ai_house(g, f) && agenda_of(g, f) == AG_STEWARDS) w->regard[f] = WEAVE_STEWARD_START;
@@ -76,7 +76,7 @@ void shift_weave(Game *g, int f, double amount) {
     if (amount < 0) g->weave.memory[f] -= amount;
 }
 
-bool weave_pact(const Game *g, int f) { return f >= 0 && f < FACTION_MAX && g->weave.pact_until[f] > g->turn; }
+bool weave_pact(const Game *g, int f) { return f >= 0 && f < FACTION_MAX && g->weave.pact_until[f] > g->day; }
 
 const char *weave_mood(double r) {
     if (r <= -60) return "furious";
@@ -146,7 +146,7 @@ int organs(const Game *g, int kind, int *out) {
     return n;
 }
 
-int organ_cap(const Game *g) { return imin(WEAVE_ORGANS_MAX, WEAVE_ORGANS_BASE + g->turn / 4 / WEAVE_ORGANS_EVERY); }
+int organ_cap(const Game *g) { return imin(WEAVE_ORGANS_MAX, WEAVE_ORGANS_BASE + g->day / DAYS_PER_YEAR / WEAVE_ORGANS_EVERY); }
 
 static bool near_holding(const Game *g, int i, int f, int r) {
     for (int h = 0; h < tiles(g); h++)
@@ -317,7 +317,7 @@ static void spore_season(Game *g, SeasonReport *rep) {
 const char *can_commune(const Game *g) {
     if (weave_dead(g)) return "The Weave is silent";
     if (touched_voice(g) < 0) return "Needs a Touched member of the family";
-    if (g->turn - g->weave.communed_turn < SPORES_COMMUNE_EVERY) return "The Weave thinks slowly: once a year";
+    if (g->day - g->weave.communed_day < SPORES_COMMUNE_EVERY) return "The Weave thinks slowly: once a year";
     for (int k = 0; k < g->event_count; k++)
         if (g->events[k].def == EV_COMMUNE) return "A communion is already under way";
     if (g->event_count >= EVENT_QUEUE) return "Too many matters are waiting";
@@ -343,7 +343,7 @@ static void communion_card(Game *g, const char *opening) {
     if (!e) return;
     Weave *w = &g->weave;
     int you = g->player;
-    w->communed_turn = (int16_t)g->turn;
+    w->communed_day = g->day;
     double r = weave_regard(g, you);
     snprintf(e->title, sizeof e->title, "Communion");
     const char *memory = w->memory[you] < 20 ? "barely knows your house" : w->memory[you] < 80 ? "remembers every cut your house has made" : "remembers your house as a fire that walks";
@@ -352,8 +352,8 @@ static void communion_card(Game *g, const char *opening) {
     if (!weave_pact(g, you)) {
         Choice *c = add_choice(e, "Swear the pact of the green");
         add_effect(c, (Effect){.kind = EF_WEAVE, .amount = SPORES_PACT_GAIN});
-        add_effect(c, (Effect){.kind = EF_PACT, .amount = SPORES_PACT_SEASONS});
-        snprintf(c->note, sizeof c->note, "Promise not to clear or burn its forest for %d quarters; breaking it costs %d regard", SPORES_PACT_SEASONS, SPORES_PACT_BREAK);
+        add_effect(c, (Effect){.kind = EF_PACT, .amount = SPORES_PACT_DAYS});
+        snprintf(c->note, sizeof c->note, "Promise not to clear or burn its forest for %d years; breaking it costs %d regard", SPORES_PACT_DAYS / DAYS_PER_YEAR, SPORES_PACT_BREAK);
     }
     static int edge[MAP_MAX_TILES];
     int n = edge_buildings(g, you, edge);
@@ -460,7 +460,7 @@ static void offerings(Game *g, SeasonReport *rep) {
 static void pacts(Game *g, SeasonReport *rep) {
     Weave *w = &g->weave;
     for (int f = 0; f < g->faction_count; f++) {
-        if (!is_house(g, f) || !w->pact_until[f] || w->pact_until[f] > g->turn) continue;
+        if (!is_house(g, f) || !w->pact_until[f] || w->pact_until[f] > g->day) continue;
         w->pact_until[f] = 0;
         if (f == g->player) news(rep, "Your pact with the Weave has run out.");
         else news(rep, "The pact between the Weave and %s has run out.", g->factions[f].name);
@@ -476,7 +476,7 @@ static void pacts(Game *g, SeasonReport *rep) {
         bool willing = agenda_of(g, f) == AG_STEWARDS || w->touched[f] >= 30 || r >= 70;
         if (r < WEAVE_PACT_AT || !willing || w->spores < WEAVE_PACT_COST) continue;
         w->spores -= WEAVE_PACT_COST;
-        w->pact_until[f] = (int16_t)(g->turn + WEAVE_PACT_YEARS * 4);
+        w->pact_until[f] = g->day + WEAVE_PACT_DAYS;
         news(rep, "%s has sworn a pact with the Weave: it will not cut the forest, and the forest feeds it.", h->name);
         add_chronicle(g, "%s swore a pact with the Weave.", h->name);
     }
@@ -486,12 +486,12 @@ static void pacts(Game *g, SeasonReport *rep) {
 static void call_you(Game *g) {
     Weave *w = &g->weave;
     int you = g->player;
-    if (g->turn - w->called_turn < WEAVE_CALL_EVERY || can_commune(g)) return;
+    if (g->day - w->called_day < WEAVE_CALL_EVERY || can_commune(g)) return;
     double r = weave_regard(g, you);
     bool warm = r >= WEAVE_FRIENDLY_AT && !weave_pact(g, you);
     bool angry = r <= WEAVE_HOSTILE_AT && edge_buildings(g, you, NULL) > 0;
     if (!warm && !angry) return;
-    w->called_turn = (int16_t)g->turn;
+    w->called_day = g->day;
     communion_card(g, warm ? "The Weave reaches for your house: it wants something from you, and has something to give."
                            : "The Weave reaches for your house in anger. It wants your buildings gone from its edge.");
 }

@@ -24,7 +24,7 @@ static void test_start(void) {
     int before = seats_of(&g, 0);
     g.factions[0].credits += 2 * CREDITS_PER_SEAT;
     CHECK(seats_of(&g, 0) == before + 2, "wealth buys seats");
-    g.factions[0].scandal = 2;
+    g.factions[0].scandal_until = g.day + 2;
     CHECK(seats_of(&g, 0) == before + 1, "a scandal costs one");
     g.factions[0].credits = 1 << 20;
     CHECK(seats_of(&g, 0) == SEAT_CAP, "capped");

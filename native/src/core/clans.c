@@ -240,7 +240,7 @@ void new_clans(Game *g) {
         memset(k, 0, sizeof *k);
         k->used = true;
         k->village = (int16_t)village;
-        k->gift_turn = k->raid_turn = -99;
+        k->gift_day = k->raid_day = 0;
         int head = clan_family(g, c, random_way(g));
         k->head = (int16_t)head;
         int name = rand_int(g, nn);
@@ -425,7 +425,7 @@ static void clan_life(Game *g, int c, SeasonReport *rep) {
         if (known) news(rep, "%s drove %s from their village after one raid too many.", h->name, k->name);
         return;
     }
-    if (k->raid_turn == g->turn) return;
+    if (within(g, k->raid_day, CLAN_RAID_WAIT)) return;
     /* Raids: on a house it doesn't like, the weakest within reach. */
     double temper = clan_aggression(g, c);
     int target = -1;
@@ -444,7 +444,7 @@ static void clan_life(Game *g, int c, SeasonReport *rep) {
         if (guard < weakest) weakest = guard, target = f;
     }
     if (target < 0) return;
-    k->raid_turn = (int16_t)g->turn;
+    k->raid_day = g->day + 1;
     bool yours = target == you;
     if (weakest >= clan_warriors(g, c) * CLAN_RAID_REPEL) {
         k->people = imax(4, k->people - 1);
@@ -534,7 +534,7 @@ static void house_mood(Game *g, int belief, int amount) {
 
 const char *can_clan_gift(const Game *g, int c) {
     if (!clan_alive(g, c)) return "That clan is gone";
-    if (g->clans[c].gift_turn == g->turn) return "Already sent a gift this quarter";
+    if (within(g, g->clans[c].gift_day, CLAN_GIFT_WAIT)) return "One gift to a clan in three months";
     if (player_c(g)->credits < CLAN_GIFT_COST) return say("Costs %d credits, you have %d", CLAN_GIFT_COST, player_c(g)->credits);
     return NULL;
 }
@@ -543,7 +543,7 @@ const char *do_clan_gift(Game *g, int c) {
     const char *why = can_clan_gift(g, c);
     if (why) return why;
     player(g)->credits -= CLAN_GIFT_COST;
-    g->clans[c].gift_turn = (int16_t)g->turn;
+    g->clans[c].gift_day = g->day + 1;
     shift_clan(g, c, g->player, CLAN_GIFT_OPINION);
     return NULL;
 }

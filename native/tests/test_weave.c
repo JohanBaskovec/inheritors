@@ -44,7 +44,7 @@ static int edge_plains(void) {
 static void quiet(void) {
     /* Keep the season's other moving parts still. */
     for (int f = 0; f < g.faction_count; f++) g.factions[f].last_pollution = 0;
-    g.turn = 1;
+    g.turn = 1, g.day = quarter_day(g.turn);
 }
 
 static void explore_all(void) {
@@ -96,7 +96,7 @@ static void test_harm(void) {
     int other = you == 0 ? 1 : 0;
     g.weave.regard[other] = 60;
     g.factions[other].last_pollution = 0;
-    g.weave.pact_until[other] = (int16_t)(g.turn + 8);
+    g.weave.pact_until[other] = g.day + 730;
     for (int k = 0; k < g.world.width * g.world.height; k++)
         if (g.world.tiles[k].owner == other && g.world.tiles[k].building && at_forest_edge(&g, k)) g.world.tiles[k].building = B_HARVESTER;
     season();
@@ -135,7 +135,7 @@ static void test_clearing(void) {
     CHECK(weave_regard(&g, you) == before - 2 * WEAVE_CLEAR_HARM, "twice the harm");
     /* Clearing breaks a pact. */
     g.weave.regard[you] = 50;
-    g.weave.pact_until[you] = (int16_t)(g.turn + 8);
+    g.weave.pact_until[you] = g.day + 730;
     i = open_forest();
     do_clear(&g, i, false);
     CHECK(!weave_pact(&g, you) && weave_regard(&g, you) == 50 - SPORES_PACT_BREAK - WEAVE_CLEAR_HARM, "the pact broken: %.1f", weave_regard(&g, you));
@@ -243,7 +243,7 @@ static void test_communion(void) {
     CHECK(can_commune(&g) != NULL, "nobody hears it");
     int k = player(&g)->head;
     g.people[k].traits |= 1u << TR_TOUCHED;
-    g.turn = 8;
+    g.turn = 8, g.day = quarter_day(g.turn);
     CHECK(can_commune(&g) == NULL, "%s", can_commune(&g));
     CHECK(do_commune(&g) == NULL && g.event_count == 1 && g.events[0].def == EV_COMMUNE, "a communion");
     CHECK(can_commune(&g) != NULL, "once a year");
@@ -257,9 +257,9 @@ static void test_communion(void) {
     }
     CHECK(gifts >= 0 && choice_blocked(&g, gifts) != NULL, "no gifts yet");
     CHECK(pact >= 0 && resolve_event(&g, pact) == NULL, "the pact");
-    CHECK(weave_pact(&g, you) && g.weave.pact_until[you] == g.turn + SPORES_PACT_SEASONS && weave_regard(&g, you) == SPORES_PACT_GAIN, "sworn");
+    CHECK(weave_pact(&g, you) && g.weave.pact_until[you] == g.day + SPORES_PACT_DAYS && weave_regard(&g, you) == SPORES_PACT_GAIN, "sworn");
     /* A warm Weave calls you once a year when you have a voice. */
-    g.turn = 16;
+    g.turn = 16, g.day = quarter_day(g.turn);
     g.weave.regard[you] = 40;
     g.weave.pact_until[you] = 0;
     g.factions[you].last_pollution = 0;
@@ -275,7 +275,7 @@ static void test_year(void) {
     int you = g.player;
     Faction *me = player(&g);
     /* It grows organs with its biomass. */
-    g.turn = 16;
+    g.turn = 16, g.day = quarter_day(g.turn);
     g.weave.biomass = 500;
     season();
     CHECK(organs(&g, B_NONE, NULL) >= 2 && organs(&g, B_NONE, NULL) <= organ_cap(&g), "organs: %d of %d", organs(&g, B_NONE, NULL), organ_cap(&g));
@@ -289,7 +289,7 @@ static void test_year(void) {
     set_units(&g, you, -1, 0);
     int lost = 0, storms = 0;
     for (int y = 0; y < 8 && !lost; y++) {
-        g.turn = 20 + y * 4;
+        g.turn = 20 + y * 4, g.day = quarter_day(g.turn);
         g.weave.regard[you] = -80;
         for (int f = 0; f < g.faction_count; f++)
             if (f != you) g.weave.regard[f] = 0;
@@ -306,7 +306,7 @@ static void test_year(void) {
     /* It whispers to houses it likes, and they swear pacts. */
     game_new(&g, 8);
     int other = you == 0 ? 1 : 0;
-    g.turn = 16;
+    g.turn = 16, g.day = quarter_day(g.turn);
     g.weave.regard[other] = 80;
     g.weave.spores = 30;
     int credits = g.factions[other].credits;
@@ -328,7 +328,7 @@ static void test_house_cuts(void) {
             }
         explore_all();
         for (int s = 1; s < 40; s++) {
-            g.turn = s * 4 + 1;
+            g.turn = s * 4 + 1, g.day = quarter_day(g.turn);
             for (int f = 0; f < g.faction_count; f++)
                 if (f != g.player) g.weave.regard[f] = -70;
             season();

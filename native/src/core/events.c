@@ -211,7 +211,7 @@ static void make_smear(Game *g, PendingEvent *e) {
     add_effect(ignore, (Effect){.kind = EF_MOOD, .amount = -8});
     Choice *back = add_choice(e, "Pay them back in kind");
     add_effect(back, (Effect){.kind = EF_INFLUENCE, .amount = -8});
-    add_effect(back, (Effect){.kind = EF_RIVAL, .who = (int16_t)f, .what = RIVAL_SCANDAL, .amount = RUMOUR_SEASONS});
+    add_effect(back, (Effect){.kind = EF_RIVAL, .who = (int16_t)f, .what = RIVAL_SCANDAL, .amount = RUMOUR_DAYS});
     add_effect(back, (Effect){.kind = EF_OPINION, .who = (int16_t)f, .amount = -10});
 }
 
@@ -600,7 +600,8 @@ static int pick_strike(Game *g) { return count_buildings(g, B_MINE) >= 2 && play
 static int pick_festival(Game *g) {
     int stock[RES_COUNT];
     total_stock(g, g->player, stock);
-    return stock[RES_FOOD] >= 20 && g->turn % 4 == 2 ? ANYONE : CANNOT; /* after the summer harvest */
+    Date d = date_of(g->day);
+    return stock[RES_FOOD] >= 20 && d.month >= 6 && d.month <= 8 ? ANYONE : CANNOT; /* after the summer harvest */
 }
 
 static int pick_prodigy(Game *g) {
@@ -610,7 +611,7 @@ static int pick_prodigy(Game *g) {
     return pick_from(g, kids, n);
 }
 
-static int pick_inventor(Game *g) { return g->turn > 8 && count_buildings(g, B_SMELTER) > 0 ? ANYONE : CANNOT; }
+static int pick_inventor(Game *g) { return g->day > 2 * DAYS_PER_YEAR && count_buildings(g, B_SMELTER) > 0 ? ANYONE : CANNOT; }
 
 static int pick_ancestor(Game *g) {
     int minds[PEOPLE_MAX], n = 0;
@@ -880,15 +881,15 @@ void describe_effect(const Game *g, const PendingEvent *e, const Effect *x, char
     case EF_DEAL: {
         const char *h = g->factions[x->who].name;
         switch (x->what) {
-        case OFFER_TRADE: snprintf(out, n, "Trade with %s: +%d credits a quarter for %d years", h, TRADE_INCOME, TRADE_SEASONS / 4); break;
+        case OFFER_TRADE: snprintf(out, n, "Trade with %s: +%d credits a quarter for %d years", h, TRADE_INCOME, TRADE_DAYS / DAYS_PER_YEAR); break;
         case OFFER_ALLIANCE: snprintf(out, n, "Allied with %s", h); break;
         case OFFER_PROTECTION:
             if (x->amount) snprintf(out, n, "Protected by %s: " MINUS "%d credits a quarter", h, PROTECTION_TRIBUTE);
             else snprintf(out, n, "You protect %s: +%d credits a quarter", h, PROTECTION_TRIBUTE);
             break;
         case OFFER_WORKERS:
-            if (x->amount) snprintf(out, n, "+%d workers for %d quarters, " MINUS "%d credits a quarter", LENT_WORKERS, LENT_SEASONS, LENT_WORKERS * WORKER_PAY);
-            else snprintf(out, n, MINUS "%d colonists for %d quarters, +%d credits a quarter", LENT_WORKERS, LENT_SEASONS, LENT_WORKERS * WORKER_PAY);
+            if (x->amount) snprintf(out, n, "+%d workers for %d years, " MINUS "%d credits a quarter", LENT_WORKERS, LENT_DAYS / DAYS_PER_YEAR, LENT_WORKERS * WORKER_PAY);
+            else snprintf(out, n, MINUS "%d colonists for %d years, +%d credits a quarter", LENT_WORKERS, LENT_DAYS / DAYS_PER_YEAR, LENT_WORKERS * WORKER_PAY);
             break;
         default: break;
         }
@@ -1138,7 +1139,7 @@ static void apply(Game *g, PendingEvent *e, const Choice *ch) {
         case EF_RIVAL: {
             Faction *h = &g->factions[x->who];
             if (h->gone) break;
-            if (x->what == RIVAL_SCANDAL) h->scandal = imax(h->scandal, x->amount);
+            if (x->what == RIVAL_SCANDAL) h->scandal_until = imax(h->scandal_until, g->day + x->amount);
             else if (x->what == RIVAL_WEALTH) h->credits = imax(0, h->credits + x->amount);
             else if (x->what == RIVAL_TROOPS) kill_units(g, x->who, UNIT_TROOP, (int)js_round(units_of(g, x->who, UNIT_TROOP) * x->amount / 100.0), h->capital);
             else if (h->head >= 0 && alive(&g->people[h->head])) {
@@ -1191,7 +1192,7 @@ static void apply(Game *g, PendingEvent *e, const Choice *ch) {
             }
             break;
         case EF_PACT:
-            g->weave.pact_until[g->player] = (int16_t)(g->turn + x->amount);
+            g->weave.pact_until[g->player] = g->day + x->amount;
             add_chronicle(g, "Your house swore the pact of the green with the Weave.");
             break;
         case EF_SPORES:

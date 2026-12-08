@@ -248,7 +248,7 @@ static Deal *add_deal(Game *g, int kind, int a, int b, int until, int workers) {
         Deal *d = &g->deals[k];
         if (d->on) continue;
         *d = (Deal){.on = true, .kind = (uint8_t)kind, .a = (int8_t)a, .b = (int8_t)b, .workers = (int8_t)workers, .id = ++g->next_deal_id,
-                    .since = (int16_t)g->turn, .until = (int16_t)until};
+                    .since = g->day, .until = until};
         return d;
     }
     return NULL;
@@ -266,15 +266,15 @@ void make_deal(Game *g, int from, int to, const Offer *o, char *line, int n) {
         snprintf(line, n, "%s sent %s a gift of %d credits.", name_of(g, from, true), name_of(g, to, false), o->credits);
         break;
     case OFFER_TRADE:
-        add_deal(g, DEAL_TRADE, from, to, g->turn + TRADE_SEASONS, 0);
-        snprintf(line, n, "%s and %s began to trade, for %d years.", name_of(g, from, true), name_of(g, to, false), TRADE_SEASONS / 4);
+        add_deal(g, DEAL_TRADE, from, to, g->day + TRADE_DAYS, 0);
+        snprintf(line, n, "%s and %s began to trade, for %d years.", name_of(g, from, true), name_of(g, to, false), TRADE_DAYS / DAYS_PER_YEAR);
         break;
     case OFFER_WORKERS: {
         int lender = o->give ? from : to, borrower = o->give ? to : from;
-        if (!add_deal(g, DEAL_WORKERS, lender, borrower, g->turn + LENT_SEASONS, LENT_WORKERS)) break;
+        if (!add_deal(g, DEAL_WORKERS, lender, borrower, g->day + LENT_DAYS, LENT_WORKERS)) break;
         g->factions[lender].population -= LENT_WORKERS;
         g->factions[borrower].population += LENT_WORKERS;
-        snprintf(line, n, "%s lent %s %d workers for %d quarters.", name_of(g, lender, true), name_of(g, borrower, false), LENT_WORKERS, LENT_SEASONS);
+        snprintf(line, n, "%s lent %s %d workers for %d years.", name_of(g, lender, true), name_of(g, borrower, false), LENT_WORKERS, LENT_DAYS / DAYS_PER_YEAR);
         break;
     }
     case OFFER_ALLIANCE:
@@ -322,7 +322,13 @@ void end_deal(Game *g, int id) {
 
 const char *can_offer(const Game *g, int to, const Offer *o) {
     if (to < 0 || to >= g->faction_count) return "No such house";
-    if (g->offered[to] == g->turn + 1) return "You have already put an offer to them this quarter";
+    if (within(g, g->offered[to], OFFER_WAIT_DAYS)) {
+        static char why[112];
+        char when[40];
+        date_text(wait_ends(g->offered[to], OFFER_WAIT_DAYS), when, sizeof when);
+        snprintf(why, sizeof why, "One offer to a house in three months: the next from %s", when);
+        return why;
+    }
     return offer_block(g, g->player, to, o);
 }
 
@@ -337,7 +343,7 @@ const char *do_offer(Game *g, int to, const Offer *o) {
     } else {
         snprintf(g->offer_answer[to], NEWS_LEN, "They refused: %s.", why);
     }
-    g->offered[to] = (int16_t)(g->turn + 1);
+    g->offered[to] = g->day + 1;
     return NULL;
 }
 
@@ -363,7 +369,11 @@ const char *do_cancel_deal(Game *g, int id) {
 void deal_line(const Game *g, const Deal *d, int f, char *out, int n) {
     const char *o = g->factions[other(d, f)].name;
     char left[48] = "";
-    if (d->until >= 0) snprintf(left, sizeof left, ", %d quarter%s left", d->until - g->turn, d->until - g->turn == 1 ? "" : "s");
+    if (d->until >= 0) {
+        char span[32];
+        span_text(d->until - g->day, span, sizeof span);
+        snprintf(left, sizeof left, ", %s left", span);
+    }
     switch (d->kind) {
     case DEAL_TRADE: snprintf(out, n, "Trading with %s: +%d credits a quarter%s", o, TRADE_INCOME, left); break;
     case DEAL_WORKERS:
@@ -513,7 +523,7 @@ void offer_card(Game *g, int from, const Offer *o) {
     snprintf(e->title, sizeof e->title, "An offer from %s", f->name);
     switch (o->kind) {
     case OFFER_TRADE:
-        snprintf(e->text, sizeof e->text, "%s proposes a trade agreement: %d credits a quarter to each house for %d years.", f->name, TRADE_INCOME, TRADE_SEASONS / 4);
+        snprintf(e->text, sizeof e->text, "%s proposes a trade agreement: %d credits a quarter to each house for %d years.", f->name, TRADE_INCOME, TRADE_DAYS / DAYS_PER_YEAR);
         break;
     case OFFER_ALLIANCE:
         snprintf(e->text, sizeof e->text, "%s proposes an alliance: each house defends the other when attacked, and may call the other to its wars.", f->name);
@@ -524,9 +534,9 @@ void offer_card(Game *g, int from, const Offer *o) {
         break;
     case OFFER_WORKERS:
         if (o->give)
-            snprintf(e->text, sizeof e->text, "%s offers to lend you %d workers for %d quarters, at %d credits each a quarter.", f->name, LENT_WORKERS, LENT_SEASONS, WORKER_PAY);
+            snprintf(e->text, sizeof e->text, "%s offers to lend you %d workers for %d years, at %d credits each a quarter.", f->name, LENT_WORKERS, LENT_DAYS / DAYS_PER_YEAR, WORKER_PAY);
         else
-            snprintf(e->text, sizeof e->text, "%s asks to borrow %d of your colonists for %d quarters, paying %d credits each a quarter.", f->name, LENT_WORKERS, LENT_SEASONS,
+            snprintf(e->text, sizeof e->text, "%s asks to borrow %d of your colonists for %d years, paying %d credits each a quarter.", f->name, LENT_WORKERS, LENT_DAYS / DAYS_PER_YEAR,
                      WORKER_PAY);
         break;
     default: snprintf(e->text, sizeof e->text, "%s makes an offer.", f->name); break;
@@ -641,7 +651,7 @@ void diplomacy_season(Game *g, SeasonReport *rep) {
             shift_opinion(g, d->a, d->b, PACT_OPINION);
             shift_opinion(g, d->b, d->a, PACT_OPINION);
         }
-        if (d->until >= 0 && g->turn >= d->until) {
+        if (d->until >= 0 && g->day >= d->until) {
             int kind = d->kind, o = other(d, g->player);
             end_deal(g, d->id);
             if (yours) {

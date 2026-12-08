@@ -58,13 +58,13 @@ static void test_schemes_run(void) {
     CHECK(can_scheme(&g, SCHEME_RUMOURS, 2) == NULL, "another house is fair game");
 
     /* Rumours that work unseen: a scandal. */
-    g.turn++;
+    g.day = quarter_day(++g.turn);
     before = opinion_of(&g, f, 0);
     CHECK(run(SCHEME_RUMOURS, f, true, false) == NULL, "rumours");
-    CHECK(g.factions[f].scandal == RUMOUR_SEASONS && opinion_of(&g, f, 0) == before, "a scandal, and no one the wiser");
+    CHECK(g.factions[f].scandal_until == g.day + RUMOUR_DAYS && opinion_of(&g, f, 0) == before, "a scandal, and no one the wiser");
 
     /* Sabotage that fails and is found out: they are angry and hold a claim on you. */
-    g.turn++;
+    g.day = quarter_day(++g.turn);
     g.factions[f].credits = 1000;
     set_units(&g, f, -1, 20);
     before = opinion_of(&g, f, 0);
@@ -74,25 +74,25 @@ static void test_schemes_run(void) {
     CHECK(opinion_of(&g, f, 0) < before && opinion_of(&g, 2, 0) < other, "found out: %d -> %d", before, opinion_of(&g, f, 0));
     CHECK(g.grievances >> f & 1, "they hold a claim on you");
     /* Sabotage that works. */
-    g.turn++;
+    g.day = quarter_day(++g.turn);
     CHECK(run(SCHEME_SABOTAGE, f, true, false) == NULL, "sabotage again");
     CHECK(g.factions[f].credits == 1000 - SABOTAGE_WEALTH && units_of(&g, f, UNIT_TROOP) == 15, "wrecked: %d credits, %d troops", g.factions[f].credits,
           units_of(&g, f, UNIT_TROOP));
 
     /* An accident: the heir takes over. */
-    g.turn++;
+    g.day = quarter_day(++g.turn);
     int head = g.factions[f].head;
     CHECK(run(SCHEME_ACCIDENT, f, true, false) == NULL, "an accident");
     CHECK(!alive(&g.people[head]) && g.factions[f].head != head && g.factions[f].head >= 0, "a new head");
 
     /* Called off: nothing happens, but the season's plot is spent. */
-    g.turn++;
+    g.day = quarter_day(++g.turn);
     credits = player(&g)->credits;
     g.event_count = 0;
     CHECK(do_scheme(&g, SCHEME_SABOTAGE, 2) == NULL && resolve_event(&g, 1) == NULL, "called off");
     CHECK(player(&g)->credits == credits && can_scheme(&g, SCHEME_RUMOURS, 2) != NULL, "nothing paid, nothing more this season");
     /* You can't plot what you can't pay for. */
-    g.turn++;
+    g.day = quarter_day(++g.turn);
     player(&g)->credits = 0;
     CHECK(can_scheme(&g, SCHEME_ACCIDENT, 2) != NULL, "too poor");
 }
@@ -120,7 +120,7 @@ static void test_house_cards(void) {
     /* Paying back a smear: a scandal for them. */
     queue_event(&g, EV_SMEAR, f);
     player(&g)->influence = 20;
-    CHECK(resolve_event(&g, 2) == NULL && g.factions[f].scandal == RUMOUR_SEASONS, "a scandal");
+    CHECK(resolve_event(&g, 2) == NULL && g.factions[f].scandal_until == g.day + RUMOUR_DAYS, "a scandal");
     /* A gift returned honours them. */
     int before = opinion_of(&g, 1, 0);
     queue_event(&g, EV_GIFT, 1);

@@ -254,7 +254,7 @@ void release_post(Game *g, int who) {
     c->employer = -1;
     c->wage = 0;
     c->loyalty = 0;
-    if (!family && alive(c) && c->household < 0) c->seeking = (int16_t)g->turn;
+    if (!family && alive(c) && c->household < 0) c->seeking = g->day;
 }
 
 const char *do_appoint(Game *g, int who, Post p) {
@@ -663,7 +663,7 @@ static void forgotten(const Game *g, uint8_t *free_slot) {
 void refresh_seekers(Game *g) {
     int list[PEOPLE_MAX], n = seekers(g, list);
     for (int k = 0; k < n; k++)
-        if (g->turn - g->people[list[k]].seeking >= SEEKER_SEASONS) g->people[list[k]].seeking = -1;
+        if (g->day - g->people[list[k]].seeking >= SEEKER_DAYS) g->people[list[k]].seeking = -1;
     n = seekers(g, list);
     if (n >= SEEKERS) return;
     uint8_t free_slot[PEOPLE_MAX];
@@ -672,7 +672,7 @@ void refresh_seekers(Game *g) {
     for (; n < SEEKERS; n++) {
         Person c;
         make_notable(g, SEEKER_AGE_MIN + (int)floor(game_rand(g) * (SEEKER_AGE_MAX - SEEKER_AGE_MIN + 1)), &c);
-        c.seeking = (int16_t)g->turn;
+        c.seeking = g->day;
         while (slot < count && !free_slot[slot]) slot++;
         if (slot < count) g->people[slot++] = c;
         else if (add_person(g, &c) < 0) return;

@@ -49,11 +49,11 @@ static void test_gifts_and_trade(void) {
     CHECK(strstr(g.offer_answer[to], "agreed") != NULL, "answered: %s", g.offer_answer[to]);
     Offer trade = {.kind = OFFER_TRADE};
     CHECK(can_offer(&g, to, &trade) != NULL, "one offer a season");
-    g.turn++;
+    g.day = quarter_day(++g.turn);
     g.opinion[to][0] = 50;
     CHECK(do_offer(&g, to, &trade) == NULL && deal_between(&g, 0, to, DEAL_TRADE), "trading now");
     CHECK(can_offer(&g, to, &trade) != NULL, "not twice");
-    g.turn++;
+    g.day = quarter_day(++g.turn);
     CHECK(offer_block(&g, 0, to, &trade) != NULL, "already trading");
     credits = player(&g)->credits;
     SeasonReport rep;
@@ -61,10 +61,10 @@ static void test_gifts_and_trade(void) {
     diplomacy_season(&g, &rep);
     CHECK(player(&g)->credits >= credits + TRADE_INCOME, "trade pays");
     /* It runs its course. */
-    for (int t = 0; t < TRADE_SEASONS + 1; t++) g.turn++, diplomacy_season(&g, &rep);
+    for (int t = 0; t < TRADE_DAYS / 91 + 2; t++) g.day = quarter_day(++g.turn), diplomacy_season(&g, &rep);
     CHECK(!deal_between(&g, 0, to, DEAL_TRADE), "the agreement ran out");
     /* A cold house refuses. */
-    g.turn++;
+    g.day = quarter_day(++g.turn);
     g.opinion[2][0] = -100;
     CHECK(do_offer(&g, 2, &trade) == NULL && !deal_between(&g, 0, 2, DEAL_TRADE), "refused");
     CHECK(strstr(g.offer_answer[2], "refused") != NULL, "they say why: %s", g.offer_answer[2]);
@@ -85,7 +85,7 @@ static void test_workers(void) {
     int credits = player(&g)->credits;
     SeasonReport rep;
     memset(&rep, 0, sizeof rep);
-    g.turn++;
+    g.day = quarter_day(++g.turn);
     diplomacy_season(&g, &rep);
     CHECK(player(&g)->credits >= credits + LENT_WORKERS * WORKER_PAY, "they pay for them");
     const Deal *d = deal_between(&g, 0, to, DEAL_WORKERS);
@@ -93,7 +93,7 @@ static void test_workers(void) {
     if (d) CHECK(do_cancel_deal(&g, d->id) == NULL, "ended");
     CHECK(player(&g)->population == mine, "the workers came home");
     /* A house with hands enough won't borrow. */
-    g.turn++;
+    g.day = quarter_day(++g.turn);
     g.factions[2].short_handed = false;
     g.opinion[2][0] = 0;
     CHECK(do_offer(&g, 2, &lend) == NULL && !deal_between(&g, 0, 2, DEAL_WORKERS), "they have hands enough");
@@ -114,7 +114,7 @@ static void test_pacts(void) {
     SeasonReport rep;
     memset(&rep, 0, sizeof rep);
     g.wars[0] = (War){.on = true, .id = ++g.next_war_id, .attackers = 1u << enemy, .defenders = 1u << ally, .attacker = (int8_t)enemy, .defender = (int8_t)ally,
-                      .since = g.turn};
+                      .since = g.day};
     pacts_at_war(&g, &g.wars[0], &rep);
     const War *w = war_between_c(&g, enemy, ally);
     CHECK(w != NULL, "the enemy attacked your ally");
@@ -195,7 +195,7 @@ static void test_years(void) {
                 if (!d->on) continue;
                 CHECK(d->a != d->b && !g.factions[d->a].gone && !g.factions[d->b].gone, "a deal between two houses in play");
                 CHECK(!war_between_c(&g, d->a, d->b), "no deal between houses at war");
-                CHECK(d->until < 0 || d->until >= g.turn, "no deal outlives its term");
+                CHECK(d->until < 0 || d->until >= g.day, "no deal outlives its term");
             }
             trade += deals_of(&g, DEAL_TRADE) > 0;
             workers += deals_of(&g, DEAL_WORKERS) > 0;

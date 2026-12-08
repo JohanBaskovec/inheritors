@@ -85,7 +85,7 @@ uint8_t enemies_of(const Game *g, int f) {
     return out;
 }
 
-bool in_truce(const Game *g, int a, int b) { return g->truce[a][b] > g->turn; }
+bool in_truce(const Game *g, int a, int b) { return g->truce[a][b] > g->day; }
 
 static void add_score(War *w, int f, int n) { w->score = imax(-100, imin(100, w->score + ((w->defenders >> f) & 1 ? -n : n))); }
 
@@ -159,7 +159,7 @@ static War *start_war(Game *g, int attacker, int defender, SeasonReport *rep) {
         if (!g->wars[k].on) w = &g->wars[k];
     if (!w) return NULL;
     *w = (War){.on = true, .id = ++g->next_war_id, .attackers = BIT(attacker), .defenders = BIT(defender), .attacker = (int8_t)attacker,
-               .defender = (int8_t)defender, .since = g->turn};
+               .defender = (int8_t)defender, .since = g->day};
     if (defender == g->player) g->grievances &= (uint8_t)~BIT(attacker);
     int now = opinion_of(g, defender, attacker);
     shift_opinion(g, defender, attacker, WAR_OPINION - imax(WAR_OPINION, now));
@@ -188,7 +188,7 @@ const char *can_declare_war(const Game *g, int f) {
     if (in_truce(g, g->player, f)) {
         int until = g->truce[g->player][f];
         char when[48];
-        date_text(quarter_day(until), when, sizeof when);
+        date_text(until, when, sizeof when);
         return say("A truce holds until %s", when);
     }
     if (player_c(g)->member && g->factions[f].member) return "Members of the federation never fight each other: leave it first";
@@ -219,9 +219,9 @@ const char *do_declare_war(Game *g, int f) {
 bool peace_terms(const Game *g, int f, PeaceTerms *out) {
     const War *w = war_between_c(g, g->player, f);
     if (!w) return false;
-    int seasons = g->turn - w->since, score = score_for(w, g->player);
+    int days = g->day - w->since, score = score_for(w, g->player);
     int leader = opponent_of(w, g->player);
-    out->white = score >= 0 || (score >= WHITE_PEACE_SCORE && seasons >= WHITE_PEACE_AFTER);
+    out->white = score >= 0 || (score >= WHITE_PEACE_SCORE && days >= WHITE_PEACE_AFTER);
     out->tribute = score >= TRIBUTE_SCORE ? (int)js_round(imax(0, g->factions[leader].credits) * TRIBUTE_SHARE) : -1;
     out->yield_cost = DEMAND_TRIBUTE;
     out->whole = w->attacker == g->player || w->defender == g->player;
@@ -234,7 +234,7 @@ static void end_war(Game *g, War *w, const char *how, SeasonReport *rep) {
         if (!(w->attackers >> a & 1)) continue;
         for (int d = 0; d < g->faction_count; d++) {
             if (!(w->defenders >> d & 1)) continue;
-            g->truce[a][d] = g->truce[d][a] = (int16_t)(g->turn + TRUCE_SEASONS);
+            g->truce[a][d] = g->truce[d][a] = g->day + TRUCE_DAYS;
             shift_opinion(g, a, d, PEACE_OPINION);
             shift_opinion(g, d, a, PEACE_OPINION);
         }
@@ -253,7 +253,7 @@ static void withdraw(Game *g, War *w, int f, const char *how) {
     w->defenders &= (uint8_t)~BIT(f);
     for (int x = 0; x < g->faction_count; x++) {
         if (!(foes >> x & 1)) continue;
-        g->truce[f][x] = g->truce[x][f] = (int16_t)(g->turn + TRUCE_SEASONS);
+        g->truce[f][x] = g->truce[x][f] = g->day + TRUCE_DAYS;
         shift_opinion(g, x, f, PEACE_OPINION);
     }
     units_home(g, f);
@@ -292,7 +292,7 @@ const char *do_make_peace(Game *g, int f, int terms) {
 
 static void leave(Game *g, int f, const char *why, SeasonReport *rep) {
     g->factions[f].member = false;
-    g->factions[f].left_turn = g->turn;
+    g->factions[f].left_day = g->day;
     for (int m = 0; m < g->faction_count; m++)
         if (in_play(g, m) && g->factions[m].member) shift_opinion(g, m, f, LEAVE_OPINION);
     char line[NEWS_LEN];
@@ -325,8 +325,12 @@ const char *rejoin_blocked(const Game *g, int f) {
         for (int x = 0; x < g->faction_count; x++)
             if (x != f && in_war(w, x) && in_play(g, x) && g->factions[x].member) return "At war with a member";
     }
-    int since = g->turn - g->factions[f].left_turn;
-    if (since < REJOIN_AFTER) return say("The members want %d quarters of peace first: %d to go", REJOIN_AFTER, REJOIN_AFTER - since);
+    int since = g->day - g->factions[f].left_day;
+    if (since < REJOIN_AFTER) {
+        char span[32];
+        span_text(REJOIN_AFTER - since, span, sizeof span);
+        return say("The members want two years of peace first: %s to go", span);
+    }
     return NULL;
 }
 
@@ -344,7 +348,7 @@ const char *do_ask_rejoin(Game *g) {
     tally_motion(&m, VOTE_ABSTAIN, false, &fs, &as);
     if (fs > as) rejoin_federation(g, g->player, NULL);
     else {
-        player(g)->left_turn = g->turn;
+        player(g)->left_day = g->day;
         add_chronicle(g, "The council turned your house away, %d seats to %d.", as, fs);
     }
     return NULL;
@@ -506,7 +510,7 @@ static int pay_tribute(Game *g, int from, int to) {
 }
 
 static void settle(Game *g, War *w, SeasonReport *rep) {
-    int seasons = g->turn - w->since;
+    int days = g->day - w->since;
     char how[96];
     if (w->score >= OFFER_SCORE) {
         int n = pay_tribute(g, w->defender, w->attacker);
@@ -516,7 +520,7 @@ static void settle(Game *g, War *w, SeasonReport *rep) {
         int n = pay_tribute(g, w->attacker, w->defender);
         snprintf(how, sizeof how, "%s paid %d credits", name_of(g, w->attacker, true), n);
         end_war(g, w, how, rep);
-    } else if (seasons >= AI_PEACE_AFTER && abs(w->score) < TRIBUTE_SCORE) end_war(g, w, "neither side gained", rep);
+    } else if (days >= AI_PEACE_AFTER && abs(w->score) < TRIBUTE_SCORE) end_war(g, w, "neither side gained", rep);
 }
 
 /* --- The computer's wars ----------------------------------------------------------------------------- */
@@ -598,7 +602,7 @@ void ai_war(Game *g, int f, SeasonReport *rep) {
         if (readmit_waiting(g, f)) return;
         Motion m = readmit_motion(g, f);
         if (put_to_council(g, &m, rep)) rejoin_federation(g, f, rep);
-        else h->left_turn = g->turn;
+        else h->left_day = g->day;
         return;
     }
     if (units_of(g, f, -1) < AI_WAR_MIN_TROOPS) return;

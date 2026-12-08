@@ -39,6 +39,14 @@ void quarter_text(int turn, char *out, size_t n) {
     snprintf(out, n, "%s to %s, year %d", MONTH_NAMES[turn % 4 * 3], MONTH_NAMES[turn % 4 * 3 + 2], year_of(turn));
 }
 
+void span_text(int days, char *out, size_t n) {
+    if (days < 0) days = 0;
+    int months = (int)floor(days * 12.0 / DAYS_PER_YEAR + 0.5), years = (days + DAYS_PER_YEAR / 2) / DAYS_PER_YEAR;
+    if (days < 60) snprintf(out, n, "%d day%s", days, days == 1 ? "" : "s");
+    else if (months < 24 || months % 12) snprintf(out, n, "%d months", months);
+    else snprintf(out, n, "%d years", years);
+}
+
 int quarter_day(int turn) {
     static const int START[4] = {0, 90, 181, 273}; /* 1 January, 1 April, 1 July, 1 October */
     if (turn < 0) turn = 0;

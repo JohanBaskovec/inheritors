@@ -148,7 +148,7 @@ static void test_raids(void) {
     SeasonReport rep;
     memset(&rep, 0, sizeof rep);
     for (int k = 0; k < 20 && g.world.tiles[at].stock[RES_FOOD] == 100; k++) {
-        g.turn++;
+        g.day = quarter_day(++g.turn);
         clan_season(&g, &rep);
         g.clans[c].opinion[you] = -100;
     }
@@ -196,7 +196,7 @@ static void test_generations(void) {
             clan_families_day(&g, &rep);
             if (day % 91) continue;
             memset(&rep, 0, sizeof rep);
-            g.turn++;
+            g.day = quarter_day(++g.turn);
             clan_season(&g, &rep);
         }
         for (int c = 0; c < g.clan_count; c++) {
@@ -272,7 +272,7 @@ static void test_years(void) {
             g.event_count = 0;
             for (int c = 0; c < g.clan_count; c++) {
                 if (clan_alive(&g, c) && g.clans[c].head != heads[c]) leaders++, heads[c] = g.clans[c].head;
-                if (g.clans[c].raid_turn == g.turn) raided++;
+                if (within(&g, g.clans[c].raid_day, 1)) raided++;
             }
             if (g.people_count > most_people) most_people = g.people_count;
         }

@@ -38,7 +38,7 @@ const char *can_scheme(const Game *g, int scheme, int f) {
     static char why[80];
     if (scheme < 0 || scheme >= SCHEME_COUNT || f < 0 || f >= g->faction_count || f == g->player || !g->factions[f].used || g->factions[f].gone)
         return "No such scheme";
-    if (g->schemed[f] == g->turn + 1) return "Already plotting against them this quarter";
+    if (within(g, g->schemed[f], SCHEME_WAIT_DAYS)) return "One plot against a house in three months";
     for (int k = 0; k < g->event_count; k++)
         if (g->events[k].def == EV_SCHEME) return "Another plan is waiting for your word";
     if (g->event_count >= EVENT_QUEUE) return "Too many matters are waiting";
@@ -63,7 +63,7 @@ const char *do_scheme(Game *g, int scheme, int f) {
     if (why) return why;
     const SchemeDef *s = &SCHEMES[scheme];
     SchemeOdds odds = scheme_odds(g, scheme, f);
-    g->schemed[f] = (int16_t)(g->turn + 1);
+    g->schemed[f] = g->day + 1;
     PendingEvent *e = queue_event(g, EV_SCHEME, f);
     if (!e) return "Too many matters are waiting";
     /* The card goes to the front: it is your own plan, answered now. */
@@ -83,7 +83,7 @@ const char *do_scheme(Game *g, int scheme, int f) {
     uint8_t works = odds.success >= 100 ? BRANCH_ALWAYS : BRANCH_SUCCESS;
     switch (scheme) {
     case SCHEME_GIFTS: add(go, (Effect){.kind = EF_OPINION, .branch = works, .who = (int16_t)f, .amount = SCHEME_GIFT_OPINION}); break;
-    case SCHEME_RUMOURS: add(go, (Effect){.kind = EF_RIVAL, .branch = works, .who = (int16_t)f, .what = RIVAL_SCANDAL, .amount = RUMOUR_SEASONS}); break;
+    case SCHEME_RUMOURS: add(go, (Effect){.kind = EF_RIVAL, .branch = works, .who = (int16_t)f, .what = RIVAL_SCANDAL, .amount = RUMOUR_DAYS}); break;
     case SCHEME_SABOTAGE:
         add(go, (Effect){.kind = EF_RIVAL, .branch = works, .who = (int16_t)f, .what = RIVAL_WEALTH, .amount = -SABOTAGE_WEALTH});
         add(go, (Effect){.kind = EF_RIVAL, .branch = works, .who = (int16_t)f, .what = RIVAL_TROOPS, .amount = SABOTAGE_TROOPS});

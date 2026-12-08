@@ -72,6 +72,13 @@ static Clay_String date_str(Ui *ui, int day) {
     return ui_str(ui, "%s", b);
 }
 
+/* "40 days", "6 months", "2 years" */
+static Clay_String span_str(Ui *ui, int days) {
+    char b[32];
+    span_text(days, b, sizeof b);
+    return ui_str(ui, "%s", b);
+}
+
 /* "January to March, year 3" */
 static Clay_String quarter_str(Ui *ui, int turn) {
     char b[64];
@@ -1262,10 +1269,12 @@ static void court_section(App *a) {
     heading(ui, "Notables looking for a place");
     for (int k = 0; k < ns; k++) {
         const Person *c = &g->people[seek[k]];
-        int left = SEEKER_SEASONS - (g->turn - c->seeking);
+        int left = SEEKER_DAYS - (g->day - c->seeking);
+        char span[32];
+        span_text(left, span, sizeof span);
         person_row(a, seek[k],
                    ui_str(ui, "%d" DOT "best at %s" DOT "asks %d cr a quarter" DOT "%s", age_of(c, g->day), best_skill_text(a, c), fair_wage(c),
-                          left <= 1 ? "leaves soon" : ui_str(ui, "%d quarters left", left).chars)
+                          left <= 30 ? "leaves soon" : ui_str(ui, "%s left", span).chars)
                        .chars);
         CLAY({.layout = {.childGap = ui_px(ui, 8), .padding = {ui_px(ui, 64), 0, 0, ui_px(ui, 4)}}}) {
             button(a, CLAY_STRING("Choose a post"), A_POST_PICK, seek[k], true, BTN_QUIET);
@@ -1780,11 +1789,11 @@ static void war_rows(App *a) {
     for (int k = 0; k < WAR_MAX; k++) {
         const War *w = &g->wars[k];
         if (!w->on || !in_war(w, me)) continue;
-        int foe = opponent_of(w, me), score = score_for(w, me), seasons = g->turn - w->since;
+        int foe = opponent_of(w, me), score = score_for(w, me), days = g->day - w->since;
         const char *how = w->attacker == me ? "your war" : w->defender == me ? "they attacked" : "you joined";
         CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
             text(ui, ui_str(ui, "%s", g->factions[foe].name), FONT_BOLD, g->factions[foe].color);
-            text(ui, ui_str(ui, DOT "%s" DOT "%s", how, plural(a, seasons, "quarter")), FONT_SMALL, COLOR_MUTED);
+            text(ui, ui_str(ui, DOT "%s" DOT "%s", how, span_str(ui, days).chars), FONT_SMALL, COLOR_MUTED);
         }
         uint8_t mine = (w->attackers >> me & 1) ? w->attackers : w->defenders, theirs = foes_in(w, me);
         const char *allies = side_names(a, mine, me), *foes = side_names(a, theirs, foe);
@@ -1800,7 +1809,7 @@ static void war_rows(App *a) {
             if (t.tribute >= 0) button(a, ui_str(ui, "Demand %d cr", t.tribute), A_PEACE, foe * 4 + PEACE_TRIBUTE, true, BTN_NORMAL);
             button(a, ui_str(ui, "Pay %d cr", t.yield_cost), A_PEACE, foe * 4 + PEACE_YIELD, player_c(g)->credits >= t.yield_cost, BTN_DANGER);
         }
-        if (!t.white) text(ui, ui_str(ui, "They think they can still win; they would take white peace once the score is even, or after %d quarters not far behind.", WHITE_PEACE_AFTER), FONT_SMALL, COLOR_MUTED);
+        if (!t.white) text(ui, ui_str(ui, "They think they can still win; they would take white peace once the score is even, or after %s of war not far behind.", span_str(ui, WHITE_PEACE_AFTER).chars), FONT_SMALL, COLOR_MUTED);
         if (t.tribute < 0) text(ui, ui_str(ui, "They pay tribute once the score is +%d.", TRIBUTE_SCORE), FONT_SMALL, COLOR_MUTED);
         gap(ui, 4);
     }
@@ -1809,7 +1818,7 @@ static void war_rows(App *a) {
         for (int k = 0; k < WAR_MAX; k++) {
             const War *w = &g->wars[k];
             if (!w->on || in_war(w, me)) continue;
-            text(ui, ui_str(ui, "%s against %s, %s; %s.", side_names(a, w->attackers, -1), side_names(a, w->defenders, -1), plural(a, g->turn - w->since, "quarter"),
+            text(ui, ui_str(ui, "%s against %s, %s; %s.", side_names(a, w->attackers, -1), side_names(a, w->defenders, -1), span_str(ui, g->day - w->since).chars,
                             w->score > 20 ? "the attackers are winning" : w->score < -20 ? "the defenders are winning" : "neither side is winning"),
                  FONT_SMALL, COLOR_MUTED);
         }
@@ -1838,7 +1847,7 @@ static void federation_panel(App *a) {
     } else {
         const char *why = rejoin_blocked(g, g->player);
         CLAY({.layout = {.childGap = ui_px(ui, 6)}}) { button(a, CLAY_STRING("Ask to come back"), A_REJOIN, 0, !why, BTN_NORMAL); }
-        text(ui, ui_str(ui, "Outside the federation you have no seat and pay no trade tax, and its law of war doesn't bind you. You may ask to come back after %d quarters at peace with every member, if most members think well of you.%s%s%s", REJOIN_AFTER, why ? " " : "", why ? why : "", why ? "." : ""),
+        text(ui, ui_str(ui, "Outside the federation you have no seat and pay no trade tax, and its law of war doesn't bind you. You may ask to come back after %s at peace with every member, if most members think well of you.%s%s%s", span_str(ui, REJOIN_AFTER).chars, why ? " " : "", why ? why : "", why ? "." : ""),
              FONT_SMALL, COLOR_MUTED);
     }
 }
@@ -1896,7 +1905,7 @@ static void mystery_section(App *a) {
     if (m->chapter == 0 && !m->ending) return;
     heading(ui, "The mystery");
     if (m->ending) {
-        text(ui, ui_str(ui, "%s, %s", ENDINGS[m->ending].name, date_str(ui, quarter_day(m->ending_turn)).chars), FONT_BODY, COLOR_WEAVE);
+        text(ui, ui_str(ui, "%s, %s", ENDINGS[m->ending].name, date_str(ui, m->ending_day).chars), FONT_BODY, COLOR_WEAVE);
         text(ui, ui_str(ui, "%s", ENDINGS[m->ending].text), FONT_BODY, COLOR_TEXT);
         if (m->ending == ENDING_COVENANT) text(ui, CLAY_STRING("The covenant holds as a lasting pact; clearing or burning forest still breaks it."), FONT_SMALL, COLOR_MUTED);
         return;
@@ -1909,8 +1918,8 @@ static void mystery_section(App *a) {
     }
     if (m->chapter == 2) {
         text(ui, CLAY_STRING("Through the Touched, the Weave has spoken: one mind under the whole continent. It asked what your house is."), FONT_BODY, COLOR_TEXT);
-        int when = SDL_max(MYSTERY_HEART_TURN, m->since + MYSTERY_HEART_AFTER);
-        text(ui, ui_str(ui, "The Touched are searching for something under the forest. They expect to find it by %s.", date_str(ui, quarter_day(when)).chars), FONT_SMALL,
+        int when = SDL_max(m->heart_from, m->since + MYSTERY_HEART_AFTER);
+        text(ui, ui_str(ui, "The Touched are searching for something under the forest. They expect to find it by %s.", date_str(ui, when).chars), FONT_SMALL,
              COLOR_MUTED);
         return;
     }
@@ -1919,7 +1928,7 @@ static void mystery_section(App *a) {
                                                     : "It remembers your house as a fire that walks. It means to overgrow you, and each quarter its patience thins.";
     text(ui, ui_str(ui, "%s", wants), FONT_BODY, COLOR_TEXT);
     int when = m->since + (m->chapter == 3 ? MYSTERY_CHOICE_AFTER : MYSTERY_ASK_AGAIN);
-    text(ui, ui_str(ui, "It will ask for your answer on %s.", date_str(ui, quarter_day(when)).chars), FONT_SMALL, COLOR_MUTED);
+    text(ui, ui_str(ui, "It will ask for your answer on %s.", date_str(ui, when).chars), FONT_SMALL, COLOR_MUTED);
     if (m->heart >= 0) CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Show the heart"), A_GOTO, m->heart, true, BTN_NORMAL); }
     const char *cov = covenant_blocked(g), *dream = dream_blocked(g);
     int need = m->path == PATH_RECKONING ? MYSTERY_COVENANT_REGARD_RECKONING : MYSTERY_COVENANT_REGARD;
@@ -2032,7 +2041,7 @@ static void weave_card(App *a, float max_h) {
         if (nv) text(ui, ui_str(ui, "%s %s the Weave.", voices_list, nv > 1 ? "hear" : "hears"), FONT_BODY, COLOR_TEXT);
         else text(ui, CLAY_STRING("No one in the family hears it yet."), FONT_BODY, COLOR_MUTED);
         if (weave_pact(g, you))
-            text(ui, ui_str(ui, "The pact of the green holds until %s. Clearing or burning forest breaks it.", date_str(ui, quarter_day(w->pact_until[you])).chars),
+            text(ui, ui_str(ui, "The pact of the green holds until %s. Clearing or burning forest breaks it.", date_str(ui, w->pact_until[you]).chars),
                  FONT_BODY, COLOR_TEAL);
         const char *why = can_commune(g);
         CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Commune with the Weave"), A_COMMUNE, 0, !why, BTN_PRIMARY); }
@@ -2155,12 +2164,12 @@ static void offer_detail(const Offer *o, char *cost, int nc, char *detail, int n
         snprintf(detail, nd, "Their opinion of you rises by %d.", (o->credits / 10 * GIFT_PER_10 < GIFT_CAP ? o->credits / 10 * GIFT_PER_10 : GIFT_CAP));
         break;
     case OFFER_TRADE:
-        snprintf(cost, nc, "%d years", TRADE_SEASONS / 4);
+        snprintf(cost, nc, "%d years", TRADE_DAYS / DAYS_PER_YEAR);
         snprintf(detail, nd, "Both houses earn %d credits a quarter.", TRADE_INCOME);
         break;
     case OFFER_WORKERS:
-        if (o->give) snprintf(cost, nc, "%d quarters", LENT_SEASONS), snprintf(detail, nd, "They pay %d credits a quarter for each.", WORKER_PAY);
-        else snprintf(cost, nc, "%d cr a quarter", LENT_WORKERS * WORKER_PAY), snprintf(detail, nd, "For %d quarters.", LENT_SEASONS);
+        if (o->give) snprintf(cost, nc, "%d years", LENT_DAYS / DAYS_PER_YEAR), snprintf(detail, nd, "They pay %d credits a quarter for each.", WORKER_PAY);
+        else snprintf(cost, nc, "%d cr a quarter", LENT_WORKERS * WORKER_PAY), snprintf(detail, nd, "For %d years.", LENT_DAYS / DAYS_PER_YEAR);
         break;
     case OFFER_ALLIANCE:
         snprintf(cost, nc, "until broken");
@@ -2207,7 +2216,7 @@ static void diplomacy_section(App *a, int f) {
     Ui *ui = &a->ui;
     Game *g = a->game;
     heading(ui, "Diplomacy");
-    if (g->offered[f] == g->turn + 1) text(ui, ui_str(ui, "%s", g->offer_answer[f]), FONT_BODY, COLOR_AMBER);
+    if (within(g, g->offered[f], OFFER_WAIT_DAYS)) text(ui, ui_str(ui, "%s", g->offer_answer[f]), FONT_BODY, COLOR_AMBER);
     for (int k = 0; k < DEAL_MAX; k++) {
         const Deal *d = &g->deals[k];
         if (!d->on || !((d->a == g->player && d->b == f) || (d->b == g->player && d->a == f))) continue;
@@ -2219,8 +2228,10 @@ static void diplomacy_section(App *a, int f) {
         }
     }
     if (kin(g, g->player, f)) text(ui, CLAY_STRING("Your houses are joined by marriage: kin warm to each other, and are slow to fight."), FONT_SMALL, COLOR_GOOD);
-    if (g->offered[f] == g->turn + 1) {
-        text(ui, CLAY_STRING("One offer to a house a quarter: put the next to them next quarter."), FONT_SMALL, COLOR_MUTED);
+    if (within(g, g->offered[f], OFFER_WAIT_DAYS)) {
+        char when[40];
+        date_text(wait_ends(g->offered[f], OFFER_WAIT_DAYS), when, sizeof when);
+        text(ui, ui_str(ui, "One offer to a house in three months: put the next to them from %s.", when), FONT_SMALL, COLOR_MUTED);
         return;
     }
     for (int k = 0; k < OFFER_COUNT; k++) {
@@ -2372,7 +2383,11 @@ static void house_card(App *a, float max_h) {
         else text(ui, CLAY_STRING("Nobody from your house has seen its seat yet."), FONT_SMALL, COLOR_MUTED);
         if (g->claims >> f & 1) text(ui, ui_str(ui, "You hold a claim on %s: a just cause for war.", h->name), FONT_BODY, COLOR_GOOD);
         if (g->grievances >> f & 1) text(ui, ui_str(ui, "%s holds a claim on you.", h->name), FONT_BODY, COLOR_BAD);
-        if (h->scandal > 0) text(ui, ui_str(ui, "Disgraced by scandal: one seat fewer for %s.", plural(a, h->scandal, "quarter")), FONT_SMALL, COLOR_AMBER);
+        if (h->scandal_until > g->day) {
+            char when[40];
+            date_text(h->scandal_until, when, sizeof when);
+            text(ui, ui_str(ui, "Disgraced by scandal: one seat fewer until %s.", when), FONT_SMALL, COLOR_AMBER);
+        }
         if (!w) diplomacy_section(a, f);
         schemes_section(a, f);
         heading(ui, "Family");

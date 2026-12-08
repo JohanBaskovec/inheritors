@@ -193,21 +193,21 @@ static bool chapter_card(int def) {
 static void test_chapters(void) {
     game_new(&g, 6);
     g.event_count = 0;
-    g.turn = 10;
+    g.day = 900;
     mystery_season(&g, NULL);
     CHECK(g.mystery.chapter == 0 && g.event_count == 0, "quiet at first");
-    g.turn = MYSTERY_DREAMS_BY;
+    g.day = MYSTERY_DREAMS_BY;
     CHECK(chapter_card(EV_DREAMS) && g.mystery.chapter == 1 && rep.weave_count == 1, "dreams by year 6");
     mystery_season(&g, NULL);
     CHECK(g.event_count == 1, "one chapter at a time");
     CHECK(resolve_event(&g, 0) == NULL, "recorded");
-    g.turn += MYSTERY_VOICE_AFTER;
+    g.day += MYSTERY_VOICE_AFTER;
     mystery_season(&g, NULL);
     CHECK(g.mystery.chapter == 1, "the voice needs a communion or Touched colonists");
-    g.weave.communed_turn = (int16_t)g.turn;
+    g.weave.communed_day = g.day;
     CHECK(chapter_card(EV_VOICE) && g.mystery.chapter == 2, "the voice");
     g.event_count = 0;
-    g.turn = MYSTERY_HEART_TURN;
+    g.day = MYSTERY_HEART_DAY;
     CHECK(chapter_card(EV_HEART) && g.mystery.chapter == 3 && g.mystery.path == PATH_PARTNERSHIP, "the heart");
     int heart = g.mystery.heart;
     CHECK(heart >= 0 && g.world.tiles[heart].terrain == TERRAIN_FOREST, "under the forest");
@@ -215,15 +215,15 @@ static void test_chapters(void) {
     player(&g)->credits = 1000;
     CHECK(can_clear(&g, heart, false) != NULL && strstr(can_clear(&g, heart, false), "heart"), "not with axes");
     g.event_count = 0;
-    g.turn += MYSTERY_CHOICE_AFTER;
+    g.day += MYSTERY_CHOICE_AFTER;
     CHECK(chapter_card(EV_CHOICE) && g.mystery.chapter == 4, "the choice");
     PendingEvent *e = &g.events[0];
     CHECK(e->choice_count == 4 && choice_blocked(&g, 0) && choice_blocked(&g, 2), "covenant and green dream locked");
     CHECK(resolve_event(&g, 3) == NULL && !g.mystery.ending, "not yet");
-    g.turn += MYSTERY_ASK_AGAIN - 1;
+    g.day += MYSTERY_ASK_AGAIN - 1;
     mystery_season(&g, NULL);
     CHECK(g.event_count == 0, "it waits a year");
-    g.turn += 1;
+    g.day += 1;
     CHECK(chapter_card(EV_CHOICE), "and asks again");
     /* The covenant: trust and a Touched voice. */
     g.weave.regard[g.player] = 45;
@@ -233,9 +233,9 @@ static void test_chapters(void) {
     CHECK(choice_blocked(&g, 0) == NULL, "%s", choice_blocked(&g, 0));
     CHECK(resolve_event(&g, 0) == NULL && g.mystery.ending == ENDING_COVENANT, "the covenant");
     CHECK(weave_regard(&g, g.player) >= MYSTERY_COVENANT_FLOOR && weave_pact(&g, g.player), "a lasting pact");
-    int turn = g.turn;
-    g.turn += 40;
-    CHECK(chapter_card(EV_CHOICE) == false && g.mystery.ending_turn == turn, "the story is told");
+    int day = g.day;
+    g.day += 3650;
+    CHECK(chapter_card(EV_CHOICE) == false && g.mystery.ending_day == day, "the story is told");
     /* What it remembers decides what it asks. */
     CHECK(path_for(10) == PATH_PARTNERSHIP && path_for(MYSTERY_ATONEMENT_AT) == PATH_ATONEMENT && path_for(MYSTERY_RECKONING_AT) == PATH_RECKONING, "paths");
     game_new(&g, 6);
@@ -322,7 +322,7 @@ static void test_years(void) {
             if (player(&g)->credits < 1500) player(&g)->credits = 1500;
         }
         /* A house that fell before year 6 never dreamed. */
-        if (g.over && g.turn <= MYSTERY_DREAMS_BY) continue;
+        if (g.over && g.day <= MYSTERY_DREAMS_BY) continue;
         chapters[g.mystery.chapter]++;
         endings += g.mystery.ending != ENDING_NONE;
         robots += robot_count(&g);

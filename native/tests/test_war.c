@@ -322,16 +322,16 @@ static void test_federation(void) {
     game_new(&g, 8);
     do_leave_federation(&g);
     const char *why = rejoin_blocked(&g, 0);
-    CHECK(why && strstr(why, "quarters"), "too soon: %s", why ? why : "allowed");
-    g.turn += REJOIN_AFTER;
+    CHECK(why && strstr(why, "peace first"), "too soon: %s", why ? why : "allowed");
+    g.day += REJOIN_AFTER;
     CHECK(rejoin_blocked(&g, 0) == NULL, "after a spell of peace");
     for (int f = 1; f < g.faction_count; f++) g.opinion[f][0] = 60;
     CHECK(do_ask_rejoin(&g) == NULL && player(&g)->member, "welcomed back by friends");
     do_leave_federation(&g);
-    g.turn += REJOIN_AFTER;
+    g.day += REJOIN_AFTER;
     for (int f = 1; f < g.faction_count; f++) g.opinion[f][0] = -80;
     do_ask_rejoin(&g);
-    CHECK(!player(&g)->member && player(&g)->left_turn == g.turn, "turned away, wait again");
+    CHECK(!player(&g)->member && player(&g)->left_day == g.day, "turned away, wait again");
 }
 
 static void test_ai_war(void) {
@@ -344,7 +344,7 @@ static void test_ai_war(void) {
         set_units(&g, a, -1, 40);
         set_units(&g, b, -1, 0);
         for (int t = 0; t < 120 && !war_between_c(&g, a, b); t++) {
-            g.turn++;
+            g.day = quarter_day(++g.turn);
             if (units_of(&g, a, -1) < 40) set_units(&g, a, -1, 40);
             g.factions[a].credits = 5000;
             g.opinion[a][b] = -100;

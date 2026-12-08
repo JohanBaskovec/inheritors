@@ -191,7 +191,7 @@
 
 /* The federation: leaving and coming back. */
 #define LEAVE_OPINION (-20)       /* every member's opinion of a house that leaves */
-#define REJOIN_AFTER 8            /* seasons out, at peace with every member, before asking back */
+#define REJOIN_AFTER 730          /* days out, at peace with every member, before asking back (two years) */
 #define ANSWERED_OPINION 15       /* the attacked member's opinion of one that joins its war */
 #define CALL_AGGRESSION 30        /* a member's vote on a call to arms leans with its aggression times this */
 #define CALL_BIAS (-10)
@@ -232,14 +232,14 @@
 #define NO_CLAIM_OPINION (-10)
 #define WAR_OPINION (-50)         /* opinion of the house that declares war on you */
 #define PEACE_OPINION 10
-#define TRUCE_SEASONS 8
+#define TRUCE_DAYS 730            /* two years */
 #define SCORE_KILL 4              /* a unit of the other side killed */
 #define SCORE_CAPTURE 35
 #define SCORE_HALL_CAPTURE 50
 #define WAR_MOOD (-2)             /* colonist mood each season you are at war */
 #define WAR_DEMAND 0.3            /* wartime demand for alloy and parts, as a share of market volume */
 #define WHITE_PEACE_SCORE (-10)
-#define WHITE_PEACE_AFTER 6
+#define WHITE_PEACE_AFTER 548     /* days of war: eighteen months */
 #define TRIBUTE_SCORE 40
 #define TRIBUTE_SHARE 0.25
 #define OFFER_SCORE 50            /* a house losing this badly offers terms; winning this well, demands them */
@@ -259,7 +259,7 @@
 #define AI_HOME_GUARD 0.3         /* share of its units kept home at war */
 #define AI_RETREAT_HP 35          /* a unit this hurt goes home to heal */
 #define AI_GUARD_REACH 2          /* enemy units this near its buildings are driven off */
-#define AI_PEACE_AFTER 12         /* wars between other factions end in white peace after this, if no one is winning */
+#define AI_PEACE_AFTER 1095       /* days (three years): wars between other factions end in white peace after this, if no one is winning */
 #define AI_AT_WAR_TROOPS 1.5
 /* Rival troops. */
 #define RIVAL_KEEP_COLONISTS 8    /* kept at work, whatever troops it wants */
@@ -277,12 +277,14 @@
 #define GIFT_CAP 30
 #define GIFT_SMALL 100
 #define GIFT_LARGE 300
-#define TRADE_SEASONS 16
+#define TRADE_DAYS 1460            /* four years */
 #define TRADE_INCOME 12            /* to each house, a season */
 #define AI_MAX_TRADE 2             /* trade partners a computer house keeps; merchants one more */
 #define TRADE_WANT 10              /* opinion a computer house needs to want trade */
 #define LENT_WORKERS 4
-#define LENT_SEASONS 8
+#define LENT_DAYS 730              /* two years */
+#define OFFER_WAIT_DAYS 90         /* between your offers to one house */
+#define SCHEME_WAIT_DAYS 90        /* between your plots against one house */
 #define WORKER_PAY 6               /* a season, for each lent worker */
 #define PACT_OPINION 1             /* warmth a season of an alliance or protection */
 #define PROTECTION_TRIBUTE 25
@@ -320,7 +322,7 @@
 /* The court: family and colony notables set to work for a house. */
 #define COURT_MAX 24               /* posts held at one court */
 #define SEEKERS 6                  /* notables looking for a place at any time */
-#define SEEKER_SEASONS 8           /* before one gives up */
+#define SEEKER_DAYS 730            /* looking for a place before one gives up: two years */
 #define SEEKER_AGE_MIN 22
 #define SEEKER_AGE_MAX 55
 #define SEEKER_FOCUS 6             /* points added to a notable's one strong skill */
@@ -372,7 +374,7 @@
 #define SCHEME_CUNNING_TARGET 15     /* percent less success at a cunning of 1 */
 #define SCHEME_MIN_CHANCE 5
 #define SCHEME_MAX_CHANCE 95
-#define RUMOUR_SEASONS 4
+#define RUMOUR_DAYS 365            /* a scandal lasts a year */
 #define SABOTAGE_WEALTH 400
 #define SABOTAGE_TROOPS 25           /* percent of their troops */
 #define SCHEME_GIFT_OPINION 10
@@ -423,6 +425,8 @@
 #define CLAN_RETALIATE_AGGRESSION 0.3
 #define CLAN_RETALIATE_HATRED (-40)
 #define CLAN_GROW_EVERY 6
+#define CLAN_RAID_WAIT 90          /* days between a clan's raids */
+#define CLAN_GIFT_WAIT 90          /* days between your gifts to a clan */
 #define CLAN_PEOPLE_CAP 30
 #define CLAN_MATCH_CHANCE 0.08
 
@@ -476,8 +480,8 @@
 #define SPORES_MOOD_PER_TOUCHED 0.2
 #define SPORES_STORM_EXPOSURE 12
 #define SPORES_PERSON_TOUCHED_AT 100
-#define SPORES_COMMUNE_EVERY 4
-#define SPORES_PACT_SEASONS 8
+#define SPORES_COMMUNE_EVERY 365   /* days between communions */
+#define SPORES_PACT_DAYS 730       /* the pact of the green: two years */
 #define SPORES_PACT_GAIN 15
 #define SPORES_PACT_BREAK 30
 #define SPORES_OFFERING_BIOMASS 10
@@ -527,7 +531,7 @@
 #define WEAVE_WHISPER_EXPOSURE 3
 #define WEAVE_PACT_AT 50
 #define WEAVE_PACT_COST 10
-#define WEAVE_PACT_YEARS 4
+#define WEAVE_PACT_DAYS 1460
 #define WEAVE_PACT_GIFT 60
 #define WEAVE_STEWARD_START 10
 #define WEAVE_CLEAR_CHANCE 0.03      /* a season, for a house short of land or at war with the forest... */
@@ -539,7 +543,7 @@
 #define WEAVE_OFFERING_ABOVE 400
 #define WEAVE_OFFERING_GAIN 10
 #define WEAVE_OFFERING_AGGRESSION 0.35
-#define WEAVE_CALL_EVERY 4
+#define WEAVE_CALL_EVERY 365        /* days */
 
 /* --- The undying (src/data/undying.ts) --- */
 #define ROBOT_CREDITS 1200
@@ -559,16 +563,16 @@
 #define ROBOT_MATCH_AGE 50     /* past this, only the undying find matches */
 
 /* --- The mystery (src/data/mystery.ts) --- */
-#define MYSTERY_DREAMS_BY 24      /* turn: chapter 1 begins by year 6 at the latest */
-#define MYSTERY_VOICE_AFTER 4     /* seasons after the dreams */
+#define MYSTERY_DREAMS_BY 1825    /* day: chapter 1 begins by the start of year 6 at the latest */
+#define MYSTERY_VOICE_AFTER 365   /* days after the dreams */
 #define MYSTERY_VOICE_TOUCHED 3   /* Touched colonists, or a communion */
-#define MYSTERY_HEART_TURN 40
-#define MYSTERY_HEART_AFTER 8
+#define MYSTERY_HEART_DAY 3650    /* the heart is found from year 11 */
+#define MYSTERY_HEART_AFTER 730   /* days after the voice */
 #define MYSTERY_ATONEMENT_AT 60   /* memory of harm: partnership below, atonement below the reckoning */
 #define MYSTERY_RECKONING_AT 150
 #define MYSTERY_RECKONING_HARM 0.5
-#define MYSTERY_CHOICE_AFTER 8
-#define MYSTERY_ASK_AGAIN 4
+#define MYSTERY_CHOICE_AFTER 730  /* days after the heart */
+#define MYSTERY_ASK_AGAIN 365     /* days */
 #define MYSTERY_COVENANT_REGARD 40
 #define MYSTERY_COVENANT_REGARD_RECKONING 60
 #define MYSTERY_COVENANT_FLOOR 60
@@ -586,7 +590,7 @@
 
 #define CONTRACT_OFFER_CHANCE 0.3     /* a season, while fewer than CONTRACT_OFFERS are open */
 #define CONTRACT_OFFER_PER_DIPLOMACY 0.02
-#define CONTRACT_FIRST_TURN 3         /* no offers before, so the first seasons stay simple */
+#define CONTRACT_FIRST_DAY 273        /* no offers before 1 October of the first year, so the first months stay simple */
 #define CONTRACT_OFFER_DAYS 182       /* an offer stays open half a year */
 #define CONTRACT_SUPPLY_SHARE 0.7     /* offers where you supply; the rest, you buy */
 #define CONTRACT_SUPPLY_LOW 1.05      /* fixed price as a share of the market price when offered */

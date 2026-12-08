@@ -25,7 +25,7 @@ static void test_seekers(void) {
     const Person *c = &g.people[list[0]];
     CHECK(c->notable && c->house == HOUSE_COLONY && c->household < 0 && c->employer < 0, "a notable of the colony");
     /* Years go by: the same number look for work, and forgotten notables don't fill the book. */
-    for (int t = 0; t < 4 * 60; t++) g.turn++, refresh_seekers(&g);
+    for (int t = 0; t < 4 * 60; t++) g.day = quarter_day(++g.turn), refresh_seekers(&g);
     CHECK(seekers(&g, list) == SEEKERS, "still %d looking", SEEKERS);
     CHECK(g.people_count < 120, "old slots are used again: %d people", g.people_count);
 }
@@ -57,7 +57,7 @@ static void test_minister(void) {
     season(&g);
     CHECK(player(&g)->credits == credits - c->wage, "wages paid: %d -> %d", credits, player(&g)->credits);
     /* Let go, a notable looks for a place again. */
-    CHECK(do_dismiss(&g, who) == NULL && c->employer < 0 && c->seeking == g.turn, "dismissed and looking again");
+    CHECK(do_dismiss(&g, who) == NULL && c->employer < 0 && c->seeking == g.day, "dismissed and looking again");
     CHECK(do_dismiss(&g, who) != NULL, "not at your court any more");
     /* Too poor to pay. */
     player(&g)->credits = 0;

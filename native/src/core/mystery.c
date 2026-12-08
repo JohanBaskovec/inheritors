@@ -36,7 +36,7 @@ static void news(SeasonReport *rep, const char *line) {
 }
 
 void new_mystery(Game *g) {
-    g->mystery = (Mystery){.chapter = 0, .path = PATH_NONE, .ending = ENDING_NONE, .since = 0, .ending_turn = -1, .heart = -1};
+    g->mystery = (Mystery){.chapter = 0, .path = PATH_NONE, .ending = ENDING_NONE, .since = 0, .ending_day = -1, .heart_from = MYSTERY_HEART_DAY, .heart = -1};
 }
 
 int path_for(double memory) {
@@ -68,7 +68,7 @@ static void begin(Game *g, int chapter, int def, SeasonReport *rep) {
     if (g->event_count >= EVENT_QUEUE) return;
     news(rep, "Something stirs in the Weave.");
     g->mystery.chapter = (int8_t)chapter;
-    g->mystery.since = (int16_t)g->turn;
+    g->mystery.since = g->day;
     queue_event(g, def, -1);
 }
 
@@ -99,16 +99,16 @@ void mystery_season(Game *g, SeasonReport *rep) {
     /* A reckoning: its patience thins each season. */
     if (m->path == PATH_RECKONING) g->weave.regard[g->player] = fmax(-100, g->weave.regard[g->player] - MYSTERY_RECKONING_HARM);
     if (chapter_open(g)) return;
-    int since = g->turn - m->since;
+    int since = g->day - m->since;
     switch (m->chapter) {
     case 0:
-        if (g->weave.exposure >= SPORES_DREAMS_AT || touched_family(g) || g->turn >= MYSTERY_DREAMS_BY) begin(g, 1, EV_DREAMS, rep);
+        if (g->weave.exposure >= SPORES_DREAMS_AT || touched_family(g) || g->day >= MYSTERY_DREAMS_BY) begin(g, 1, EV_DREAMS, rep);
         break;
     case 1:
-        if (since >= MYSTERY_VOICE_AFTER && (g->weave.communed_turn >= 0 || g->weave.touched_colonists >= MYSTERY_VOICE_TOUCHED)) begin(g, 2, EV_VOICE, rep);
+        if (since >= MYSTERY_VOICE_AFTER && (g->weave.communed_day >= 0 || g->weave.touched_colonists >= MYSTERY_VOICE_TOUCHED)) begin(g, 2, EV_VOICE, rep);
         break;
     case 2:
-        if (g->turn >= MYSTERY_HEART_TURN && since >= MYSTERY_HEART_AFTER && g->event_count < EVENT_QUEUE) {
+        if (g->day >= m->heart_from && since >= MYSTERY_HEART_AFTER && g->event_count < EVENT_QUEUE) {
             m->heart = (int16_t)find_heart(g);
             /* The Touched lead your surveyors to it. */
             if (m->heart >= 0) g->world.tiles[m->heart].explored |= (uint8_t)(1u << g->player);
@@ -144,13 +144,13 @@ void apply_ending(Game *g, int ending) {
     Mystery *m = &g->mystery;
     if (m->ending || ending <= ENDING_NONE || ending >= ENDING_COUNT) return;
     m->ending = (int8_t)ending;
-    m->ending_turn = (int16_t)g->turn;
+    m->ending_day = g->day;
     Weave *w = &g->weave;
     int you = g->player;
     if (ending == ENDING_COVENANT) {
         w->regard[you] = fmax(w->regard[you], MYSTERY_COVENANT_FLOOR);
         /* A lasting pact: clearing forest still breaks it. */
-        w->pact_until[you] = (int16_t)(g->turn + 1000);
+        w->pact_until[you] = INT32_MAX;
     } else if (ending == ENDING_LAST_FIRE) {
         if (m->heart >= 0) g->world.tiles[m->heart].terrain = TERRAIN_PLAINS;
         /* Its organs die with it. */
