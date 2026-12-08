@@ -39,6 +39,9 @@ static inline int world_size(const World *w) { return w->width * w->height; }
 /* A new planet, all of it from the seed. */
 void world_generate(World *w, uint32_t seed, int width, int height);
 
+/* The Weave's forests over the plains, where smooth noise passes `threshold`, clear of the landing. */
+void world_plant_forests(World *w, double threshold);
+
 /* Makes a hex fit to land on (open neighbours, rock and ice in reach), leaving hexes marked in `keep` alone. */
 void world_prepare_landing(World *w, int at, const uint8_t *keep);
 

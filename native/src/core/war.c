@@ -870,7 +870,7 @@ static void pay_army(Game *g, SeasonReport *rep) {
 }
 
 /* The computer's houses keep troops by their temper, and pay them. */
-static void rival_troops(Game *g, int f) {
+void house_troops(Game *g, int f) {
     Faction *r = &g->factions[f];
     Army *a = &r->army;
     r->credits -= a->troops * RIVAL_TROOP_UPKEEP;
@@ -897,7 +897,7 @@ void war_season(Game *g, SeasonReport *rep) {
     Army *mine = &player(g)->army;
     if (mine->troops + mine->drones == 0) mine->target = -1;
     for (int f = 0; f < g->faction_count; f++)
-        if ((f != g->player || g->factions[f].ai) && in_play(g, f)) rival_troops(g, f);
+        if ((f != g->player || g->factions[f].ai) && in_play(g, f)) house_troops(g, f);
     for (int f = 0; f < g->faction_count; f++)
         if (in_play(g, f) && g->factions[f].ai) ai_war(g, f, rep);
     for (int k = 0; k < WAR_MAX; k++) {

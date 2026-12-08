@@ -155,13 +155,13 @@ static int place_landing(uint8_t *terrain, int width, int height) {
 }
 
 /* The Weave's forests: smooth noise over plains, kept clear of the landing. */
-static void plant_forests(World *w) {
+void world_plant_forests(World *w, double threshold) {
     int n = world_size(w);
     double *noise = malloc(sizeof(double) * n);
     Rng rng = rng_make(w->seed ^ 0x5eed5eedu);
     value_noise(&rng, w->width, w->height, 3, noise);
     for (int i = 0; i < n; i++) {
-        if (w->tiles[i].terrain != TERRAIN_PLAINS || noise[i] <= WEAVE_FOREST_THRESHOLD) continue;
+        if (w->tiles[i].terrain != TERRAIN_PLAINS || noise[i] <= threshold) continue;
         if (hex_distance_i(i, w->landing, w->width) < WEAVE_FOREST_CLEAR_OF_LANDING) continue;
         w->tiles[i].terrain = TERRAIN_FOREST;
     }
@@ -195,7 +195,7 @@ void world_generate(World *w, uint32_t seed, int width, int height) {
         w->tiles[i].owner = NO_OWNER;
     }
     free(terrain);
-    plant_forests(w);
+    world_plant_forests(w, WEAVE_FOREST_THRESHOLD);
     planet_name(seed, w->planet, sizeof w->planet);
 }
 

@@ -576,4 +576,81 @@
 #define CONTRACT_OPINION_COMPLETED 5
 #define CONTRACT_OPINION_CANCELLED (-15)
 
+/* --- Playing the Weave (src/data/weavePlay.ts): one turn is a year ----------------- */
+#define WP_YEARS 40
+/* The Weave held this land before the newcomers came: forest over more of the plains. */
+#define WP_FOREST_THRESHOLD 0.52
+#define WP_START_BIOMASS 120
+#define WP_START_SPORES 6
+/* Income each year. */
+#define WP_BIOMASS_PER_FOREST 1.0
+#define WP_BIOMASS_PER_LOBE 0.5
+#define WP_BIOMASS_PER_DIGESTER 6
+#define WP_SPORES_BASE 1
+#define WP_SPORES_PER_TOWER 2
+#define WP_SPORES_PER_CLAN 1
+#define WP_SPORES_PER_ABSORBED 2
+#define WP_SPORES_CAP 60
+/* Growing into open plains beside the forest. */
+#define WP_GROW_COST 20
+/* Spore towers make the newcomers Touched, and frighten them. */
+#define WP_TOWER_RADIUS 3
+#define WP_TOWER_TOUCHED 3
+#define WP_TOWERS_PER_HOUSE 3
+#define WP_TOWER_FEAR 2
+#define WP_EDGE_TOUCHED 1
+#define WP_TOUCHED_DECAY 2
+/* Technocrats wear filters. */
+#define WP_FILTER_SHARE 0.5
+#define WP_ABSORBED_AT 100
+/* Overgrowing: creatures from dens nearby against the house's troops. */
+#define WP_OVERGROW_COST 30
+#define WP_OVERGROW_BASE 3
+#define WP_DEN_STRENGTH 6
+#define WP_DEN_RADIUS 2
+#define WP_HOLDING_DEFENCE 0.25
+#define WP_HALL_DEFENCE 1.0
+#define WP_MIN_DEFENCE 2
+#define WP_OVERGROW_WEALTH 100
+#define WP_OVERGROW_FEAR 20
+#define WP_REPELLED_FEAR 5
+#define WP_REPELLED_TRUST (-5)
+/* Spore storms, dreams and pacts. */
+#define WP_STORM_COST 6
+#define WP_STORM_WEALTH 150
+#define WP_STORM_TROOPS 0.15
+#define WP_STORM_FEAR 15
+#define WP_STORM_TOUCHED 10
+#define WP_STORM_TRUST (-10)
+#define WP_WHISPER_COST 4
+#define WP_WHISPER_TRUST 12
+#define WP_WHISPER_TOUCHED 3
+#define WP_PACT_COST 10
+#define WP_PACT_TRUST 60
+/* The heart: its own guard, dens near it and the clans. */
+#define WP_HEART_DEFENCE 8
+#define WP_HEART_PER_CLAN 2
+/* Lobes cut off from the heart may break away. */
+#define WP_LOBE_BREAK_SIZE 3
+#define WP_LOBE_BREAK_CHANCE 0.25
+/* The newcomers: out of land, a house that doesn't fear or trust the Weave cuts into the forest. */
+#define WP_EXPAND_CHANCE 0.55
+#define WP_CLEAR_COST 60
+#define WP_CLEAR_TRUST 40      /* trusting houses don't cut */
+#define WP_BURN_TRUST 20       /* militarists burn below this trust */
+#define WP_BURN_FEAR 60        /* any house this frightened burns, if it distrusts */
+#define WP_FLEE_FEAR 60
+#define WP_POLLUTION_CHANCE 0.12
+#define WP_DEN_LOSSES 2
+#define WP_MARCH_FEAR 50
+#define WP_MARCH_FROM_YEAR 8
+#define WP_MILITARIST_TRUST 10
+#define WP_MARCH_TROOPS 15
+#define WP_MARCH_CHANCE 0.5
+#define WP_MARCH_FAIL_FEAR 20
+#define WP_FEAR_DECAY 5
+#define WP_TRUST_DRIFT 3
+/* Lost when the forest is this small a share of where it began. */
+#define WP_LOSE_FOREST_SHARE 0.1
+
 #endif

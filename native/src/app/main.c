@@ -145,11 +145,15 @@ static void start(App *a) {
     a->dirty = true;
 }
 
-void app_new_game(App *a, uint32_t seed) {
-    game_new(a->game, seed);
+void app_new_campaign(App *a, uint32_t seed, int campaign) {
+    game_new_campaign(a->game, seed, campaign);
     start(a);
-    /* A new campaign opens on its house and family, then the introduction. */
-    a->opening = OPENING_SETUP;
+}
+
+void app_new_game(App *a, uint32_t seed) {
+    app_new_campaign(a, seed, CAMPAIGN_HOUSE);
+    /* A new campaign opens on the choice of side; a house shows its family, then the introduction. */
+    a->opening = OPENING_SIDE;
 }
 
 /* Debug: a few seasons of a small colony, to look at the screens. */
@@ -176,7 +180,8 @@ static void demo(App *a) {
 /* Debug: lets the family live some years, answering each card with the first choice the house can afford. */
 static void live_years(App *a, int years) {
     Game *g = a->game;
-    for (int t = 0; t < years * 4 && !g->over; t++) {
+    /* Playing the Weave, a turn is already a year. */
+    for (int end = g->turn + years * 4; g->turn < end && !g->over;) {
         while (g->event_count) {
             int pick = 0;
             while (pick < g->events[0].choice_count - 1 && choice_blocked(g, pick)) pick++;
@@ -251,14 +256,16 @@ EMSCRIPTEN_KEEPALIVE const char *inh_state(void) {
     int wars = 0, score = 0;
     for (int w = 0; w < WAR_MAX; w++)
         if (g->wars[w].on && in_war(&g->wars[w], g->player)) wars++, score = score_for(&g->wars[w], g->player);
+    int fled, absorbed, pacts, total;
+    answered(g, &fled, &absorbed, &pacts, &total);
     snprintf(out, sizeof out,
              "{\"turn\":%d,\"credits\":%d,\"population\":%d,\"buildings\":%d,\"selected\":%d,\"tab\":%d,\"report\":%d,\"undo\":%d,"
              "\"seed\":%u,\"loaded\":%d,\"down\":%d,\"scroll\":%.0f,\"events\":%d,\"showing_events\":%d,\"person\":%d,\"over\":%d,"
-             "\"people\":%d,\"head\":%d,\"house\":%d,\"influence\":%d,\"proposal\":%d,\"laws\":\"%d%d%d%d%d\",\"member\":%d,\"troops\":%d,\"target\":%d,\"siege\":%d,\"wars\":%d,\"score\":%d,\"opening\":%d,\"offers\":%d,\"contracts\":%d,\"offer_id\":%d,\"sound\":%d,\"vibration\":%d,\"toast\":\"%.80s\"}",
+             "\"people\":%d,\"head\":%d,\"house\":%d,\"influence\":%d,\"proposal\":%d,\"laws\":\"%d%d%d%d%d\",\"member\":%d,\"troops\":%d,\"target\":%d,\"siege\":%d,\"wars\":%d,\"score\":%d,\"opening\":%d,\"offers\":%d,\"contracts\":%d,\"offer_id\":%d,\"sound\":%d,\"vibration\":%d,\"campaign\":%d,\"answered\":%d,\"forest\":%d,\"threat\":%d,\"outcome\":%d,\"toast\":\"%.80s\"}",
              g->turn, player_c(g)->credits, player_c(g)->population, buildings, a->selected, a->tab, a->show_report, a->undo_count,
              g->world.seed, a->loaded, a->down, sheet_scroll(), g->event_count, a->show_events, a->person, g->over, g->people_count,
              player_c(g)->head, a->house, player_c(g)->influence, g->proposal_law, g->laws[0], g->laws[1], g->laws[2], g->laws[3], g->laws[4],
-             player_c(g)->member, player_c(g)->army.troops, player_c(g)->army.target, player_c(g)->army.siege, wars, score, a->opening, g->offer_count, g->contract_count, g->offer_count ? g->offers[0].id : -1, feel_settings.sound, feel_settings.vibration, a->toast);
+             player_c(g)->member, player_c(g)->army.troops, player_c(g)->army.target, player_c(g)->army.siege, wars, score, a->opening, g->offer_count, g->contract_count, g->offer_count ? g->offers[0].id : -1, feel_settings.sound, feel_settings.vibration, g->campaign, fled + absorbed + pacts, forest_count(g), g->play.threat_house, g->play.outcome, a->toast);
     return out;
 }
 #endif
@@ -315,7 +322,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     uint32_t seed = 0;
     int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, war = -1, deal = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1, post = -1, clan = -1, mystery = 0, ending = 0;
     bool want_robot = false, want_contracts = false;
-    int opening = 0, burst = -1;
+    int opening = 0, burst = -1, side = 0;
     bool want_demo = false, want_report = false, want_menu = false, want_court = false, want_weave = false, want_commune = false;
     for (int k = 1; k < argc; k++) {
         const char *next = k + 1 < argc ? argv[k + 1] : "";
@@ -340,6 +347,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         else if (SDL_strcmp(argv[k], "--contracts") == 0) want_contracts = true;
         else if (SDL_strcmp(argv[k], "--opening") == 0) opening = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--burst") == 0) burst = SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--side") == 0) side = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--commune") == 0) want_commune = true;
         else if (SDL_strcmp(argv[k], "--robot") == 0) want_robot = true;
         else if (SDL_strcmp(argv[k], "--mystery") == 0) mystery = SDL_atoi(next);
@@ -353,6 +361,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
 
     app_new_game(a, seed ? seed : app_fresh_seed());
     if (no_save) a->opening = OPENING_NONE;
+    if (side == 1) app_new_campaign(a, a->game->world.seed, CAMPAIGN_WEAVE);
 #ifdef SDL_PLATFORM_EMSCRIPTEN
     /* The save lives in IndexedDB: read it in before the first move. */
     if (!no_save) {
@@ -474,7 +483,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     }
     a->tab = tab >= 0 && tab < TAB_COUNT ? tab : TAB_WORLD;
     a->market_open = market;
-    a->show_report = want_report && a->game->has_report;
+    a->show_report = want_report && (weave_campaign(a->game) ? a->game->play.has_log : a->game->has_report);
     a->show_menu = want_menu;
     a->person = person >= 0 && person < a->game->people_count ? person : -1;
     a->house = house > 0 && house < a->game->faction_count ? house : -1;
@@ -514,7 +523,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         app_float(a, cap, "+50\xc2\xa2", COLOR_AMBER);
         a->floats[a->float_count - 1].start -= 300;
     }
-    if (opening == 1 || opening == 2) a->opening = opening == 1 ? OPENING_SETUP : OPENING_INTRO;
+    if (opening >= OPENING_SETUP && opening <= OPENING_WEAVE_INTRO) a->opening = opening;
     if (a->person >= 0 || a->house >= 0 || a->post_for >= 0 || a->clan >= 0 || a->show_weave || a->show_report || tab != TAB_WORLD || select >= 0) a->show_events = false;
     a->last_ticks = SDL_GetTicks();
     return SDL_APP_CONTINUE;

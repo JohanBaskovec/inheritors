@@ -107,6 +107,16 @@ void app_feel(App *a, const Game *prev, int action, int arg) {
     if (wars_on(next) > wars_on(prev)) sound(&c, SND_WAR), c.heavy = true;
     else if (wars_on(next) < wars_on(prev)) sound(&c, SND_PEACE);
     if (army_size(next) > army_size(prev)) sound(&c, SND_RECRUIT), c.light = true;
+    /* Playing the Weave: spores against the newcomers. */
+    if (weave_campaign(next))
+        for (int f = 0; f < next->faction_count; f++) {
+            int seat = next->factions[f].capital;
+            if (!prev->play.pact[f] && next->play.pact[f]) sound(&c, SND_PEACE), burst(&c, seat, FX_PULSE);
+            else if (next->play.fear[f] > prev->play.fear[f] && action == A_STORM) sound(&c, SND_STORM), burst(&c, seat, FX_PULSE), c.light = true;
+            else if (next->play.trust[f] > prev->play.trust[f]) sound(&c, SND_WHISPER), burst(&c, seat, FX_PULSE);
+            else if (next->play.fear[f] > prev->play.fear[f] && action == A_OVERGROW) c.heavy = true;
+            else if (next->play.trust[f] < prev->play.trust[f] && action == A_OVERGROW) sound(&c, SND_WAR), c.heavy = true;
+        }
     /* The mystery: a chapter opened or an ending chosen on its card. */
     if (next->mystery.chapter > prev->mystery.chapter || next->mystery.ending != prev->mystery.ending) sound(&c, SND_HEARTBEAT), c.heavy |= next->mystery.ending != prev->mystery.ending;
     /* The clans. */
@@ -128,9 +138,11 @@ void app_feel(App *a, const Game *prev, int action, int arg) {
     int spent = player_c(next)->credits - player_c(prev)->credits;
     int where = c.nbursts ? c.burst_at[0] : a->selected;
     if (spent && where >= 0) {
+        /* Credits, or the Weave's biomass. */
         char t[24];
-        snprintf(t, sizeof t, "%s%d\xc2\xa2", spent > 0 ? "+" : "\xe2\x88\x92", spent > 0 ? spent : -spent);
-        app_float(a, where, t, spent > 0 ? COLOR_AMBER : 0xff8a7a);
+        bool weave = weave_campaign(next);
+        snprintf(t, sizeof t, "%s%d%s", spent > 0 ? "+" : "\xe2\x88\x92", spent > 0 ? spent : -spent, weave ? "" : "\xc2\xa2");
+        app_float(a, where, t, spent > 0 ? (weave ? COLOR_TEAL : COLOR_AMBER) : 0xff8a7a);
     }
     if (spent > 0 && !c.nsounds) sound(&c, SND_COINS);
     if (!c.nsounds && (spent || player_c(next)->influence != player_c(prev)->influence)) sound(&c, SND_CHOOSE);
@@ -152,6 +164,15 @@ void app_turn_felt(App *a, const Game *prev) {
         sfx_play(SND_GAMEOVER, 0);
         mapview_shake(&a->map, true);
         sfx_vibrate((const int[]){60, 60, 120}, 3);
+    } else if (g->play.goal_turn >= 0 && prev->play.goal_turn < 0) {
+        sfx_play(SND_GOAL, 0);
+        sfx_vibrate((const int[]){20, 40, 20, 40, 60}, 5);
+    } else if (weave_campaign(g)) {
+        /* The Weave thinks in years: a slow beat. */
+        sfx_play(SND_HEARTBEAT, 0);
+        sfx_vibrate((const int[]){20}, 1);
+        if (g->play.threat_house >= 0 && prev->play.threat_house < 0) sfx_play(SND_WAR, 0.8f);
+        return;
     } else {
         sfx_play(SND_TURN, 0);
         sfx_vibrate((const int[]){20}, 1);

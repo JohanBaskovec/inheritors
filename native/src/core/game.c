@@ -203,12 +203,34 @@ static void new_rivals(Game *g, const int *names, const int *beliefs, const int 
     }
 }
 
-void game_new(Game *g, uint32_t seed) {
+void game_new(Game *g, uint32_t seed) { game_new_campaign(g, seed, CAMPAIGN_HOUSE); }
+
+/* Playing the Weave: the Weave is the first faction, with no land, family or colony of its own. */
+static void new_weave_faction(Game *g) {
+    Faction *h = &g->factions[0];
+    memset(h, 0, sizeof *h);
+    h->used = true;
+    snprintf(h->name, NAME_LEN, "The Weave");
+    h->color = 0x3fd0c9;
+    /* Where the newcomers' first ships came down: the houses land away from it, the heart far from it. */
+    h->capital = g->world.landing;
+    h->head = -1;
+    h->army.commander = h->army.target = -1;
+    g->faction_count = 1;
+}
+
+void game_new_campaign(Game *g, uint32_t seed, int campaign) {
     memset(g, 0, sizeof *g);
     world_generate(&g->world, seed, MAP_WIDTH, MAP_HEIGHT);
+    g->campaign = (int8_t)campaign;
     g->rng = seed ^ 0x9e3779b9u;
     g->player = 0;
     g->proposal_law = -1;
+    g->play.threat_house = -1;
+    g->play.goal_turn = -1;
+    bool weave = campaign == CAMPAIGN_WEAVE;
+    /* The Weave held this land before the newcomers came down. */
+    if (weave) world_plant_forests(&g->world, WP_FOREST_THRESHOLD);
     /* The houses of the campaign: names, beliefs and banners, shuffled. */
     int names[HOUSE_NAME_COUNT], beliefs[AGENDA_COUNT], colors[HOUSE_COLOR_COUNT];
     for (int k = 0; k < HOUSE_NAME_COUNT; k++) names[k] = k;
@@ -218,17 +240,24 @@ void game_new(Game *g, uint32_t seed) {
     shuffle(g, beliefs, AGENDA_COUNT);
     shuffle(g, colors, HOUSE_COLOR_COUNT);
     char name[NAME_LEN];
-    snprintf(name, sizeof name, "House %s", HOUSE_NAMES[names[0]]);
-    new_house(g, 0, name, 0xffb347, false, g->world.landing, B_GENERATOR);
-    /* Your founding head holds a belief none of the rivals' founders do. */
-    found_family(g, 0, beliefs[RIVAL_COUNT % AGENDA_COUNT]);
-    const Person *h = head_of(g, 0);
-    char head[48];
-    full_name(g, h, head, sizeof head);
-    add_chronicle(g, "%s landed on %s with the family and %d colonists.", head, g->world.planet, HOUSE_START_POPULATION);
+    if (weave) new_weave_faction(g);
+    else {
+        snprintf(name, sizeof name, "House %s", HOUSE_NAMES[names[0]]);
+        new_house(g, 0, name, 0xffb347, false, g->world.landing, B_GENERATOR);
+        /* Your founding head holds a belief none of the rivals' founders do. */
+        found_family(g, 0, beliefs[RIVAL_COUNT % AGENDA_COUNT]);
+        const Person *h = head_of(g, 0);
+        char head[48];
+        full_name(g, h, head, sizeof head);
+        add_chronicle(g, "%s landed on %s with the family and %d colonists.", head, g->world.planet, HOUSE_START_POPULATION);
+    }
     int rival_beliefs[RIVAL_COUNT], rival_colors[RIVAL_COUNT];
     for (int k = 0; k < RIVAL_COUNT; k++) rival_beliefs[k] = beliefs[k % AGENDA_COUNT], rival_colors[k] = colors[k % HOUSE_COLOR_COUNT];
     new_rivals(g, names, rival_beliefs, rival_colors);
+    /* Against the Weave, the houses land with all the troops their heads want. */
+    if (weave)
+        for (int f = 1; f < g->faction_count; f++)
+            g->factions[f].army.troops = (int)js_round(RIVAL_START_TROOPS + temper_aggression(head_of(g, f)) * RIVAL_TROOPS_PER_AGGRESSION);
     int seats[FACTION_MAX];
     for (int f = 0; f < g->faction_count; f++) seats[f] = g->factions[f].capital;
     place_deposits(&g->world, seats, g->faction_count);
@@ -241,7 +270,10 @@ void game_new(Game *g, uint32_t seed) {
     new_clans(g);
     new_weave(g);
     new_mystery(g);
-    refresh_seekers(g);
+    if (weave) {
+        setup_weave_campaign(g);
+        add_chronicle(g, "Ships came down out of the sky, and strangers began to cut the forest.");
+    } else refresh_seekers(g);
     fog_look(g);
 }
 

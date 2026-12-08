@@ -247,6 +247,15 @@ static void wants(Game *g, int f, Wants *out) {
     want(out, next_for(PROD_FOOD, &p));
 }
 
+bool ai_land_short(Game *g, int f) {
+    Wants w;
+    wants(g, f, &w);
+    if (!w.n) return false;
+    for (int k = 0; k < w.n; k++)
+        if (in_reach(g, f, w.list[k])) return false;
+    return true;
+}
+
 /* --- Upgrades -------------------------------------------------------------------------------- */
 
 static bool mechanized(int b) {

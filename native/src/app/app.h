@@ -8,6 +8,8 @@
 #include "ui.h"
 
 enum { TAB_WORLD, TAB_INDUSTRY, TAB_MARKET, TAB_FAMILY, TAB_HOUSES, TAB_COUNT };
+/* Playing the Weave, the tabs are fewer. */
+enum { WTAB_WORLD, WTAB_NEWCOMERS, WTAB_BODY, WTAB_COUNT };
 
 /* What a button does. */
 enum {
@@ -77,13 +79,20 @@ enum {
     A_INTRO_CLOSE,
     A_SOUND,         /* turns sound on or off */
     A_VIBRATION,
+    A_SIDE,          /* a new campaign's side: 0 a house, 1 the Weave */
+    A_GROW,          /* playing the Weave: the forest grows into the selected hex */
+    A_ORGAN,         /* arg: the organ to grow in the selected hex */
+    A_OVERGROW,      /* the selected house's hex */
+    A_STORM,         /* arg: a house */
+    A_WHISPER,       /* arg: a house */
+    A_PACT,          /* arg: a house */
 };
 
 enum { CT_ACCEPT, CT_DECLINE, CT_CANCEL_ASK, CT_CANCEL };
 #define CONTRACT_ARG(id, act) ((id) * 4 + (act))
 
 /* What a new campaign shows before play. */
-enum { OPENING_NONE, OPENING_SETUP, OPENING_INTRO };
+enum { OPENING_NONE, OPENING_SETUP, OPENING_INTRO, OPENING_SIDE, OPENING_WEAVE_INTRO };
 
 /* What you can do with a clan, from its card. */
 enum { CA_GIFT, CA_TRADE, CA_STOP_TRADE, CA_HIRE, CA_LET_GO, CA_ALLY, CA_PROTECT, CA_UNPROTECT, CA_DISPLACE };
@@ -180,6 +189,8 @@ void app_float(App *a, int index, const char *text, uint32_t color);
 void app_save(App *a);
 void app_save_settings(void);
 void app_new_game(App *a, uint32_t seed);
+/* A new campaign from a side, with no opening screens. */
+void app_new_campaign(App *a, uint32_t seed, int campaign);
 uint32_t app_fresh_seed(void);
 /* Centres the map on a hex, a little above the middle so a sheet leaves it in view. */
 void app_focus(App *a, int index);

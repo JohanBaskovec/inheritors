@@ -530,9 +530,9 @@ static int most_hated(const Game *g, double below, int spared, bool need_targets
     return best;
 }
 
-static int overgrow_strength(const Game *g, int index) { return WEAVE_OVERGROW_BASE + dens_near(g, index) * WEAVE_DEN_STRENGTH; }
+static int creature_strength(const Game *g, int index) { return WEAVE_OVERGROW_BASE + dens_near(g, index) * WEAVE_DEN_STRENGTH; }
 
-static int holding_defence(const Game *g, int index) {
+static int edge_guard(const Game *g, int index) {
     int owner = g->world.tiles[index].owner;
     return is_house(g, owner) ? imax(WEAVE_MIN_DEFENCE, (int)js_round(g->factions[owner].army.troops * WEAVE_HOLDING_DEFENCE)) : 0;
 }
@@ -555,7 +555,7 @@ static int pick_target(Game *g, const int *targets, int n) {
     int best = targets[0];
     double top = -INFINITY;
     for (int k = 0; k < n; k++) {
-        double s = overgrow_strength(g, targets[k]) - holding_defence(g, targets[k]) + game_rand(g) * 0.5;
+        double s = creature_strength(g, targets[k]) - edge_guard(g, targets[k]) + game_rand(g) * 0.5;
         if (s > top) top = s, best = targets[k];
     }
     return best;
@@ -570,7 +570,7 @@ static void overgrowth(Game *g, SeasonReport *rep) {
     int n = overgrow_targets(g, enemy, targets);
     int target = pick_target(g, targets, n);
     /* Too strong for its creatures: it grows a den at the holding's edge first. */
-    if (overgrow_strength(g, target) * 1.25 <= holding_defence(g, target) || !dens_near(g, target)) {
+    if (creature_strength(g, target) * 1.25 <= edge_guard(g, target) || !dens_near(g, target)) {
         int spot = -1;
         double top = -INFINITY;
         for (int i = 0; i < tiles(g); i++) {
@@ -596,7 +596,7 @@ static void overgrowth(Game *g, SeasonReport *rep) {
     snprintf(what, sizeof what, "%s", BUILDINGS[t->building].name);
     if (what[0] >= 'A' && what[0] <= 'Z') what[0] = (char)(what[0] + 32);
     h->army.troops = imax(0, h->army.troops - 1);
-    if (overgrow_strength(g, target) * (0.75 + game_rand(g) * 0.5) > holding_defence(g, target)) {
+    if (creature_strength(g, target) * (0.75 + game_rand(g) * 0.5) > edge_guard(g, target)) {
         raze(g, target);
         t->road = ROAD_NONE;
         t->owner = NO_OWNER;

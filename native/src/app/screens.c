@@ -9,6 +9,7 @@
 #include "config.h"
 #include "hex.h"
 #include "sfx.h"
+#include "util.h"
 #include "theme.h"
 
 #define MINUS "\xe2\x88\x92"
@@ -98,7 +99,13 @@ static int amounts(char *out, size_t n, const int *am, bool skip_power) {
 
 /* --- The top bar ------------------------------------------------------------------ */
 
+static void weave_top_bar(App *a, int top);
+
 static void top_bar(App *a, int top) {
+    if (weave_campaign(a->game)) {
+        weave_top_bar(a, top);
+        return;
+    }
     Ui *ui = &a->ui;
     Game *g = a->game;
     Faction *me = player(g);
@@ -159,13 +166,16 @@ static void top_bar(App *a, int top) {
 static void bottom_nav(App *a, int bottom) {
     Ui *ui = &a->ui;
     static const char *NAMES[TAB_COUNT] = {"World", "Industry", "Market", "Family", "Houses"};
+    static const char *WEAVE_NAMES[WTAB_COUNT] = {"World", "Newcomers", "The Weave"};
+    bool weave = weave_campaign(a->game);
+    int count = weave ? WTAB_COUNT : TAB_COUNT;
     Clay_ElementId id = CLAY_ID("Nav");
     ui_add_panel(ui, id);
     CLAY({.id = id,
           .layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .padding = {ui_px(ui, 6), ui_px(ui, 6), ui_px(ui, 4), (uint16_t)(bottom + ui_px(ui, 4))}},
           .backgroundColor = cc(COLOR_PANEL, 0.97f),
           .border = {.color = cc(COLOR_PANEL_EDGE, 1), .width = {0, 0, 1, 0, 0}}}) {
-        for (int t = 0; t < TAB_COUNT; t++) {
+        for (int t = 0; t < count; t++) {
             Clay_ElementId bid = ui_add_button(ui, A_TAB, t, true);
             bool on = a->tab == t && !a->show_report;
             CLAY({.id = bid,
@@ -173,7 +183,7 @@ static void bottom_nav(App *a, int bottom) {
                              .childAlignment = {.x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER}},
                   .backgroundColor = cc(COLOR_BUTTON_HOVER, Clay_PointerOver(bid) ? 0.6f : 0),
                   .cornerRadius = CLAY_CORNER_RADIUS(8 * ui->scale)}) {
-                text(ui, ui_str(ui, "%s", NAMES[t]), on ? FONT_BOLD : FONT_BODY, on ? COLOR_AMBER : COLOR_MUTED);
+                text(ui, ui_str(ui, "%s", weave ? WEAVE_NAMES[t] : NAMES[t]), on ? FONT_BOLD : FONT_BODY, on ? (weave ? COLOR_TEAL : COLOR_AMBER) : COLOR_MUTED);
             }
         }
     }
@@ -867,21 +877,22 @@ static void menu(App *a, float max_h) {
     Ui *ui = &a->ui;
     SHEET_BEGIN(a, "MenuSheet", max_h) {
         text(ui, CLAY_STRING("Menu"), FONT_TITLE, COLOR_TEXT);
-        text(ui, ui_str(ui, "Planet %s, seed %u. Your colony is saved after every move.", a->game->world.planet, a->game->world.seed), FONT_SMALL,
+        bool weave = weave_campaign(a->game);
+        text(ui, ui_str(ui, "Planet %s, seed %u. Your %s is saved after every move.", a->game->world.planet, a->game->world.seed, weave ? "campaign" : "colony"), FONT_SMALL,
              COLOR_MUTED);
         CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
             button(a, feel_settings.sound ? CLAY_STRING("Sound: on") : CLAY_STRING("Sound: off"), A_SOUND, 0, true, BTN_NORMAL);
             button(a, feel_settings.vibration ? CLAY_STRING("Vibration: on") : CLAY_STRING("Vibration: off"), A_VIBRATION, 0, true, BTN_NORMAL);
         }
         CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
-            button(a, CLAY_STRING("Reset this season"), A_RESET_TURN, 0, true, BTN_NORMAL);
-            if (a->game->has_report) button(a, CLAY_STRING("Last report"), A_REPORT_OPEN, 0, true, BTN_NORMAL);
+            button(a, weave ? CLAY_STRING("Reset this year") : CLAY_STRING("Reset this season"), A_RESET_TURN, 0, true, BTN_NORMAL);
+            if (weave ? a->game->play.has_log : a->game->has_report) button(a, CLAY_STRING("Last report"), A_REPORT_OPEN, 0, true, BTN_NORMAL);
         }
         CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
-            button(a, CLAY_STRING("New colony"), A_NEW_GAME, 0, true, BTN_DANGER);
+            button(a, CLAY_STRING("New campaign"), A_NEW_GAME, 0, true, BTN_DANGER);
             button(a, CLAY_STRING("Close"), A_MENU_CLOSE, 0, true, BTN_NORMAL);
         }
-        text(ui, CLAY_STRING("A new colony lands on a new planet; this one is lost."), FONT_SMALL, COLOR_MUTED);
+        text(ui, CLAY_STRING("A new campaign begins on a new planet, as a house or as the Weave; this one is lost."), FONT_SMALL, COLOR_MUTED);
     }
 }
 
@@ -1427,10 +1438,12 @@ static void event_card(App *a, float max_h) {
 static void game_over(App *a, float max_h) {
     Ui *ui = &a->ui;
     Game *g = a->game;
+    bool weave = weave_campaign(g);
     SHEET_BEGIN(a, "Over", max_h) {
-        text(ui, CLAY_STRING("The end of the house"), FONT_TITLE, COLOR_AMBER);
+        text(ui, weave ? CLAY_STRING("The Weave is dead") : CLAY_STRING("The end of the house"), FONT_TITLE, weave ? COLOR_TEAL : COLOR_AMBER);
         text(ui, ui_str(ui, "%s", g->over_reason), FONT_BODY, COLOR_TEXT);
-        text(ui, ui_str(ui, "The house lasted %d years and ended with %d credits.", g->turn / 4, player_c(g)->credits), FONT_BODY, COLOR_MUTED);
+        if (weave) text(ui, ui_str(ui, "The Weave endured the newcomers %d years.", years_played(g)), FONT_BODY, COLOR_MUTED);
+        else text(ui, ui_str(ui, "The house lasted %d years and ended with %d credits.", g->turn / 4, player_c(g)->credits), FONT_BODY, COLOR_MUTED);
         heading(ui, "Last pages of the chronicle");
         for (int k = g->chronicle_count > 8 ? g->chronicle_count - 8 : 0; k < g->chronicle_count; k++)
             text(ui, ui_str(ui, "%s", chronicle_at(g, k)->text), FONT_BODY, COLOR_TEXT);
@@ -1439,7 +1452,7 @@ static void game_over(App *a, float max_h) {
                 text(ui, ui_str(ui, "%s still hums in the archive, advising no one.", person_name(a, &g->people[k])), FONT_BODY, COLOR_TEAL);
                 break;
             }
-        CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("New colony"), A_NEW_GAME, 0, true, BTN_PRIMARY); }
+        CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("New campaign"), A_NEW_GAME, 0, true, BTN_PRIMARY); }
     }
 }
 
@@ -2430,6 +2443,349 @@ static void intro_screen(App *a, float max_h) {
     }
 }
 
+/* --- Playing the Weave ------------------------------------------------------------------------ */
+
+/* A warning in a box: a march on the heart. */
+static void warn_box(App *a, const char *s) {
+    Ui *ui = &a->ui;
+    CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .padding = {ui_px(ui, 12), ui_px(ui, 12), ui_px(ui, 8), ui_px(ui, 8)}},
+          .backgroundColor = cc(0x2a1616, 0.95f),
+          .cornerRadius = CLAY_CORNER_RADIUS(10 * ui->scale),
+          .border = {.color = cc(COLOR_BAD, 0.7f), .width = {1, 1, 1, 1, 0}}}) {
+        text(ui, ui_str(ui, "%s", s), FONT_BODY, COLOR_TEXT);
+    }
+}
+
+static const char *threat_line(App *a) {
+    const Game *g = a->game;
+    int f = g->play.threat_house;
+    if (f < 0) return NULL;
+    return ui_str(&a->ui, "%s is marching on your heart with %d troops. They arrive at the end of this year. Your heart's defence: %d.", g->factions[f].name,
+                  g->factions[f].army.troops, heart_defence(g))
+        .chars;
+}
+
+static void weave_top_bar(App *a, int top) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    const Faction *me = player_c(g);
+    int biomass, spores, fled, absorbed, pacts, total;
+    weave_income(g, &biomass, &spores);
+    answered(g, &fled, &absorbed, &pacts, &total);
+    int health = weave_health(g), years = years_played(g);
+    Clay_ElementId id = CLAY_ID("TopBar");
+    ui_add_panel(ui, id);
+    CLAY({.id = id,
+          .layout = {.sizing = {.width = CLAY_SIZING_GROW(0)},
+                     .layoutDirection = CLAY_TOP_TO_BOTTOM,
+                     .padding = {ui_px(ui, 14), ui_px(ui, 14), (uint16_t)(top + ui_px(ui, 8)), ui_px(ui, 8)},
+                     .childGap = ui_px(ui, 6)},
+          .backgroundColor = cc(COLOR_PANEL, 0.97f)}) {
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
+                chip(ui, ui_str(ui, "Year %d", years + 1), FONT_TITLE, COLOR_TEAL);
+                chip(ui, ui_str(ui, "The Weave of %s", g->world.planet), FONT_SMALL, COLOR_MUTED);
+            }
+            button(a, CLAY_STRING("Menu"), A_MENU, 0, true, BTN_QUIET);
+            button(a, CLAY_STRING("Undo"), A_UNDO, 0, a->undo_count > 0, BTN_NORMAL);
+            if (g->over) button(a, CLAY_STRING("The Weave is dead"), A_END_TURN, 0, false, BTN_PRIMARY);
+            else if (g->event_count) button(a, ui_str(ui, "Decide (%d)", g->event_count), A_END_TURN, 0, true, BTN_PRIMARY);
+            else button(a, CLAY_STRING("End year"), A_END_TURN, 0, true, BTN_PRIMARY);
+        }
+        bool narrow = a->width < 560 * ui->scale;
+        for (int line = 0; line < (narrow ? 2 : 1); line++)
+            CLAY({.layout = {.childGap = ui_px(ui, 14), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+                if (line == 0) {
+                    CLAY({.layout = {.childGap = ui_px(ui, 4)}}) {
+                        chip(ui, ui_str(ui, "%d biomass", me->credits), FONT_BOLD, COLOR_TEAL);
+                        chip(ui, ui_str(ui, "(+%d)", biomass), FONT_BODY, COLOR_GOOD);
+                    }
+                    CLAY({.layout = {.childGap = ui_px(ui, 4)}}) {
+                        chip(ui, ui_str(ui, "%d spores", me->influence), FONT_BODY, COLOR_TEXT);
+                        chip(ui, ui_str(ui, "(+%d)", spores), FONT_BODY, COLOR_GOOD);
+                    }
+                }
+                if (line == 1 || !narrow) {
+                    chip(ui, ui_str(ui, "%d%% forest", health), FONT_BODY, health < 40 ? COLOR_BAD : COLOR_TEXT);
+                    chip(ui, ui_str(ui, "%d/%d answered", fled + absorbed + pacts, total), FONT_BODY, COLOR_TEXT);
+                    if (g->play.threat_house >= 0) chip(ui, CLAY_STRING("A march on the heart!"), FONT_BOLD, COLOR_BAD);
+                }
+            }
+        text(ui,
+             g->play.outcome == OUTCOME_ANSWERED ? CLAY_STRING("The newcomers are answered. The campaign goes on.")
+             : g->play.outcome == OUTCOME_ENDURED ? CLAY_STRING("The Weave has endured. The campaign goes on.")
+                                                  : ui_str(ui, "Answer the newcomers" DOT "%d years left", imax(0, WP_YEARS - years)),
+             FONT_SMALL, COLOR_MUTED);
+    }
+}
+
+static void weave_hex_sheet(App *a, float max_h) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    int i = a->selected;
+    const Tile *t = &g->world.tiles[i];
+    Coord c = hex_coord(i, g->world.width);
+    int clan = clan_at(g, i), owner = t->owner;
+    bool held = owner != NO_OWNER && owner != g->player && !g->factions[owner].gone;
+    const char *title = held ? ui_str(ui, "%s: %s", g->factions[owner].name, t->building ? lower_first(a, BUILDINGS[t->building].name) : "land").chars
+                        : i == g->mystery.heart ? "The heart"
+                        : clan >= 0             ? ui_str(ui, "Village of %s", g->clans[clan].name).chars
+                        : t->building           ? BUILDINGS[t->building].name
+                        : t->terrain == TERRAIN_FOREST ? "Your forest"
+                                                       : TERRAIN[t->terrain].name;
+    SHEET_BEGIN(a, "Sheet", max_h) {
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 2)}}) {
+                text(ui, ui_str(ui, "%s", title), FONT_TITLE, held ? g->factions[owner].color : COLOR_TEXT);
+                text(ui, ui_str(ui, "%s" DOT "hex %d, %d", TERRAIN[t->terrain].name, c.col, c.row), FONT_SMALL, COLOR_MUTED);
+            }
+            button(a, CLAY_STRING("Close"), A_CLOSE_SHEET, 0, true, BTN_NORMAL);
+        }
+        if (held) {
+            const Person *lead = head_of(g, owner);
+            const char *stand = standing(g, owner);
+            text(ui, ui_str(ui, "%s, led by %s. %c%s.", AGENDAS[agenda_of(g, owner)].name, lead ? person_name(a, lead) : "no one", stand[0] - 32, stand + 1), FONT_SMALL,
+                 COLOR_MUTED);
+            text(ui,
+                 ui_str(ui, "Touched %d%%" DOT "fear %d" DOT "trust %d" DOT "%d troops.", (int)js_round(g->weave.touched[owner]), (int)js_round(g->play.fear[owner]),
+                        (int)js_round(g->play.trust[owner]), g->factions[owner].army.troops),
+                 FONT_BODY, COLOR_TEXT);
+            option_button(a, A_OVERGROW, 0, "Overgrow it", ui_str(ui, "%d biomass", WP_OVERGROW_COST).chars,
+                          ui_str(ui, "Roots and creatures (strength %d, more from dens within %d) against %d defenders: %d%% chance. Taken, it becomes forest.%s Can't be undone.",
+                                 overgrow_strength(g, i), WP_DEN_RADIUS, holding_defence(g, i), overgrow_odds(g, i),
+                                 t->building == B_HALL ? ui_str(ui, " A frightened house (fear %d+) that loses its hall flees.", WP_FLEE_FEAR).chars : "")
+                              .chars,
+                          can_overgrow(g, i));
+        } else if (i == g->mystery.heart) {
+            text(ui, CLAY_STRING("A root mass the size of a mountain, glowing with slow thought. If the newcomers burn it, the Weave dies."), FONT_BODY, COLOR_TEXT);
+            text(ui,
+                 ui_str(ui, "Defence %d: %d, +%d for each creature den within %d hexes, +%d for each Vael clan.", heart_defence(g), WP_HEART_DEFENCE, WP_DEN_STRENGTH,
+                        WP_DEN_RADIUS, WP_HEART_PER_CLAN),
+                 FONT_SMALL, COLOR_MUTED);
+            const char *th = threat_line(a);
+            if (th) warn_box(a, th);
+        } else if (clan >= 0) {
+            const Clan *k = &g->clans[clan];
+            text(ui,
+                 ui_str(ui, "%d Vael, led by %s. Every one of them is Touched: your hands among the stalks. Each clan brings %d spore a year and guards your heart.", k->people,
+                        k->head >= 0 ? g->people[k->head].name : "no one", WP_SPORES_PER_CLAN),
+                 FONT_BODY, COLOR_TEXT);
+        } else if (t->terrain == TERRAIN_FOREST) {
+            static uint8_t joined[MAP_MAX_TILES];
+            weave_core(g, joined);
+            bool wild = g->play.wild[i];
+            text(ui,
+                 wild ? CLAY_STRING("This lobe broke away and grew its own will. Reach it with your forest again and it rejoins you.")
+                 : joined[i] ? CLAY_STRING("Joined to your heart through the forest.")
+                             : ui_str(ui, "Cut off from your heart: it yields half, and a lobe of %d+ hexes without a spore tower may break away.", WP_LOBE_BREAK_SIZE),
+                 FONT_SMALL, COLOR_MUTED);
+            if (t->building) text(ui, ui_str(ui, "%s", BUILDINGS[t->building].description), FONT_BODY, COLOR_TEXT);
+            else if (!wild) {
+                heading(ui, "Grow an organ");
+                static const int ORGANS[3] = {B_SPORE_TOWER, B_DIGESTER, B_DEN};
+                for (int k = 0; k < 3; k++)
+                    option_button(a, A_ORGAN, ORGANS[k], BUILDINGS[ORGANS[k]].name, ui_str(ui, "%d biomass", BUILDINGS[ORGANS[k]].cost).chars,
+                                  BUILDINGS[ORGANS[k]].description, can_grow_organ(g, i, ORGANS[k]));
+            }
+        } else if (t->terrain == TERRAIN_PLAINS) {
+            text(ui, CLAY_STRING("Open ground the newcomers want."), FONT_SMALL, COLOR_MUTED);
+            option_button(a, A_GROW, 0, "Grow into it", ui_str(ui, "%d biomass", WP_GROW_COST).chars,
+                          "The forest spreads here. Join cut-off lobes back to your heart, or hem the newcomers in.", can_grow(g, i));
+        } else {
+            text(ui, CLAY_STRING("The Weave cannot grow here."), FONT_SMALL, COLOR_MUTED);
+        }
+    }
+}
+
+static int holdings_of(const Game *g, int f, int *hall) {
+    int n = 0;
+    *hall = -1;
+    for (int i = 0; i < world_size(&g->world); i++) {
+        const Tile *t = &g->world.tiles[i];
+        if (t->owner != f || !t->building) continue;
+        n++;
+        if (t->building == B_HALL) *hall = i;
+    }
+    return n;
+}
+
+static void newcomers(App *a, float max_h) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    int fled, absorbed, pacts, total;
+    answered(g, &fled, &absorbed, &pacts, &total);
+    SHEET_BEGIN(a, "Newcomers", max_h) {
+        text(ui, CLAY_STRING("The newcomers"), FONT_TITLE, COLOR_TEAL);
+        text(ui,
+             ui_str(ui, "Answer every house to win: drive it off (overgrow its hall once it fears you), absorb it (its colonists all Touched), or bind it with a pact. You have answered %d of %d.",
+                    fled + absorbed + pacts, total),
+             FONT_SMALL, COLOR_MUTED);
+        const char *th = threat_line(a);
+        if (th) warn_box(a, th);
+        for (int f = 0; f < g->faction_count; f++) {
+            if (f == g->player || !g->factions[f].used) continue;
+            const Faction *h = &g->factions[f];
+            const Person *lead = head_of(g, f);
+            int hall, n = holdings_of(g, f, &hall);
+            divider(ui);
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .padding = {ui_px(ui, 10), 0, 0, 0}, .childGap = ui_px(ui, 6)},
+                  .border = {.color = cc(h->color, 0.8f), .width = {3, 0, 0, 0, 0}}}) {
+                CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8)}}) {
+                    CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) { text(ui, ui_str(ui, "%s", h->name), FONT_BOLD, h->color); }
+                    text(ui, ui_str(ui, "%s", standing(g, f)), FONT_SMALL, COLOR_MUTED);
+                }
+                text(ui,
+                     h->gone ? ui_str(ui, "%s. Its ships wait in orbit.", AGENDAS[agenda_of(g, f)].name)
+                             : ui_str(ui, "%s, led by %s. %d holdings, %d troops.", AGENDAS[agenda_of(g, f)].name, lead ? person_name(a, lead) : "no one", n, h->army.troops),
+                     FONT_SMALL, COLOR_MUTED);
+                if (!h->gone) {
+                    CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
+                        stat(a, ui_str(ui, "%d%%", (int)js_round(g->weave.touched[f])).chars, "Touched");
+                        stat(a, ui_str(ui, "%d", (int)js_round(g->play.fear[f])).chars, "fear");
+                        stat(a, ui_str(ui, "%d", (int)js_round(g->play.trust[f])).chars, "trust");
+                        stat(a, g->play.pact[f] ? "yes" : "no", "pact");
+                    }
+                }
+                if (newcomer(g, f)) {
+                    option_button(a, A_STORM, f, "Spore storm", ui_str(ui, "%d spores", WP_STORM_COST).chars,
+                                  ui_str(ui, "They lose %d wealth and %d%% of their troops. Fear +%d, Touched +%d, trust %d.", WP_STORM_WEALTH, (int)(WP_STORM_TROOPS * 100),
+                                         WP_STORM_FEAR, WP_STORM_TOUCHED, WP_STORM_TRUST)
+                                      .chars,
+                                  can_storm(g, f));
+                    option_button(a, A_WHISPER, f, "Send dreams", ui_str(ui, "%d spores", WP_WHISPER_COST).chars,
+                                  ui_str(ui, "Whisper to their heirs in their sleep. Trust +%d, Touched +%d. Trust fades by %d a year.", WP_WHISPER_TRUST, WP_WHISPER_TOUCHED,
+                                         WP_TRUST_DRIFT)
+                                      .chars,
+                                  can_whisper(g, f));
+                    if (!g->play.pact[f])
+                        option_button(a, A_PACT, f, "Offer a pact", ui_str(ui, "%d spores", WP_PACT_COST).chars,
+                                      "They swear never to cut your forest again, and count as answered.", can_offer_pact(g, f));
+                }
+                if (hall >= 0) button(a, CLAY_STRING("Show their hall"), A_GOTO, hall, true, BTN_NORMAL);
+            }
+        }
+    }
+}
+
+static void weave_body(App *a, float max_h) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    int trees = forest_count(g), joined = weave_core(g, NULL), biomass, spores;
+    weave_income(g, &biomass, &spores);
+    static int16_t label[MAP_MAX_TILES];
+    static int sizes[64];
+    int lobes = weave_lobes(g, label, sizes, 64), wild = 0;
+    for (int i = 0; i < world_size(&g->world); i++) wild += g->play.wild[i];
+    int heart = g->mystery.heart;
+    SHEET_BEGIN(a, "Body", max_h) {
+        text(ui, CLAY_STRING("The Weave"), FONT_TITLE, COLOR_TEAL);
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
+            stat(a, ui_str(ui, "%d", trees).chars, ui_str(ui, "forest hexes (%d%%)", weave_health(g)).chars);
+            stat(a, ui_str(ui, "%d", joined).chars, "joined to the heart");
+        }
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
+            stat(a, ui_str(ui, "+%d", biomass).chars, "biomass a year");
+            stat(a, ui_str(ui, "+%d", spores).chars, "spores a year");
+        }
+        text(ui,
+             ui_str(ui, "Every forest hex joined to the heart yields %d biomass a year; cut-off lobes yield half. Below %d%% of your first forest, the Weave dies.",
+                    (int)WP_BIOMASS_PER_FOREST, (int)(WP_LOSE_FOREST_SHARE * 100)),
+             FONT_SMALL, COLOR_MUTED);
+        if (lobes) {
+            char list[160] = "";
+            for (int k = 0; k < lobes && k < 64; k++) snprintf(list + strlen(list), sizeof list - strlen(list), "%s%d", k ? ", " : "", sizes[k]);
+            text(ui,
+                 ui_str(ui, "%d cut-off %s: %s hexes. Grow forest to join them back, or a spore tower keeps a lobe loyal.", lobes, lobes == 1 ? "lobe" : "lobes", list),
+                 FONT_BODY, COLOR_TEXT);
+        }
+        if (wild) text(ui, ui_str(ui, "%d hexes broke away and follow their own will.", wild), FONT_SMALL, COLOR_MUTED);
+        heading(ui, "Organs");
+        text(ui,
+             ui_str(ui, "%d spore towers, %d digesting stalks, %d creature dens. Tap a forest hex to grow one.", live_organs(g, B_SPORE_TOWER, NULL),
+                    live_organs(g, B_DIGESTER, NULL), live_organs(g, B_DEN, NULL)),
+             FONT_BODY, COLOR_TEXT);
+        heading(ui, "The heart");
+        text(ui, ui_str(ui, "Defence %d.", heart_defence(g)), FONT_BODY, COLOR_TEXT);
+        const char *th = threat_line(a);
+        if (th) warn_box(a, th);
+        if (heart >= 0) button(a, CLAY_STRING("Show the heart"), A_GOTO, heart, true, BTN_NORMAL);
+        heading(ui, "Memory");
+        text(ui, ui_str(ui, "Year %d of the newcomers. The Weave remembers:", years_played(g) + 1), FONT_SMALL, COLOR_MUTED);
+        for (int k = g->chronicle_count - 1; k >= 0 && k >= g->chronicle_count - 12; k--) text(ui, ui_str(ui, "%s", chronicle_at(g, k)->text), FONT_BODY, COLOR_TEXT);
+    }
+}
+
+static void weave_report(App *a, float max_h) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    static const char *TITLES[WLOG_COUNT] = {"The Weave", "Spores among the newcomers", "The newcomers"};
+    static const char *WARN[] = {"march", "burned", "cleared", "killed", "broken away"};
+    SHEET_BEGIN(a, "Report", max_h) {
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
+                text(ui, ui_str(ui, "Year %d report", years_played(g)), FONT_TITLE, COLOR_TEAL);
+                text(ui, CLAY_STRING("How the year went"), FONT_SMALL, COLOR_MUTED);
+            }
+            button(a, ui_str(ui, "Into year %d", years_played(g) + 1), A_REPORT_CLOSE, 0, true, BTN_PRIMARY);
+        }
+        for (int s = 0; s < WLOG_COUNT; s++) {
+            if (!g->play.log_count[s]) continue;
+            heading(ui, TITLES[s]);
+            for (int k = 0; k < g->play.log_count[s]; k++) {
+                const char *line = g->play.log[s][k];
+                bool warn = false;
+                for (size_t w = 0; w < sizeof WARN / sizeof WARN[0]; w++) warn |= strstr(line, WARN[w]) != NULL;
+                text(ui, ui_str(ui, "%s", line), FONT_BODY, warn ? 0xffcf7a : COLOR_TEXT);
+            }
+        }
+        const char *th = threat_line(a);
+        if (th) warn_box(a, th);
+    }
+}
+
+static void side_screen(App *a, float max_h) {
+    Ui *ui = &a->ui;
+    SHEET_BEGIN(a, "Side", max_h) {
+        text(ui, CLAY_STRING("Inheritors"), FONT_TITLE, COLOR_TEXT);
+        text(ui, CLAY_STRING("Forty ships warped into an uncharted region of space. On one world, the forests are a single living mind."), FONT_BOLD, COLOR_TEXT);
+        heading(ui, "Choose your side");
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
+            text(ui, CLAY_STRING("A house"), FONT_BOLD, COLOR_AMBER);
+            text(ui, CLAY_STRING("Lead a family corporation across generations: build industry, trade, scheme on the council, and face a planet that remembers."), FONT_BODY,
+                 COLOR_TEXT);
+        }
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
+            text(ui, CLAY_STRING("The Weave"), FONT_BOLD, COLOR_TEAL);
+            text(ui, CLAY_STRING("Be the planet. Grow, think in years, and answer the newcomers who cut your forests: absorb them, drive them off, or make peace."), FONT_BODY,
+                 COLOR_TEXT);
+        }
+        CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
+            button(a, CLAY_STRING("A house"), A_SIDE, 0, true, BTN_PRIMARY);
+            button(a, CLAY_STRING("The Weave"), A_SIDE, 1, true, BTN_NORMAL);
+        }
+    }
+}
+
+static void weave_intro_screen(App *a, float max_h) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    int houses = 0;
+    for (int f = 0; f < g->faction_count; f++) houses += f != g->player && g->factions[f].used;
+    SHEET_BEGIN(a, "WeaveIntro", max_h) {
+        text(ui, CLAY_STRING("The Weave"), FONT_TITLE, COLOR_TEAL);
+        text(ui, CLAY_STRING("For an age you were the only mind on this continent. Then fire fell out of the sky, and strangers began to cut."), FONT_BOLD, COLOR_TEXT);
+        heading(ui, "How the Weave plays");
+        bullet(ui, CLAY_STRING("One turn is a year. Your forest feeds you biomass; your spores carry your will. Keep the forest joined to your heart."));
+        bullet(ui, CLAY_STRING("Tap open plains next to your forest to grow into them. Tap your forest to grow organs: spore towers, digesting stalks, creature dens."));
+        bullet(ui, ui_str(ui, "%d houses have landed. Each year they build, clear your forest, and pollute. Some will march on your heart: dens near it are its guard.", houses));
+        bullet(ui, CLAY_STRING("Answer every house to win: overgrow its holdings until it flees, make its colonists Touched until it is yours, or send dreams until it trusts you enough for a pact."));
+        bullet(ui, ui_str(ui, "Cut-off lobes of forest may break away and follow their own will. If your heart burns, or your forest falls below %d%%, the Weave dies.",
+                          (int)(WP_LOSE_FOREST_SHARE * 100)));
+        bullet(ui, ui_str(ui, "You have %d years.", WP_YEARS));
+        CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Begin"), A_INTRO_CLOSE, 0, true, BTN_PRIMARY); }
+    }
+}
+
 void app_layout(App *a) {
     Ui *ui = &a->ui;
     SDL_Rect safe = {0, 0, 0, 0};
@@ -2462,11 +2818,27 @@ void app_layout(App *a) {
                     text(ui, ui_str(ui, "%s", a->toast), FONT_BODY, COLOR_TEXT);
                 }
             }
-            if (a->opening == OPENING_SETUP) setup_screen(a, room);
+            bool weave = weave_campaign(a->game);
+            if (a->opening == OPENING_SIDE) side_screen(a, room);
+            else if (a->opening == OPENING_SETUP) setup_screen(a, room);
             else if (a->opening == OPENING_INTRO) intro_screen(a, room);
+            else if (a->opening == OPENING_WEAVE_INTRO) weave_intro_screen(a, room);
             else if (a->show_menu) menu(a, room);
             else if (a->game->over) game_over(a, room);
+            else if (a->show_report && weave) weave_report(a, room);
             else if (a->show_report) report(a, room);
+            else if (weave && a->tab == WTAB_NEWCOMERS) newcomers(a, room);
+            else if (weave && a->tab == WTAB_BODY) weave_body(a, room);
+            else if (weave && a->selected >= 0) weave_hex_sheet(a, room * 0.62f);
+            else if (weave && !a->toast[0]) {
+                CLAY({.layout = {.padding = {ui_px(ui, 14), ui_px(ui, 14), ui_px(ui, 8), ui_px(ui, 8)}},
+                      .backgroundColor = cc(COLOR_PANEL, 0.85f),
+                      .cornerRadius = CLAY_CORNER_RADIUS(16 * ui->scale)}) {
+                    text(ui, CLAY_STRING("Tap open plains to grow, your forest to grow organs, a house's land to overgrow it."), FONT_SMALL, COLOR_MUTED);
+                }
+            } else if (weave) {
+                /* A toast is showing; nothing else. */
+            }
             else if (a->show_events && a->game->event_count) event_card(a, room);
             else if (a->post_for >= 0 && a->post_for < a->game->people_count) post_picker(a, room);
             else if (a->person >= 0 && a->person < a->game->people_count) character(a, room);
@@ -2600,7 +2972,7 @@ static void press(App *a, int action, int arg) {
     Game *g = a->game;
     int i = a->selected;
     /* The opening screens come first. */
-    if (a->opening != OPENING_NONE && action != A_REROLL && action != A_SETUP_BEGIN && action != A_INTRO_CLOSE) return;
+    if (a->opening != OPENING_NONE && action != A_REROLL && action != A_SETUP_BEGIN && action != A_INTRO_CLOSE && action != A_SIDE) return;
     switch (action) {
     case A_TAB:
         a->tab = arg;
@@ -2893,8 +3265,48 @@ static void press(App *a, int action, int arg) {
     }
     case A_REROLL:
         app_new_game(a, app_fresh_seed());
+        a->opening = OPENING_SETUP;
         app_save(a);
         break;
+    case A_SIDE:
+        if (arg == 1) {
+            app_new_campaign(a, g->world.seed, CAMPAIGN_WEAVE);
+            a->opening = OPENING_WEAVE_INTRO;
+        } else a->opening = OPENING_SETUP;
+        app_save(a);
+        break;
+    case A_GROW:
+    case A_ORGAN:
+    case A_OVERGROW:
+    case A_STORM:
+    case A_WHISPER:
+    case A_PACT: {
+        if (!weave_campaign(g)) break;
+        push_undo(a);
+        bool won = false;
+        const char *e = action == A_GROW      ? (i >= 0 ? do_grow(g, i) : "No hex")
+                        : action == A_ORGAN   ? (i >= 0 ? do_grow_organ(g, i, arg) : "No hex")
+                        : action == A_OVERGROW ? (i >= 0 ? do_overgrow(g, i, &won) : "No hex")
+                        : action == A_STORM   ? do_storm(g, arg)
+                        : action == A_WHISPER ? do_whisper(g, arg)
+                                              : do_offer_pact(g, arg);
+        if (e) {
+            a->undo_count--;
+            snprintf(a->toast, sizeof a->toast, "%s", e);
+            break;
+        }
+        a->toast[0] = 0;
+        if (action == A_OVERGROW) {
+            /* The creatures' luck shows how they fared: it can't be taken back. */
+            a->undo_count = 0;
+            memcpy(a->turn_start, g, sizeof *g);
+            if (!won) snprintf(a->toast, sizeof a->toast, "The house beat back your creatures.");
+            if (g->world.tiles[i].owner == NO_OWNER) a->selected = i;
+        }
+        app_refresh(a);
+        app_save(a);
+        break;
+    }
     case A_SETUP_BEGIN: a->opening = OPENING_INTRO; break;
     case A_SOUND:
         feel_settings.sound = !feel_settings.sound;
@@ -2912,6 +3324,13 @@ static void press(App *a, int action, int arg) {
 }
 
 void app_refresh(App *a) {
-    forecast(a->game, a->fc, a->scratch);
-    fog_visible(a->game, a->game->player, a->visible);
+    Game *g = a->game;
+    if (weave_campaign(g)) {
+        /* The Weave sees everything; what broke away from it is dim. */
+        for (int i = 0; i < world_size(&g->world); i++) a->visible[i] = !g->play.wild[i];
+        memset(a->fc, 0, sizeof *a->fc);
+        return;
+    }
+    forecast(g, a->fc, a->scratch);
+    fog_visible(g, g->player, a->visible);
 }

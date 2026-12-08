@@ -680,10 +680,12 @@ static void finish_season(Game *g, Production *p, SeasonReport *rep) {
  * prices drift toward the balance set by what the houses made and used. */
 static void house_seasons(Game *g, SeasonReport *reports) {
     int fids[FACTION_MAX], nd = 0;
-    fids[nd++] = g->player;
+    /* The Weave keeps no colony. */
+    if (!weave_campaign(g)) fids[nd++] = g->player;
     for (int f = 0; f < g->faction_count; f++) {
         if (f != g->player && g->factions[f].used && !g->factions[f].gone) fids[nd++] = f;
     }
+    if (!nd) return;
     Desk *buying = calloc(nd, sizeof(Desk));
     Desk *selling = calloc(nd, sizeof(Desk));
     Production *work = malloc(sizeof(Production) * nd);
@@ -747,8 +749,24 @@ static void house_seasons(Game *g, SeasonReport *reports) {
     free(work);
 }
 
+void newcomer_season(Game *g) {
+    for (int f = 0; f < g->faction_count; f++)
+        if (f != g->player && g->factions[f].used && !g->factions[f].gone) ai_moves(g, f);
+    SeasonReport *reports = calloc(FACTION_MAX, sizeof(SeasonReport));
+    int k = 0;
+    for (int f = 0; f < g->faction_count; f++)
+        if (f != g->player && g->factions[f].used && !g->factions[f].gone) blank_report(g, f, &reports[k++]);
+    house_seasons(g, reports);
+    for (int f = 0; f < g->faction_count; f++) g->factions[f].built_count = 0;
+    free(reports);
+}
+
 void end_turn(Game *g) {
     if (g->over) return;
+    if (weave_campaign(g)) {
+        end_weave_year(g);
+        return;
+    }
     /* The computer's houses make their moves for the season, as you just did (yours too, when the computer plays it). */
     for (int f = 0; f < g->faction_count; f++)
         if (g->factions[f].used && g->factions[f].ai && !g->factions[f].gone) ai_moves(g, f);

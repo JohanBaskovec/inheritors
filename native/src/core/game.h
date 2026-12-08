@@ -12,7 +12,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 12
+#define SAVE_VERSION 13
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -453,6 +453,32 @@ typedef struct {
     int16_t heart;
 } Mystery;
 
+/* Which side the campaign is played from. */
+enum { CAMPAIGN_HOUSE, CAMPAIGN_WEAVE };
+/* How a Weave campaign came out: every house answered, or forty years endured. */
+enum { OUTCOME_NONE, OUTCOME_ANSWERED, OUTCOME_ENDURED };
+/* The year's report, playing the Weave: its body, spores among the newcomers, the newcomers. */
+enum { WLOG_BODY, WLOG_TOUCHED, WLOG_HOUSES, WLOG_COUNT };
+
+/* Playing the Weave (weaveplay.c): what each house of newcomers feels toward
+ * it (how Touched its people are is Weave.touched), lobes of forest that broke
+ * away, a march on the heart and the year's report. */
+typedef struct {
+    double fear[FACTION_MAX], trust[FACTION_MAX];
+    bool pact[FACTION_MAX], absorbed[FACTION_MAX];
+    /* A house marching on the heart, and the turn it arrives; house -1 when none. */
+    int8_t threat_house;
+    int16_t threat_turn;
+    /* The turn every house was answered, or -1; and how the campaign came out. */
+    int16_t goal_turn;
+    int8_t outcome;
+    /* Forest that broke away from the heart and follows its own will. */
+    uint8_t wild[MAP_MAX_TILES];
+    char log[WLOG_COUNT][REPORT_NEWS][NEWS_LEN];
+    int log_count[WLOG_COUNT];
+    bool has_log;
+} WeavePlay;
+
 typedef struct {
     World world;
     uint32_t rng;
@@ -509,11 +535,16 @@ typedef struct {
     Contract offers[CONTRACT_OFFERS];
     int offer_count;
     int next_contract_id;
+    /* CAMPAIGN_HOUSE, or CAMPAIGN_WEAVE: then the player is the Weave, and `play` holds its campaign. */
+    int8_t campaign;
+    WeavePlay play;
 } Game;
 
 /* --- Setting up ----------------------------------------------------------- */
 
 void game_new(Game *g, uint32_t seed);
+/* A new campaign played from a side: CAMPAIGN_HOUSE (as game_new) or CAMPAIGN_WEAVE. */
+void game_new_campaign(Game *g, uint32_t seed, int campaign);
 /* Lays richness and rare finds into the map; none near `avoid` (landing sites). */
 void place_deposits(World *w, const int *avoid, int avoid_count);
 /* A number in [0, 1) from the game's own dice. */
@@ -649,6 +680,8 @@ void preview_sale(const Game *g, int f, int r, int units, int limit, int *sold, 
 
 /* Runs one season in place. */
 void end_turn(Game *g);
+/* A season for the houses alone (playing the Weave): their moves, their colonies and the market. */
+void newcomer_season(Game *g);
 
 /* --- Actions -------------------------------------------------------------------- */
 
@@ -746,6 +779,8 @@ void rival_head_died(Game *g, int f, int dead);
 void ai_moves(Game *g, int f);
 /* Whether the house still has somewhere to put a habitat. */
 bool ai_room_to_grow(Game *g, int f);
+/* Whether the house wants to build and finds no open land in reach for any of it. */
+bool ai_land_short(Game *g, int f);
 
 /* --- The council and opinion (council.c) ------------------------------------------------ */
 
@@ -846,6 +881,8 @@ void rejoin_federation(Game *g, int f, SeasonReport *rep);
 
 /* Pay, troops, the computer's wars, battles and raids, terms. News goes into the report. */
 void war_season(Game *g, SeasonReport *rep);
+/* A computer house keeps troops by its temper, and pays them, for one season. */
+void house_troops(Game *g, int f);
 /* Why a house wants war with another, as a sentence part; empty for none. Returns how many reasons. */
 int reasons_for_war(Game *g, int f, int target, char *out, int n);
 
@@ -1126,6 +1163,51 @@ const char *dream_blocked(const Game *g);
 void apply_ending(Game *g, int ending);
 /* The next chapter, when its time has come; a reckoning hardens it; after the last fire the forest withers. */
 void mystery_season(Game *g, SeasonReport *rep);
+
+/* --- Playing the Weave (weaveplay.c) ------------------------------------------------- */
+
+/* The player is the Weave: biomass is kept in its credits, spores in its influence. A turn is a year. */
+static inline bool weave_campaign(const Game *g) { return g->campaign == CAMPAIGN_WEAVE; }
+static inline int years_played(const Game *g) { return g->turn / 4; }
+/* Sets up the Weave's side of a new campaign: the heart, its stores, what the houses feel. */
+void setup_weave_campaign(Game *g);
+/* Forest joined to the heart through forest: marks out[] (if given) and returns how many. */
+int weave_core(const Game *g, uint8_t *out);
+/* Forest cut off from the heart, not counting what broke away: each hex's lobe in label[] (or -1),
+ * each lobe's size in sizes[]; returns how many lobes. */
+int weave_lobes(const Game *g, int16_t *label, int *sizes, int max);
+/* What the Weave earns a year. */
+void weave_income(const Game *g, int *biomass, int *spores);
+/* Organs of a kind standing in forest that still listens; fills out[] if given. */
+int live_organs(const Game *g, int kind, int *out);
+const char *can_grow(const Game *g, int index);
+const char *do_grow(Game *g, int index);
+const char *can_grow_organ(const Game *g, int index, int kind);
+const char *do_grow_organ(Game *g, int index, int kind);
+/* Overgrowing a house's hex at the forest's edge: creatures from dens nearby against its troops. */
+int overgrow_strength(const Game *g, int index);
+int holding_defence(const Game *g, int index);
+int heart_defence(const Game *g);
+/* Percent chance an overgrowth succeeds. */
+int overgrow_odds(const Game *g, int index);
+const char *can_overgrow(const Game *g, int index);
+/* Sends the creatures; *won says whether the hex was taken. */
+const char *do_overgrow(Game *g, int index, bool *won);
+/* Spores against a house: a storm, dreams, a pact. */
+const char *can_storm(const Game *g, int f);
+const char *do_storm(Game *g, int f);
+const char *can_whisper(const Game *g, int f);
+const char *do_whisper(Game *g, int f);
+const char *can_offer_pact(const Game *g, int f);
+const char *do_offer_pact(Game *g, int f);
+/* A house of newcomers: still on the planet and not yet the Weave's. */
+bool newcomer(const Game *g, int f);
+/* How the newcomers stand: driven off, absorbed, bound by pacts, of all of them. */
+void answered(const Game *g, int *fled, int *absorbed, int *pacts, int *total);
+/* Where a house stands with the Weave, in a few words. */
+const char *standing(const Game *g, int f);
+/* One Weave turn: a year for the Weave, four seasons for the newcomers. */
+void end_weave_year(Game *g);
 
 /* --- Event cards (events.c) -------------------------------------------------------- */
 
