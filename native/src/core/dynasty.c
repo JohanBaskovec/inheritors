@@ -316,6 +316,8 @@ void found_family(Game *g, int f, int belief) {
     g->factions[f].head = first;
 }
 
+static void matches(Game *g, int f);
+
 /* --- Succession --------------------------------------------------------------------------------- */
 
 static bool may_inherit(const Game *g, int k, int household) {
@@ -526,8 +528,18 @@ void family_season(Game *g, SeasonReport *rep) {
             int s = rand_int(g, SKILL_COUNT);
             c->skills[s] = (int8_t)imin(MAX_SKILL, c->skills[s] + 1);
         }
-        if (age == ADULT_AGE && !c->educated) queue_event(g, EV_EDUCATION, k);
+        if (age == ADULT_AGE && !c->educated) {
+            if (!g->factions[f].ai) {
+                queue_event(g, EV_EDUCATION, k);
+                continue;
+            }
+            /* Played by the computer, your house schools its children as the others do. */
+            c->educated = true;
+            int s = rand_int(g, SKILL_COUNT);
+            c->skills[s] = (int8_t)imin(MAX_SKILL, c->skills[s] + RIVAL_SCHOOLING);
+        }
     }
+    if (g->factions[f].ai) matches(g, f);
 }
 
 /* --- What a house is like: its head's belief and temper ------------------------------------------ */

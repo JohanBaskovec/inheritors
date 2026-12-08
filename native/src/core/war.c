@@ -892,13 +892,14 @@ static void rival_troops(Game *g, int f) {
 }
 
 void war_season(Game *g, SeasonReport *rep) {
-    pay_army(g, rep);
+    /* Played by the computer, your house keeps its troops as the others do. */
+    if (!player_c(g)->ai) pay_army(g, rep);
     Army *mine = &player(g)->army;
     if (mine->troops + mine->drones == 0) mine->target = -1;
     for (int f = 0; f < g->faction_count; f++)
-        if (f != g->player && in_play(g, f)) rival_troops(g, f);
+        if ((f != g->player || g->factions[f].ai) && in_play(g, f)) rival_troops(g, f);
     for (int f = 0; f < g->faction_count; f++)
-        if (f != g->player && in_play(g, f) && g->factions[f].ai) ai_war(g, f, rep);
+        if (in_play(g, f) && g->factions[f].ai) ai_war(g, f, rep);
     for (int k = 0; k < WAR_MAX; k++) {
         War *w = &g->wars[k];
         if (!w->on) continue;
