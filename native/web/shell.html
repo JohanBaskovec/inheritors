@@ -4,7 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <meta name="theme-color" content="#06090d">
-  <title>Inheritors (native preview)</title>
+  <title>Inheritors</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <style>
     html, body { margin: 0; height: 100%; background: #06090d; overflow: hidden; overscroll-behavior: none; }
     canvas { display: block; position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; outline: none; }
@@ -24,6 +27,8 @@
       },
       onAbort: function () { Module.setStatus('Something went wrong. Reload to try again.'); },
     };
+    // Offline play and installing to the home screen.
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
   </script>
   {{{ SCRIPT }}}
 </body>

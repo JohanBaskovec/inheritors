@@ -1,6 +1,6 @@
 # Inheritors
 
-Turn-based sci-fi dynasty game (TypeScript, Vite, PWA). Read `DESIGN.md` and `TURN_FLOW.md` before building features; keep `DESIGN.md` up to date.
+Turn-based sci-fi dynasty game. The game is the C11/SDL3 port in `native/` (web, desktop, Android); the original TypeScript, Vite and PWA version in `src/` is kept playable under `classic/` on the site. Read `DESIGN.md` and `TURN_FLOW.md` before building features; keep `DESIGN.md` up to date.
 
 ## Git
 
@@ -26,5 +26,5 @@ The game is being rewritten in C11 with SDL3 (see "The native port" in `DESIGN.m
 - Web: `source <emsdk>/emsdk_env.sh && emcmake cmake -S native -B native/build/web && cmake --build native/build/web`, then serve `native/build/web/`
 - Android APK: `cd native/android && ./gradlew assembleDebug` (needs `ANDROID_HOME` with NDK 28.2.13676358 and CMake 3.31.6)
 
-CI (`.github/workflows/deploy.yml`) runs the core tests and deploys the web build under `native/` on Pages; `.github/workflows/android.yml` builds the APK and screenshots it on an emulator.
+CI (`.github/workflows/deploy.yml`) runs the core tests and the TypeScript tests, and deploys the native web build at the root of Pages with the TypeScript build under `classic/`; `.github/workflows/android.yml` builds the APK, screenshots it on an emulator and, from `main`, publishes it to testers as the `android-latest` pre-release. The web page's manifest, icons and service worker live in `native/web/`.
 

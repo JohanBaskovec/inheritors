@@ -12,8 +12,9 @@ android {
         applicationId "org.inheritors.game"
         minSdkVersion 21
         targetSdkVersion 35
-        versionCode 1
-        versionName "0.1"
+        // CI numbers each build, so a tester's phone takes the next one as an update.
+        versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1") as int)
+        versionName "0.1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
         externalNativeBuild {
             cmake {
                 arguments "-DANDROID_PLATFORM=android-21"
@@ -21,7 +22,22 @@ android {
             }
         }
     }
+    // Test builds are signed with a key kept in the repository (not a secret:
+    // anyone may build them), the same on every machine, so each new build
+    // installs over the last and keeps the tester's saves. A store release
+    // will need a private upload key instead.
+    signingConfigs {
+        testers {
+            storeFile file('../testers.keystore')
+            storePassword 'android'
+            keyAlias 'inheritors-test'
+            keyPassword 'android'
+        }
+    }
     buildTypes {
+        debug {
+            signingConfig signingConfigs.testers
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

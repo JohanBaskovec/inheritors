@@ -20,7 +20,7 @@ env:
 
 jobs:
   # The C/SDL3 port in native/: simulation tests, then the web build that is
-  # deployed under /native/ beside the TypeScript game.
+  # the game at the root of the site.
   native-web:
     runs-on: ubuntu-latest
     steps:
@@ -45,12 +45,13 @@ jobs:
           emcmake cmake -S native -B native/build/web
           cmake --build native/build/web -j 4
           mkdir -p native-web
-          cp native/build/web/index.{html,js,wasm,data} native-web/
+          cp native/build/web/{index.html,index.js,index.wasm,index.data,sw.js,manifest.webmanifest,icon.svg,icon-192.png,icon-512.png} native-web/
       - uses: actions/upload-artifact@v4
         with:
           name: native-web
           path: native-web
 
+  # The TypeScript game, kept playable under classic/.
   build:
     needs: native-web
     runs-on: ubuntu-latest
@@ -66,11 +67,17 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: native-web
-          path: dist/native
+          path: site
+      - name: Lay out the site
+        run: |
+          mv dist site/classic
+          # Old links to the port's preview land on the game.
+          mkdir -p site/native
+          printf '<!doctype html><meta http-equiv="refresh" content="0; url=../"><link rel="canonical" href="../">\n' > site/native/index.html
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main'
         with:
-          path: dist
+          path: site
 
   deploy:
     if: github.ref == 'refs/heads/main'

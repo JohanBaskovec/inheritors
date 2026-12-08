@@ -893,6 +893,14 @@ static void menu(App *a, float max_h) {
             button(a, CLAY_STRING("Close"), A_MENU_CLOSE, 0, true, BTN_NORMAL);
         }
         text(ui, CLAY_STRING("A new campaign begins on a new planet, as a house or as the Weave; this one is lost."), FONT_SMALL, COLOR_MUTED);
+#ifdef __EMSCRIPTEN__
+        divider(ui);
+        CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
+            button(a, CLAY_STRING("Android app"), A_LINK, 1, true, BTN_NORMAL);
+            button(a, CLAY_STRING("Classic version"), A_LINK, 0, true, BTN_NORMAL);
+        }
+        text(ui, CLAY_STRING("The classic version is the game as it was before this one, with its own saves."), FONT_SMALL, COLOR_MUTED);
+#endif
     }
 }
 
@@ -3319,6 +3327,7 @@ static void press(App *a, int action, int arg) {
         if (feel_settings.vibration) sfx_vibrate((const int[]){20}, 1);
         break;
     case A_INTRO_CLOSE: a->opening = OPENING_NONE; break;
+    case A_LINK: SDL_OpenURL(arg ? "https://github.com/JohanBaskovec/inheritors/releases/tag/android-latest" : "classic/"); break;
     default: break;
     }
 }

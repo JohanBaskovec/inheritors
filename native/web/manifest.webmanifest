@@ -1,0 +1,16 @@
+{
+  "name": "Inheritors",
+  "short_name": "Inheritors",
+  "description": "A turn-based sci-fi dynasty game: build a house that outlives every heir.",
+  "theme_color": "#06090d",
+  "background_color": "#06090d",
+  "display": "standalone",
+  "orientation": "any",
+  "start_url": ".",
+  "scope": ".",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

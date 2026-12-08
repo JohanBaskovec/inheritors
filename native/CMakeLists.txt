@@ -104,6 +104,16 @@ if(EMSCRIPTEN)
   )
   set_property(TARGET ${APP} APPEND PROPERTY LINK_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
+  # What the page needs beside the build: the service worker, the manifest
+  # and the icons, so the game installs and plays offline.
+  add_custom_command(TARGET ${APP} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+      "${CMAKE_CURRENT_SOURCE_DIR}/web/sw.js"
+      "${CMAKE_CURRENT_SOURCE_DIR}/web/manifest.webmanifest"
+      "${CMAKE_CURRENT_SOURCE_DIR}/web/icon.svg"
+      "${CMAKE_CURRENT_SOURCE_DIR}/web/icon-192.png"
+      "${CMAKE_CURRENT_SOURCE_DIR}/web/icon-512.png"
+      "$<TARGET_FILE_DIR:${APP}>")
 elseif(NOT ANDROID)
   # Desktop: the assets sit next to the executable.
   add_custom_command(TARGET ${APP} POST_BUILD

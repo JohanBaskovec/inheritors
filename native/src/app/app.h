@@ -86,6 +86,7 @@ enum {
     A_STORM,         /* arg: a house */
     A_WHISPER,       /* arg: a house */
     A_PACT,          /* arg: a house */
+    A_LINK,          /* on the web, opens a page: 0 the classic version, 1 the Android test build */
 };
 
 enum { CT_ACCEPT, CT_DECLINE, CT_CANCEL_ASK, CT_CANCEL };

@@ -1,7 +1,8 @@
 name: Android
 
 # Builds the C/SDL3 port in native/ as an APK, then starts it on an emulator
-# and keeps a screenshot, so every change is seen running on Android.
+# and keeps a screenshot, so every change is seen running on Android. A build
+# from main that runs there goes to testers as the "android-latest" release.
 on:
   push:
     branches: [main]
@@ -12,6 +13,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   apk:
@@ -67,3 +72,24 @@ jobs:
           path: |
             android-*.png
             logcat.txt
+
+  testers:
+    if: github.ref == 'refs/heads/main'
+    needs: emulator
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: inheritors-debug-apk
+      - name: Publish the test build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mv app-debug.apk inheritors.apk
+          gh release delete android-latest --yes --cleanup-tag || true
+          gh release create android-latest inheritors.apk --prerelease --target "$GITHUB_SHA" \
+            --title "Android test build ${{ github.run_number }}" \
+            --notes "The latest Android build of Inheritors from main ($GITHUB_SHA), already started on an emulator. Install inheritors.apk on the phone (allow installs from this source when asked); each new build installs over the last and keeps your saves."
