@@ -761,12 +761,9 @@ void newcomer_season(Game *g) {
     free(reports);
 }
 
-void end_turn(Game *g) {
-    if (g->over) return;
-    if (weave_campaign(g)) {
-        end_weave_year(g);
-        return;
-    }
+/* A quarter's rules: what the turn-based game did at the end of a season.
+ * Each part moves to its own time in later parts of stage 6. */
+static void end_quarter(Game *g) {
     /* The computer's houses make their moves for the season, as you just did (yours too, when the computer plays it). */
     for (int f = 0; f < g->faction_count; f++)
         if (g->factions[f].used && g->factions[f].ai && !g->factions[f].gone) ai_moves(g, f);
@@ -812,4 +809,20 @@ void end_turn(Game *g) {
     g->has_report = true;
     fog_look(g);
     free(reports);
+}
+
+bool advance_day(Game *g) {
+    if (g->over) return false;
+    g->day++;
+    Date d = date_of(g->day);
+    if (d.mday != 1 || d.month % 3) return false;
+    if (weave_campaign(g)) weave_quarter(g);
+    else end_quarter(g);
+    return true;
+}
+
+void end_turn(Game *g) {
+    int turn = g->turn;
+    while (!g->over && (g->turn == turn || (weave_campaign(g) && g->turn % 4)))
+        if (!advance_day(g) && g->over) break;
 }

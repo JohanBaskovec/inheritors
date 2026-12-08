@@ -29,6 +29,7 @@ void test_undying(void);
 void test_balance(void);
 void test_contracts(void);
 void test_weaveplay(void);
+void test_calendar(void);
 
 static void test_rng(void) {
     /* The same sequence as the TypeScript game's mulberry32. */
@@ -122,6 +123,7 @@ int main(void) {
     test_undying();
     test_contracts();
     test_weaveplay();
+    test_calendar();
     test_balance();
     printf("%d checks, %d failed\n", checks, failures);
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;

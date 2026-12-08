@@ -54,7 +54,7 @@ endif()
 
 if(INH_BUILD_TESTS)
   enable_testing()
-  add_executable(test_core tests/test_core.c tests/test_economy.c tests/test_dynasty.c tests/test_rivals.c tests/test_council.c tests/test_war.c tests/test_diplomacy.c tests/test_court.c tests/test_schemes.c tests/test_clans.c tests/test_weave.c tests/test_undying.c tests/test_balance.c tests/test_contracts.c tests/test_weaveplay.c)
+  add_executable(test_core tests/test_core.c tests/test_economy.c tests/test_dynasty.c tests/test_rivals.c tests/test_council.c tests/test_war.c tests/test_diplomacy.c tests/test_court.c tests/test_schemes.c tests/test_clans.c tests/test_weave.c tests/test_undying.c tests/test_balance.c tests/test_contracts.c tests/test_weaveplay.c tests/test_calendar.c)
   target_link_libraries(test_core PRIVATE inh_core)
   target_compile_options(test_core PRIVATE ${INH_WARNINGS})
   add_test(NAME core COMMAND test_core)
@@ -75,6 +75,7 @@ set(APP_SOURCES
   src/app/portrait.c
   src/app/screens.c
   src/app/feel.c
+  src/app/clock.c
   src/app/sfx.c
   src/app/ui.c
 )

@@ -36,10 +36,10 @@ static int live_clans(const Game *g) {
 
 static void wlog(Game *g, int section, const char *fmt, ...) {
     WeavePlay *p = &g->play;
-    if (p->log_count[section] >= REPORT_NEWS) return;
+    if (p->draft_count[section] >= REPORT_NEWS) return;
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(p->log[section][p->log_count[section]++], NEWS_LEN, fmt, ap);
+    vsnprintf(p->draft[section][p->draft_count[section]++], NEWS_LEN, fmt, ap);
     va_end(ap);
 }
 
@@ -614,31 +614,20 @@ static void outcome(Game *g) {
     wlog(g, WLOG_BODY, "%s", text);
 }
 
-void end_weave_year(Game *g) {
+void weave_quarter(Game *g) {
     if (g->over) return;
     WeavePlay *p = &g->play;
-    memset(p->log_count, 0, sizeof p->log_count);
-    p->has_log = true;
-    Faction *you = &g->factions[g->player];
-    int biomass, spores;
-    weave_income(g, &biomass, &spores);
-    you->credits += biomass;
-    you->influence = imin(WP_SPORES_CAP, you->influence + spores);
-    wlog(g, WLOG_BODY, "You grew %d biomass and %d spores.", biomass, spores);
-
-    /* The newcomers' four seasons: each house makes its moves, its colony works, its family lives. */
+    /* The newcomers' quarter: each house makes its moves, its colony works, its family lives. */
     int heads[FACTION_MAX];
     for (int f = 0; f < g->faction_count; f++) heads[f] = g->factions[f].head;
-    for (int s = 0; s < 4; s++) {
-        newcomer_season(g);
-        g->turn += 1;
-        for (int f = 0; f < g->faction_count; f++) {
-            if (!on_planet(g, f)) continue;
-            house_troops(g, f);
-            rival_family_season(g, f);
-        }
-        fog_look(g);
+    newcomer_season(g);
+    g->turn += 1;
+    for (int f = 0; f < g->faction_count; f++) {
+        if (!on_planet(g, f)) continue;
+        house_troops(g, f);
+        rival_family_season(g, f);
     }
+    fog_look(g);
     for (int f = 0; f < g->faction_count; f++) {
         if (!on_planet(g, f) || g->factions[f].head == heads[f]) continue;
         const Person *lead = head_of(g, f);
@@ -646,6 +635,15 @@ void end_weave_year(Game *g) {
         if (lead) full_name(g, lead, name, sizeof name);
         wlog(g, WLOG_HOUSES, "The head of %s died; %s leads it now.", g->factions[f].name, name);
     }
+    if (g->turn % 4) return;
+
+    /* The Weave's own year. */
+    Faction *you = &g->factions[g->player];
+    int biomass, spores;
+    weave_income(g, &biomass, &spores);
+    you->credits += biomass;
+    you->influence = imin(WP_SPORES_CAP, you->influence + spores);
+    wlog(g, WLOG_BODY, "You grew %d biomass and %d spores.", biomass, spores);
     touched_year(g);
     for (int f = 0; f < g->faction_count && !g->over; f++)
         if (on_planet(g, f)) house_year(g, f);
@@ -655,4 +653,9 @@ void end_weave_year(Game *g) {
     if (!g->over) outcome(g);
     int trees = forest_count(g);
     wlog(g, WLOG_BODY, "Your forest covers %d hexes (%d%% of where you began).", trees, (int)js_round(100.0 * trees / imax(1, g->weave.initial_forests)));
+    /* The year's report is done: show it, and start the next. */
+    memcpy(p->log, p->draft, sizeof p->log);
+    memcpy(p->log_count, p->draft_count, sizeof p->log_count);
+    memset(p->draft_count, 0, sizeof p->draft_count);
+    p->has_log = true;
 }

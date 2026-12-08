@@ -126,7 +126,7 @@ static void make_strike(Game *g, PendingEvent *e) {
 static void make_festival(Game *g, PendingEvent *e) {
     (void)g;
     snprintf(e->title, sizeof e->title, "A harvest festival");
-    snprintf(e->text, sizeof e->text, "The colonists ask to mark the season with a feast under the alien sky.");
+    snprintf(e->text, sizeof e->text, "The colonists ask to hold a feast under the alien sky.");
     Choice *hold = add_choice(e, "Hold the festival");
     add_effect(hold, (Effect){.kind = EF_GOODS, .what = RES_FOOD, .amount = -15});
     add_effect(hold, (Effect){.kind = EF_MOOD, .amount = 15});
@@ -313,7 +313,7 @@ static void make_clan_teacher(Game *g, PendingEvent *e) {
     e->heir = pupil;
     const char *name = g->clans[c].name, *who = g->people[pupil].name;
     snprintf(e->title, sizeof e->title, "An elder of %s", name);
-    snprintf(e->text, sizeof e->text, "An elder of %s offers to take %s into the forest for a season, to learn how the Vael live with the Weave. They will come back changed.",
+    snprintf(e->text, sizeof e->text, "An elder of %s offers to take %s into the forest for three months, to learn how the Vael live with the Weave. They will come back changed.",
              name, who);
     Choice *go = add_choice(e, "Let them go");
     add_effect(go, (Effect){.kind = EF_SKILL, .who = (int16_t)pupil, .what = SK_SCIENCE, .amount = 1});
@@ -531,7 +531,7 @@ static void make_heart(Game *g, PendingEvent *e) {
     if (m->path == PATH_PARTNERSHIP) snprintf(wants, sizeof wants, "It wants a partner: a house that speaks with a Touched voice and keeps its trust.");
     else if (m->path == PATH_ATONEMENT)
         snprintf(wants, sizeof wants, "It remembers every cut. It wants amends: earn back its trust (%d) before it binds itself to you.", MYSTERY_COVENANT_REGARD);
-    else snprintf(wants, sizeof wants, "It remembers your house as a fire that walks. It means to overgrow you, and each season its patience thins.");
+    else snprintf(wants, sizeof wants, "It remembers your house as a fire that walks. It means to overgrow you, and each quarter its patience thins.");
     snprintf(e->title, sizeof e->title, "The heart");
     snprintf(e->text, sizeof e->text, "%s, the Touched have found the heart of the Weave: a root mass the size of a mountain, glowing with slow thought. %s In two years it will ask for your answer.",
              m->heart < 0 ? "Under the ash of the forests you cleared" : "Deep under the farthest forest", wants);
@@ -629,9 +629,9 @@ static void make_raise(Game *g, PendingEvent *e) {
     post_name(g, post_of(c), post, sizeof post);
     post[0] = (char)(post[0] + 32);
     snprintf(e->title, sizeof e->title, "%s wants more", c->name);
-    snprintf(e->text, sizeof e->text, "%s, your %s, asks for %d credits a season instead of %d. Refuse, and they will remember it.", name, post, asked, wage);
+    snprintf(e->text, sizeof e->text, "%s, your %s, asks for %d credits a quarter instead of %d. Refuse, and they will remember it.", name, post, asked, wage);
     char label[48];
-    snprintf(label, sizeof label, "Pay %d a season", asked);
+    snprintf(label, sizeof label, "Pay %d a quarter", asked);
     Choice *pay = add_choice(e, label);
     add_effect(pay, (Effect){.kind = EF_COURTIER, .who = (int16_t)who, .what = COURTIER_WAGE, .amount = asked});
     add_effect(pay, (Effect){.kind = EF_COURTIER, .who = (int16_t)who, .what = COURTIER_LOYALTY, .amount = RAISE_LOYALTY});
@@ -879,15 +879,15 @@ void describe_effect(const Game *g, const PendingEvent *e, const Effect *x, char
     case EF_DEAL: {
         const char *h = g->factions[x->who].name;
         switch (x->what) {
-        case OFFER_TRADE: snprintf(out, n, "Trade with %s: +%d credits a season for %d years", h, TRADE_INCOME, TRADE_SEASONS / 4); break;
+        case OFFER_TRADE: snprintf(out, n, "Trade with %s: +%d credits a quarter for %d years", h, TRADE_INCOME, TRADE_SEASONS / 4); break;
         case OFFER_ALLIANCE: snprintf(out, n, "Allied with %s", h); break;
         case OFFER_PROTECTION:
-            if (x->amount) snprintf(out, n, "Protected by %s: " MINUS "%d credits a season", h, PROTECTION_TRIBUTE);
-            else snprintf(out, n, "You protect %s: +%d credits a season", h, PROTECTION_TRIBUTE);
+            if (x->amount) snprintf(out, n, "Protected by %s: " MINUS "%d credits a quarter", h, PROTECTION_TRIBUTE);
+            else snprintf(out, n, "You protect %s: +%d credits a quarter", h, PROTECTION_TRIBUTE);
             break;
         case OFFER_WORKERS:
-            if (x->amount) snprintf(out, n, "+%d workers for %d seasons, " MINUS "%d credits a season", LENT_WORKERS, LENT_SEASONS, LENT_WORKERS * WORKER_PAY);
-            else snprintf(out, n, MINUS "%d colonists for %d seasons, +%d credits a season", LENT_WORKERS, LENT_SEASONS, LENT_WORKERS * WORKER_PAY);
+            if (x->amount) snprintf(out, n, "+%d workers for %d quarters, " MINUS "%d credits a quarter", LENT_WORKERS, LENT_SEASONS, LENT_WORKERS * WORKER_PAY);
+            else snprintf(out, n, MINUS "%d colonists for %d quarters, +%d credits a quarter", LENT_WORKERS, LENT_SEASONS, LENT_WORKERS * WORKER_PAY);
             break;
         default: break;
         }
@@ -900,7 +900,7 @@ void describe_effect(const Game *g, const PendingEvent *e, const Effect *x, char
     }
     case EF_JOIN_SIDE: snprintf(out, n, "You join the war"); break;
     case EF_COURTIER:
-        if (x->what == COURTIER_WAGE) snprintf(out, n, "%s's wage becomes %d credits a season", who_name(g, x->who), x->amount);
+        if (x->what == COURTIER_WAGE) snprintf(out, n, "%s's wage becomes %d credits a quarter", who_name(g, x->who), x->amount);
         else if (x->what == COURTIER_LOYALTY) snprintf(out, n, "%s's loyalty %s", who_name(g, x->who), s);
         else snprintf(out, n, "%s leaves your court", who_name(g, x->who));
         break;
@@ -911,7 +911,7 @@ void describe_effect(const Game *g, const PendingEvent *e, const Effect *x, char
     case EF_RIVAL: {
         const char *h = g->factions[x->who].name;
         if (x->what == RIVAL_KILL_HEAD) snprintf(out, n, "The head of %s dies", h);
-        else if (x->what == RIVAL_SCANDAL) snprintf(out, n, "%s loses a council seat for %d seasons", h, x->amount);
+        else if (x->what == RIVAL_SCANDAL) snprintf(out, n, "%s loses a council seat for %d quarters", h, x->amount);
         else if (x->what == RIVAL_WEALTH) snprintf(out, n, "%s: %s credits", h, s);
         else snprintf(out, n, "%s: " MINUS "%d%% troops", h, x->amount);
         break;
@@ -928,7 +928,7 @@ void describe_effect(const Game *g, const PendingEvent *e, const Effect *x, char
             snprintf(out, n, "Lose the %s", name);
         }
         break;
-    case EF_PACT: snprintf(out, n, "A pact for %d seasons", x->amount); break;
+    case EF_PACT: snprintf(out, n, "A pact for %d quarters", x->amount); break;
     case EF_SPORES: snprintf(out, n, "Spore exposure %s", s); break;
     case EF_LAW: {
         char option[32];

@@ -72,8 +72,8 @@ const AgendaDef AGENDAS[AGENDA_COUNT] = {
 const LawDef LAWS[LAW_COUNT] = {
     [LAW_TAX] = {"Trade tax", 3,
                  {{"No tax", "Market sales are untaxed."},
-                  {"Tithe", "10% of market sales go to the council, which pays each house 6 credits a season per seat."},
-                  {"Heavy levy", "20% of market sales go to the council, which pays each house 12 credits a season per seat."}}},
+                  {"Tithe", "10% of market sales go to the council, which pays each house 6 credits a quarter per seat."},
+                  {"Heavy levy", "20% of market sales go to the council, which pays each house 12 credits a quarter per seat."}}},
     [LAW_ROBOTICS] = {"Robotics", 3,
                       {{"Free", "Automation is unrestricted."},
                        {"Licensed", "Automation upgrades cost 50% more credits."},

@@ -529,7 +529,7 @@ static void house_mood(Game *g, int belief, int amount) {
 
 const char *can_clan_gift(const Game *g, int c) {
     if (!clan_alive(g, c)) return "That clan is gone";
-    if (g->clans[c].gift_turn == g->turn) return "Already sent a gift this season";
+    if (g->clans[c].gift_turn == g->turn) return "Already sent a gift this quarter";
     if (player_c(g)->credits < CLAN_GIFT_COST) return say("Costs %d credits, you have %d", CLAN_GIFT_COST, player_c(g)->credits);
     return NULL;
 }

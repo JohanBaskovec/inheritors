@@ -84,7 +84,7 @@ void add_chronicle(Game *g, const char *fmt, ...) {
         g->chronicle_start = (g->chronicle_start + 1) % CHRONICLE_MAX;
     }
     ChronicleEntry *e = &g->chronicle[slot];
-    e->turn = g->turn;
+    e->day = g->day;
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(e->text, sizeof e->text, fmt, ap);
@@ -405,7 +405,7 @@ static void fate_event(Game *g, int who, int heir) {
         r->effects[r->effect_count++] = (Effect){.kind = EF_GOODS, .what = RES_PARTS, .amount = -ROBOT_PARTS};
         r->effects[r->effect_count++] = (Effect){.kind = EF_FATE, .who = (int16_t)who, .what = FATE_ROBOT, .amount = lead};
         if (lead) snprintf(r->note, sizeof r->note, "The heir must wait. Heirs resent the undying");
-        else snprintf(r->note, sizeof r->note, "Needs %d machine part a season, or the body wears out", ROBOT_PARTS_PER_SEASON);
+        else snprintf(r->note, sizeof r->note, "Needs %d machine part a quarter, or the body wears out", ROBOT_PARTS_PER_SEASON);
         if (locked) snprintf(r->locked, sizeof r->locked, "%s", locked);
     }
 }

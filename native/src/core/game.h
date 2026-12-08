@@ -6,13 +6,14 @@
  * forecasts, the computer's look-ahead) and saves as it is. */
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "people.h"
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 13
+#define SAVE_VERSION 14
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -382,7 +383,7 @@ typedef struct {
 #define CHRONICLE_LEN 160
 
 typedef struct {
-    int turn;
+    int day;
     char text[CHRONICLE_LEN];
 } ChronicleEntry;
 
@@ -474,15 +475,21 @@ typedef struct {
     int8_t outcome;
     /* Forest that broke away from the heart and follows its own will. */
     uint8_t wild[MAP_MAX_TILES];
+    /* The last full year's report (log), and the year being written (draft). */
     char log[WLOG_COUNT][REPORT_NEWS][NEWS_LEN];
     int log_count[WLOG_COUNT];
+    char draft[WLOG_COUNT][REPORT_NEWS][NEWS_LEN];
+    int draft_count[WLOG_COUNT];
     bool has_log;
 } WeavePlay;
 
 typedef struct {
     World world;
     uint32_t rng;
-    /* Seasons played; 0 is spring of year 1. */
+    /* Days since landing; day 0 is 1 January of year 1 (see the calendar below). */
+    int day;
+    /* Quarters played: the rules that still run every three months, until
+     * each moves to its own time (stage 6 of the port plan). */
     int turn;
     /* The faction played from the screen. */
     int player;
@@ -553,7 +560,23 @@ double game_rand(Game *g);
 static inline Faction *player(Game *g) { return &g->factions[g->player]; }
 static inline const Faction *player_c(const Game *g) { return &g->factions[g->player]; }
 
-const char *season_name(int turn);
+/* --- The calendar ---------------------------------------------------------------
+ * Years of 365 days with the twelve months of old Earth, counted from the
+ * landing (1 January, year 1). The game runs a day at a time; what still runs
+ * every three months does so on the first of January, April, July and October,
+ * and g->turn counts those quarters. */
+#define DAYS_PER_YEAR 365
+typedef struct {
+    int year, month, mday; /* year from 1, month 0-11, day of the month from 1 */
+} Date;
+Date date_of(int day);
+extern const char *const MONTH_NAMES[12];
+/* "14 March, year 3" */
+void date_text(int day, char *out, size_t n);
+/* The day quarter `turn` begins. */
+int quarter_day(int turn);
+/* "January to March, year 3" */
+void quarter_text(int turn, char *out, size_t n);
 static inline int year_of(int turn) { return turn / 4 + 1; }
 
 /* --- Land, sight and surveys -------------------------------------------------- */
@@ -679,6 +702,9 @@ void preview_sale(const Game *g, int f, int r, int units, int limit, int *sold, 
 /* --- The turn ------------------------------------------------------------------- */
 
 /* Runs one season in place. */
+/* One day passes; on the first day of a quarter the quarterly rules run (true then). */
+bool advance_day(Game *g);
+/* Runs days to the next turn: the next quarter, or for the Weave the next year. */
 void end_turn(Game *g);
 /* A season for the houses alone (playing the Weave): their moves, their colonies and the market. */
 void newcomer_season(Game *g);
@@ -914,7 +940,7 @@ const char *do_offer(Game *g, int to, const Offer *o);
 /* You end an agreement; ending a pact angers the other side. */
 const char *do_cancel_deal(Game *g, int id);
 const char *deal_name(int kind);
-/* One agreement from f's side: "Trading with House Okafor: +12 credits a season, 6 seasons left". */
+/* One agreement from f's side: "Trading with House Okafor: +12 credits a quarter, 6 quarters left". */
 void deal_line(const Game *g, const Deal *d, int f, char *out, int n);
 /* A war has begun: pacts between the two sides break; allies and protectors join. */
 void pacts_at_war(Game *g, War *w, SeasonReport *rep);
@@ -1207,7 +1233,8 @@ void answered(const Game *g, int *fled, int *absorbed, int *pacts, int *total);
 /* Where a house stands with the Weave, in a few words. */
 const char *standing(const Game *g, int f);
 /* One Weave turn: a year for the Weave, four seasons for the newcomers. */
-void end_weave_year(Game *g);
+/* A quarter of the newcomers' year; on the first of January, the Weave's own year too. */
+void weave_quarter(Game *g);
 
 /* --- Event cards (events.c) -------------------------------------------------------- */
 

@@ -178,7 +178,7 @@ static void test_federation(void) {
     game_new(&g, 8);
     do_leave_federation(&g);
     const char *why = rejoin_blocked(&g, 0);
-    CHECK(why && strstr(why, "seasons"), "too soon: %s", why ? why : "allowed");
+    CHECK(why && strstr(why, "quarters"), "too soon: %s", why ? why : "allowed");
     g.turn += REJOIN_AFTER;
     CHECK(rejoin_blocked(&g, 0) == NULL, "after a spell of peace");
     for (int f = 1; f < g.faction_count; f++) g.opinion[f][0] = 60;

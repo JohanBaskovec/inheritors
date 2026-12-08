@@ -51,7 +51,7 @@ static void button(App *a, Clay_String label, int action, int arg, bool enabled,
     bool hover = enabled && Clay_PointerOver(id);
     float alpha = enabled ? 1 : 0.45f;
     CLAY({.id = id,
-          .layout = {.sizing = {.height = CLAY_SIZING_FIT(40 * s, 400 * s)},
+          .layout = {.sizing = {.width = CLAY_SIZING_FIT(44 * s, 4000 * s), .height = CLAY_SIZING_FIT(40 * s, 400 * s)},
                      .padding = {pad, pad, ui_px(ui, 8), ui_px(ui, 8)},
                      .childAlignment = {.x = CLAY_ALIGN_X_CENTER, .y = CLAY_ALIGN_Y_CENTER}},
           .backgroundColor = cc(hover && style != BTN_PRIMARY ? COLOR_BUTTON_HOVER : bg, alpha * (style == BTN_QUIET ? 0 : 1)),
@@ -63,6 +63,20 @@ static void button(App *a, Clay_String label, int action, int arg, bool enabled,
 
 static void gap(Ui *ui, float points) {
     CLAY({.layout = {.sizing = {CLAY_SIZING_FIXED(1), CLAY_SIZING_FIXED(ui_px(ui, points))}}}) {}
+}
+
+/* "14 March, year 3" */
+static Clay_String date_str(Ui *ui, int day) {
+    char b[48];
+    date_text(day, b, sizeof b);
+    return ui_str(ui, "%s", b);
+}
+
+/* "January to March, year 3" */
+static Clay_String quarter_str(Ui *ui, int turn) {
+    char b[64];
+    quarter_text(turn, b, sizeof b);
+    return ui_str(ui, "%s", b);
 }
 
 static void divider(Ui *ui) {
@@ -101,6 +115,24 @@ static int amounts(char *out, size_t n, const int *am, bool skip_power) {
 
 static void weave_top_bar(App *a, int top);
 
+/* The top bar's buttons: the menu; undo while the clock is stopped, its speed while it runs; and the clock. */
+static void clock_buttons(App *a) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    button(a, CLAY_STRING("Menu"), A_MENU, 0, true, BTN_QUIET);
+    if (a->running) button(a, ui_str(ui, "%d\xc3\x97", a->speed + 1), A_SPEED, (a->speed + 1) % SPEED_COUNT, true, BTN_NORMAL);
+    else button(a, CLAY_STRING("Undo"), A_UNDO, 0, a->undo_count > 0, BTN_NORMAL);
+    if (g->over) button(a, weave_campaign(g) ? CLAY_STRING("The Weave is dead") : CLAY_STRING("Game over"), A_PLAY, 0, false, BTN_PRIMARY);
+    else if (g->event_count) button(a, ui_str(ui, "Decide (%d)", g->event_count), A_PLAY, 0, true, BTN_PRIMARY);
+    else if (a->running) button(a, CLAY_STRING("\xe2\x80\x96"), A_PLAY, 0, true, BTN_NORMAL); /* pause */
+    else button(a, CLAY_STRING("\xe2\x96\xb6"), A_PLAY, 0, true, BTN_PRIMARY);              /* play */
+}
+
+/* Under the date: whether the clock runs. */
+static Clay_String clock_state(App *a) {
+    return a->running ? ui_str(&a->ui, "speed %d", a->speed + 1) : CLAY_STRING("stopped");
+}
+
 static void top_bar(App *a, int top) {
     if (weave_campaign(a->game)) {
         weave_top_bar(a, top);
@@ -120,15 +152,10 @@ static void top_bar(App *a, int top) {
           .backgroundColor = cc(COLOR_PANEL, 0.97f)}) {
         CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
             CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
-                chip(ui, ui_str(ui, "%s, year %d", season_name(g->turn), year_of(g->turn)), FONT_TITLE, COLOR_AMBER);
-                chip(ui, a->width < 560 * ui->scale ? ui_str(ui, "%s", g->world.planet) : ui_str(ui, "%s" DOT "native preview", g->world.planet), FONT_SMALL,
-                     COLOR_MUTED);
+                chip(ui, date_str(ui, g->day), FONT_TITLE, COLOR_AMBER);
+                chip(ui, ui_str(ui, "%s" DOT "%s", g->world.planet, clock_state(a).chars), FONT_SMALL, COLOR_MUTED);
             }
-            button(a, CLAY_STRING("Menu"), A_MENU, 0, true, BTN_QUIET);
-            button(a, CLAY_STRING("Undo"), A_UNDO, 0, a->undo_count > 0, BTN_NORMAL);
-            if (g->over) button(a, CLAY_STRING("Game over"), A_END_TURN, 0, false, BTN_PRIMARY);
-            else if (g->event_count) button(a, ui_str(ui, "Decide (%d)", g->event_count), A_END_TURN, 0, true, BTN_PRIMARY);
-            else button(a, CLAY_STRING("End turn"), A_END_TURN, 0, true, BTN_PRIMARY);
+            clock_buttons(a);
         }
         int homes = housing(g, g->player);
         int food = fc->stock_now[RES_FOOD], food_net = fc->net[RES_FOOD];
@@ -232,30 +259,30 @@ static void building_card(App *a, int i) {
     if (def->upgradable) text(ui, ui_str(ui, "%s tier", TIERS[t->tier].name), FONT_SMALL, COLOR_MUTED);
     if (t->owner == g->player) {
         if (p->state[i] == ST_STOPPED && p->stop_of[i] >= 0)
-            text(ui, ui_str(ui, "Will stop this season: %s", p->stops[p->stop_of[i]].reason), FONT_BOLD, COLOR_BAD);
+            text(ui, ui_str(ui, "Will stop this quarter: %s", p->stops[p->stop_of[i]].reason), FONT_BOLD, COLOR_BAD);
         else if (p->state[i] == ST_PAUSED)
             text(ui, CLAY_STRING("Paused: no crew, no inputs, makes nothing"), FONT_BODY, COLOR_MUTED);
         else if (p->state[i] == ST_RUNNING && !def->housing && !(t->building == B_OUTPOST))
-            text(ui, CLAY_STRING("Running this season"), FONT_BODY, COLOR_GOOD);
+            text(ui, CLAY_STRING("Running this quarter"), FONT_BODY, COLOR_GOOD);
     }
     /* Needs and makes. */
     char needs[160], makes[160];
     int ni = amounts(needs, sizeof needs, rc.inputs, false), no = amounts(makes, sizeof makes, rc.outputs, false);
     buf[0] = 0;
     if (rc.crew) snprintf(buf, sizeof buf, "Crew %d", rc.crew);
-    if (ni) snprintf(buf + strlen(buf), sizeof buf - strlen(buf), "%sUses %s per season", buf[0] ? DOT : "", needs);
+    if (ni) snprintf(buf + strlen(buf), sizeof buf - strlen(buf), "%sUses %s per quarter", buf[0] ? DOT : "", needs);
     if (buf[0]) text(ui, ui_str(ui, "%s", buf), FONT_BODY, COLOR_TEXT);
     if (no) {
         int bonus = 0;
         for (int r = 0; r < RES_COUNT; r++) bonus += rc.bonus[r];
-        text(ui, ui_str(ui, "Makes %s per season%s", makes, bonus ? " (with neighbours)" : ""), FONT_BODY, COLOR_TEXT);
+        text(ui, ui_str(ui, "Makes %s per quarter%s", makes, bonus ? " (with neighbours)" : ""), FONT_BODY, COLOR_TEXT);
     }
     if (def->housing) text(ui, ui_str(ui, "Homes for %d colonists", def->housing), FONT_BODY, COLOR_TEXT);
-    if (rc.trade_capacity) text(ui, ui_str(ui, "Trades up to %d goods per season by your market orders", rc.trade_capacity), FONT_BODY, COLOR_TEXT);
-    if (rc.pollution) text(ui, ui_str(ui, "Pollution %d per season", rc.pollution), FONT_SMALL, COLOR_MUTED);
+    if (rc.trade_capacity) text(ui, ui_str(ui, "Trades up to %d goods per quarter by your market orders", rc.trade_capacity), FONT_BODY, COLOR_TEXT);
+    if (rc.pollution) text(ui, ui_str(ui, "Pollution %d per quarter", rc.pollution), FONT_SMALL, COLOR_MUTED);
     if (is_organ(t->building)) text(ui, ui_str(ui, "%s", def->description), FONT_BODY, COLOR_WEAVE);
     else if (t->owner == g->player && at_forest_edge(g, i) && t->building != B_HARVESTER && t->building != B_BIOLAB)
-        text(ui, CLAY_STRING("Stands at the forest's edge: it troubles the Weave every season."), FONT_SMALL, COLOR_WEAVE);
+        text(ui, CLAY_STRING("Stands at the forest's edge: it troubles the Weave every quarter."), FONT_SMALL, COLOR_WEAVE);
     if (t->owner == g->player && (t->building == B_HARVESTER || (rc.crew && at_forest_edge(g, i))))
         text(ui, CLAY_STRING("Its crew breathes the Weave's spores."), FONT_SMALL, COLOR_WEAVE);
     int director = director_at(g, i);
@@ -269,7 +296,7 @@ static void building_card(App *a, int i) {
     if (t->owner == g->player && p->net_of[i] >= 0) {
         const Net *net = &p->nets[p->net_of[i]];
         int made = net->made[RES_POWER], used = net->used[RES_POWER];
-        text(ui, ui_str(ui, "Network power: %d spare (%d made, %d used) per season", net->power, made, used), FONT_SMALL, COLOR_MUTED);
+        text(ui, ui_str(ui, "Network power: %d spare (%d made, %d used) per quarter", net->power, made, used), FONT_SMALL, COLOR_MUTED);
         int stored[RES_COUNT] = {0};
         for (int s = net->first_site; s < net->first_site + net->site_count; s++)
             for (int r = 0; r < RES_COUNT; r++)
@@ -281,7 +308,7 @@ static void building_card(App *a, int i) {
                 for (int r = 0; r < RES_COUNT; r++) now[r] += g->world.tiles[j].stock[r];
         (void)stored;
         if (amounts(buf, sizeof buf, now, true)) text(ui, ui_str(ui, "Stored in this network: %s", buf), FONT_SMALL, COLOR_MUTED);
-        if (net->roads) text(ui, ui_str(ui, "Roads carry %d of %d goods this season", net->freight_used, net->capacity), FONT_SMALL, COLOR_MUTED);
+        if (net->roads) text(ui, ui_str(ui, "Roads carry %d of %d goods this quarter", net->freight_used, net->capacity), FONT_SMALL, COLOR_MUTED);
     }
     if (t->owner != g->player) return;
     CLAY({.layout = {.childGap = ui_px(ui, 8), .padding = {0, 0, ui_px(ui, 4), 0}}}) {
@@ -338,11 +365,11 @@ static void build_option(App *a, int i, int b) {
             int have = spare_near(g, p, i, r);
             bool lack = have < rc.inputs[r];
             short_any |= lack;
-            text(ui, ui_str(ui, "Uses %d %s per season (%d available%s)", rc.inputs[r], RESOURCES[r].lower, have, lack ? "!" : ""), FONT_SMALL,
+            text(ui, ui_str(ui, "Uses %d %s per quarter (%d available%s)", rc.inputs[r], RESOURCES[r].lower, have, lack ? "!" : ""), FONT_SMALL,
                  lack ? COLOR_BAD : COLOR_MUTED);
         }
         char makes[160];
-        if (amounts(makes, sizeof makes, rc.outputs, false)) text(ui, ui_str(ui, "Makes %s per season", makes), FONT_SMALL, COLOR_GOOD);
+        if (amounts(makes, sizeof makes, rc.outputs, false)) text(ui, ui_str(ui, "Makes %s per quarter", makes), FONT_SMALL, COLOR_GOOD);
         if (BUILDINGS[b].housing) text(ui, ui_str(ui, "Homes for %d", BUILDINGS[b].housing), FONT_SMALL, COLOR_GOOD);
         if (short_any && !why) text(ui, CLAY_STRING("Would not run as things stand"), FONT_SMALL, COLOR_BAD);
         if (why && strncmp(why, "Costs", 5) == 0) text(ui, ui_str(ui, "%s", why), FONT_SMALL, COLOR_BAD);
@@ -436,7 +463,7 @@ static void hex_sheet(App *a, float max_h) {
             if (t->building) building_card(a, i);
             if (t->road) {
                 divider(ui);
-                text(ui, ui_str(ui, "%s" DOT "carries %d goods per season between sites", ROADS[t->road].name, ROADS[t->road].capacity), FONT_BODY,
+                text(ui, ui_str(ui, "%s" DOT "carries %d goods per quarter between sites", ROADS[t->road].name, ROADS[t->road].capacity), FONT_BODY,
                      COLOR_TEXT);
                 if (t->owner == me) {
                     CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
@@ -514,12 +541,12 @@ static void industry(App *a, float max_h) {
     Forecast *fc = a->fc;
     const Production *p = &fc->p;
     SHEET_BEGIN(a, "Industry", max_h) {
-        text(ui, CLAY_STRING("This season"), FONT_TITLE, COLOR_TEXT);
+        text(ui, CLAY_STRING("This quarter"), FONT_TITLE, COLOR_TEXT);
         text(ui, CLAY_STRING("What will happen if you end the turn now, before trade."), FONT_SMALL, COLOR_MUTED);
         row2(ui, CLAY_STRING("Workers"), ui_str(ui, "%d of %d at work, %d free", p->employed, p->workers, fc->idle), COLOR_TEXT);
         if (p->striking) text(ui, CLAY_STRING("Your colonists are striking: only three in four will work."), FONT_BODY, COLOR_BAD);
         row2(ui, CLAY_STRING("Food"), ui_str(ui, "%d needed, %d eaten", p->food_needed, p->food_eaten), p->food_eaten < p->food_needed ? COLOR_BAD : COLOR_TEXT);
-        row2(ui, CLAY_STRING("Pollution"), ui_str(ui, "%d this season", p->pollution), COLOR_TEXT);
+        row2(ui, CLAY_STRING("Pollution"), ui_str(ui, "%d this quarter", p->pollution), COLOR_TEXT);
         divider(ui);
         CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
             CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) { text(ui, CLAY_STRING("Good"), FONT_SMALL, COLOR_MUTED); }
@@ -607,7 +634,7 @@ static void order_editor(App *a, int r) {
         else snprintf(per, sizeof per, "any");
         stepper(a, buy ? "Pay at most" : "Sell at least at", ui_str(ui, "%d", s->limit).chars, r, buy, OF_LIMIT);
         stepper(a, buy ? "Buy up to a store of" : "Always keep", ui_str(ui, "%d", s->stock).chars, r, buy, OF_STOCK);
-        stepper(a, "Most per season", per, r, buy, OF_PER);
+        stepper(a, "Most per quarter", per, r, buy, OF_PER);
         if (!buy) {
             int sold, credits, after, held = a->fc->stock_after[r];
             int units = held - s->stock;
@@ -615,10 +642,10 @@ static void order_editor(App *a, int r) {
             preview_sale(g, g->player, r, units > 0 ? units : 0, s->limit, &sold, &credits, &after);
             text(ui,
                  sold ? ui_str(ui, "Should sell about %d for %d credits (price to %d), if your depots can move them", sold, credits, after)
-                      : CLAY_STRING("Nothing to sell at that price this season"),
+                      : CLAY_STRING("Nothing to sell at that price this quarter"),
                  FONT_SMALL, COLOR_MUTED);
         } else if (a->fc->bought[r].amount) {
-            text(ui, ui_str(ui, "Should buy %d for %d credits at the start of the season", -a->fc->bought[r].amount, -a->fc->bought[r].credits),
+            text(ui, ui_str(ui, "Should buy %d for %d credits at the start of the quarter", -a->fc->bought[r].amount, -a->fc->bought[r].credits),
                  FONT_SMALL, COLOR_MUTED);
         }
     }
@@ -634,7 +661,7 @@ static const char *plural(App *a, int n, const char *word);
 
 static const char *contract_terms(App *a, const Contract *c) {
     int market = trade_price(&a->game->market, c->res);
-    return ui_str(&a->ui, "%s %d %s each season at %d credits (market %d).", c->supply ? "Deliver" : "Receive", c->amount, RESOURCES[c->res].lower, c->price, market)
+    return ui_str(&a->ui, "%s %d %s each quarter at %d credits (market %d).", c->supply ? "Deliver" : "Receive", c->amount, RESOURCES[c->res].lower, c->price, market)
         .chars;
 }
 
@@ -652,20 +679,20 @@ static void contract_box(App *a, const Contract *c, bool offer) {
             CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) { text(ui, ui_str(ui, "%s", h->name), FONT_BOLD, h->color); }
             if (offer) {
                 int o = opinion_of(g, c->house, g->player);
-                text(ui, ui_str(ui, "%s" DOT "open %s", opinion_word(o), plural(a, c->expires - g->turn, "season")), FONT_SMALL, COLOR_MUTED);
+                text(ui, ui_str(ui, "%s" DOT "open %s", opinion_word(o), plural(a, c->expires - g->turn, "quarter")), FONT_SMALL, COLOR_MUTED);
             } else {
-                text(ui, ui_str(ui, "%s left", plural(a, c->left, "season")), FONT_SMALL, COLOR_MUTED);
+                text(ui, ui_str(ui, "%s left", plural(a, c->left, "quarter")), FONT_SMALL, COLOR_MUTED);
             }
         }
-        text(ui, ui_str(ui, "%s%s", contract_terms(a, c), offer ? ui_str(ui, " For %s.", plural(a, c->seasons, "season")).chars : ""), FONT_BODY, COLOR_TEXT);
+        text(ui, ui_str(ui, "%s%s", contract_terms(a, c), offer ? ui_str(ui, " For %s.", plural(a, c->seasons, "quarter")).chars : ""), FONT_BODY, COLOR_TEXT);
         int penalty = (int)ceil(c->price * CONTRACT_SHORT_PENALTY);
         if (offer) {
             const char *good = RESOURCES[c->res].lower;
             int made = g->has_report ? g->report.produced[c->res] : 0, used = g->has_report ? g->report.consumed[c->res] : 0;
-            text(ui, ui_str(ui, "Last season you made %d %s and used %d; you hold %d.", made, good, used, a->fc->stock_now[c->res]), FONT_SMALL, COLOR_MUTED);
+            text(ui, ui_str(ui, "Last quarter you made %d %s and used %d; you hold %d.", made, good, used, a->fc->stock_now[c->res]), FONT_SMALL, COLOR_MUTED);
             text(ui,
-                 c->supply ? ui_str(ui, "Delivered through your trade depots after the season's work, before your sell orders. Each unit short costs %d credits and %s's goodwill.", penalty, h->name)
-                           : ui_str(ui, "Arrives at your trade depots at the start of the season, before your buy orders, in time to use. Each unit you can't take costs %d credits and goodwill.", penalty),
+                 c->supply ? ui_str(ui, "Delivered through your trade depots after the quarter's work, before your sell orders. Each unit short costs %d credits and %s's goodwill.", penalty, h->name)
+                           : ui_str(ui, "Arrives at your trade depots at the start of the quarter, before your buy orders, in time to use. Each unit you can't take costs %d credits and goodwill.", penalty),
                  FONT_SMALL, COLOR_MUTED);
             const char *no = can_accept_offer(g, c->id);
             CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
@@ -686,7 +713,7 @@ static void active_contract(App *a, const Contract *c) {
     const Faction *h = &g->factions[c->house];
     const ContractLine *l = last_delivery(g, c->id);
     if (l)
-        text(ui, ui_str(ui, "Last season: %d of %d%s.", l->moved, l->due, l->penalty ? ui_str(ui, ", penalty %d credits", l->penalty).chars : ""), FONT_SMALL,
+        text(ui, ui_str(ui, "Last quarter: %d of %d%s.", l->moved, l->due, l->penalty ? ui_str(ui, ", penalty %d credits", l->penalty).chars : ""), FONT_SMALL,
              l->moved < l->due ? COLOR_BAD : COLOR_MUTED);
     int fee = cancel_fee(c);
     if (a->cancel_ask == c->id) {
@@ -720,7 +747,7 @@ static void market(App *a, float max_h) {
     const Market *m = &g->market;
     SHEET_BEGIN(a, "Market", max_h) {
         text(ui, CLAY_STRING("Colony market"), FONT_TITLE, COLOR_TEXT);
-        text(ui, CLAY_STRING("Depots buy before anyone works and sell after. Every unit moves the price; prices drift back between seasons."),
+        text(ui, CLAY_STRING("Depots buy before anyone works and sell after. Every unit moves the price; prices drift back between quarters."),
              FONT_SMALL, COLOR_MUTED);
         contracts_section(a);
         divider(ui);
@@ -775,8 +802,8 @@ static void report(App *a, float max_h) {
     SHEET_BEGIN(a, "Report", max_h) {
         CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
             CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
-                text(ui, ui_str(ui, "%s, year %d", season_name(r->turn), year_of(r->turn)), FONT_TITLE, COLOR_AMBER);
-                text(ui, CLAY_STRING("How the season went"), FONT_SMALL, COLOR_MUTED);
+                text(ui, quarter_str(ui, r->turn), FONT_TITLE, COLOR_AMBER);
+                text(ui, CLAY_STRING("How the quarter went"), FONT_SMALL, COLOR_MUTED);
             }
             button(a, CLAY_STRING("Continue"), A_REPORT_CLOSE, 0, true, BTN_PRIMARY);
         }
@@ -859,11 +886,11 @@ static void report(App *a, float max_h) {
         buf[0] = 0;
         for (int k = 0; k < c->reason_count; k++) snprintf(buf + strlen(buf), sizeof buf - strlen(buf), "%s%s", k ? ", " : "", c->reasons[k]);
         row2(ui, CLAY_STRING("Mood"), ui_str(ui, "%d (%s)", c->mood, buf), c->mood < COL_STRIKE_MOOD ? COLOR_BAD : COLOR_TEXT);
-        if (c->striking) text(ui, CLAY_STRING("Colonists struck this season."), FONT_BODY, COLOR_BAD);
+        if (c->striking) text(ui, CLAY_STRING("Colonists struck this quarter."), FONT_BODY, COLOR_BAD);
         for (int k = 0; k < r->freight_count; k++)
             text(ui, ui_str(ui, "Roads carried %d of %d goods.", r->freight[k].used, r->freight[k].capacity), FONT_SMALL, COLOR_MUTED);
         divider(ui);
-        heading(ui, "Prices next season");
+        heading(ui, "Prices next quarter");
         for (int k = 0; k < RES_COUNT; k++) {
             if (!res_traded(k)) continue;
             int d = r->price_change[k];
@@ -885,7 +912,6 @@ static void menu(App *a, float max_h) {
             button(a, feel_settings.vibration ? CLAY_STRING("Vibration: on") : CLAY_STRING("Vibration: off"), A_VIBRATION, 0, true, BTN_NORMAL);
         }
         CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
-            button(a, weave ? CLAY_STRING("Reset this year") : CLAY_STRING("Reset this season"), A_RESET_TURN, 0, true, BTN_NORMAL);
             if (weave ? a->game->play.has_log : a->game->has_report) button(a, CLAY_STRING("Last report"), A_REPORT_OPEN, 0, true, BTN_NORMAL);
         }
         CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
@@ -1040,14 +1066,14 @@ static bool free_for_you(const Game *g, int who) {
     return in_list(fam, n, who);
 }
 
-/* "Minister of the treasury · 12 cr a season · loyal" */
+/* "Minister of the treasury · 12 cr a quarter · loyal" */
 static const char *courtier_note(App *a, int who) {
     const Game *g = a->game;
     const Person *c = &g->people[who];
     char post[96];
     post_name(g, post_of(c), post, sizeof post);
     if (in_family(g, who, c->employer)) return ui_str(&a->ui, "%s" DOT "family, unpaid", post).chars;
-    return ui_str(&a->ui, "%s" DOT "%d cr a season" DOT "%s", post, wage_of(g, who), loyalty_word(g, who)).chars;
+    return ui_str(&a->ui, "%s" DOT "%d cr a quarter" DOT "%s", post, wage_of(g, who), loyalty_word(g, who)).chars;
 }
 
 static void court_section(App *a) {
@@ -1068,7 +1094,7 @@ static void court_section(App *a) {
     }
     if (!n) text(ui, CLAY_STRING("No one holds a post yet."), FONT_BODY, COLOR_MUTED);
     int bill = wage_bill(g, g->player);
-    if (bill) text(ui, ui_str(ui, "Wages: %d credits a season. Unpaid or underpaid, notables grow restless and leave.", bill), FONT_SMALL, COLOR_AMBER);
+    if (bill) text(ui, ui_str(ui, "Wages: %d credits a quarter. Unpaid or underpaid, notables grow restless and leave.", bill), FONT_SMALL, COLOR_AMBER);
     int fam[PEOPLE_MAX], nf = free_family(g, g->player, fam);
     if (nf) {
         heading(ui, "Family free to serve");
@@ -1084,14 +1110,14 @@ static void court_section(App *a) {
         const Person *c = &g->people[seek[k]];
         int left = SEEKER_SEASONS - (g->turn - c->seeking);
         person_row(a, seek[k],
-                   ui_str(ui, "%d" DOT "best at %s" DOT "asks %d cr a season" DOT "%s", age_of(c, g->turn), best_skill_text(a, c), fair_wage(c),
-                          left <= 1 ? "leaves soon" : ui_str(ui, "%d seasons left", left).chars)
+                   ui_str(ui, "%d" DOT "best at %s" DOT "asks %d cr a quarter" DOT "%s", age_of(c, g->turn), best_skill_text(a, c), fair_wage(c),
+                          left <= 1 ? "leaves soon" : ui_str(ui, "%d quarters left", left).chars)
                        .chars);
         CLAY({.layout = {.childGap = ui_px(ui, 8), .padding = {ui_px(ui, 64), 0, 0, ui_px(ui, 4)}}}) {
             button(a, CLAY_STRING("Choose a post"), A_POST_PICK, seek[k], true, BTN_QUIET);
         }
     }
-    if (!ns) text(ui, CLAY_STRING("No one is looking for a place this season."), FONT_BODY, COLOR_MUTED);
+    if (!ns) text(ui, CLAY_STRING("No one is looking for a place this quarter."), FONT_BODY, COLOR_MUTED);
 }
 
 /* A post a person could take, with what it does for you. */
@@ -1104,7 +1130,7 @@ static const char *post_detail(App *a, int who, Post p) {
         Game *x = a->scratch;
         memcpy(x, g, sizeof *x);
         appoint_in(x, x->player, who, p);
-        return ui_str(&a->ui, "%s %d%% a season to be caught.", POST_TEXT[p.kind], (int)(caught_chance(x, who) * 100 + 0.5)).chars;
+        return ui_str(&a->ui, "%s %d%% a quarter to be caught.", POST_TEXT[p.kind], (int)(caught_chance(x, who) * 100 + 0.5)).chars;
     }
     case POST_MINISTER: {
         HouseEffects now;
@@ -1134,7 +1160,7 @@ static void post_picker(App *a, float max_h) {
                 bool family = c->household == g->player;
                 if (c->employer == g->player && c->post) text(ui, ui_str(ui, "Now %s", post_lower(a, post_of(c))), FONT_SMALL, COLOR_MUTED);
                 else if (family) text(ui, CLAY_STRING("Family serve for nothing."), FONT_SMALL, COLOR_MUTED);
-                else text(ui, ui_str(ui, "Asks %d credits a season.", fair_wage(c)), FONT_SMALL, COLOR_AMBER);
+                else text(ui, ui_str(ui, "Asks %d credits a quarter.", fair_wage(c)), FONT_SMALL, COLOR_AMBER);
             }
             button(a, CLAY_STRING("Close"), A_POST_CLOSE, 0, true, BTN_NORMAL);
         }
@@ -1245,7 +1271,7 @@ static void family(App *a, float max_h) {
         for (int k = g->chronicle_count - 1; k >= 0 && shown < 40; k--, shown++) {
             const ChronicleEntry *e = chronicle_at(g, k);
             CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
-                text(ui, ui_str(ui, "%s, year %d", season_name(e->turn), year_of(e->turn)), FONT_SMALL, COLOR_MUTED);
+                text(ui, date_str(ui, e->day), FONT_SMALL, COLOR_MUTED);
                 text(ui, ui_str(ui, "%s", e->text), FONT_BODY, COLOR_TEXT);
             }
         }
@@ -1275,7 +1301,7 @@ static void character(App *a, float max_h) {
             if (c->employer == g->player) text(ui, ui_str(ui, "At your court: %s", courtier_note(a, id)), FONT_BODY, COLOR_TEAL);
             else text(ui, ui_str(ui, "Serves %s: %s", g->factions[c->employer].name, post_lower(a, post_of(c))), FONT_BODY, g->factions[c->employer].color);
         } else if (alive(c) && c->seeking >= 0) {
-            text(ui, ui_str(ui, "Looking for a place at court: asks %d credits a season.", fair_wage(c)), FONT_BODY, COLOR_AMBER);
+            text(ui, ui_str(ui, "Looking for a place at court: asks %d credits a quarter.", fair_wage(c)), FONT_BODY, COLOR_AMBER);
         }
         if (alive(c) && (free_for_you(g, id) || (c->employer == g->player && c->post))) {
             bool mine = c->employer == g->player && c->post;
@@ -1288,7 +1314,7 @@ static void character(App *a, float max_h) {
             text(ui, ui_str(ui, "Spores breathed: %d of %d. At %d the Weave speaks through them.", (int)c->exposure, SPORES_PERSON_TOUCHED_AT, SPORES_PERSON_TOUCHED_AT),
                  FONT_SMALL, COLOR_WEAVE);
         if (is_robot(c))
-            text(ui, ui_str(ui, "In a robot body, worn %d%%. It takes %d machine part a season (%d in store); without one it wears %d%% a season, and at %d%% it fails.", c->wear,
+            text(ui, ui_str(ui, "In a robot body, worn %d%%. It takes %d machine part a quarter (%d in store); without one it wears %d%% a quarter, and at %d%% it fails.", c->wear,
                             ROBOT_PARTS_PER_SEASON, parts_in_store(g), ROBOT_WEAR_UNFED, ROBOT_FAIL_AT),
                  FONT_SMALL, COLOR_AMBER);
         heading(ui, "Traits");
@@ -1516,7 +1542,7 @@ static void council(App *a) {
     CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
         stat(a, ui_str(ui, "%d/%d", seats_of(g, g->player), total_seats(g)).chars, "your seats");
         stat(a, ui_str(ui, "%d (+%d)", me->influence, influence_income(g, g->player)).chars, "influence");
-        stat(a, ui_str(ui, "%s, year %d", season_name(session), year_of(session)).chars, "next session");
+        stat(a, date_str(ui, quarter_day(session)).chars, "next session");
     }
     text(ui, ui_str(ui, "Seats come from credits, land and influence (up to %d). Every spring the council votes on one law. Proposing a change costs %d influence; lobbying wavering houses during a vote costs %d.", SEAT_CAP, PROPOSE_COST, LOBBY_COST), FONT_SMALL, COLOR_MUTED);
     if (!me->member)
@@ -1583,7 +1609,7 @@ static void army_panel(App *a) {
         button(a, ui_str(ui, "Drone" DOT "%d cr, %d parts", DRONE_CREDITS, DRONE_PARTS), A_DRONES, 1, !can_build_drones(g, 1), BTN_NORMAL);
     }
     if (x->troops) CLAY({.layout = {.childGap = ui_px(ui, 6)}}) { button(a, CLAY_STRING("Send a troop home"), A_DISBAND, 1, true, BTN_QUIET); }
-    text(ui, ui_str(ui, "Troops are colonists taken from work and cost %d credits a season; drones cost machine parts and %d a season, and stay home to guard during a siege. Upkeep now: %d credits a season.", TROOP_UPKEEP, DRONE_UPKEEP, x->troops * TROOP_UPKEEP + x->drones * DRONE_UPKEEP),
+    text(ui, ui_str(ui, "Troops are colonists taken from work and cost %d credits a quarter; drones cost machine parts and %d a quarter, and stay home to guard during a siege. Upkeep now: %d credits a quarter.", TROOP_UPKEEP, DRONE_UPKEEP, x->troops * TROOP_UPKEEP + x->drones * DRONE_UPKEEP),
          FONT_SMALL, COLOR_MUTED);
 }
 
@@ -1613,7 +1639,7 @@ static void war_rows(App *a) {
         const char *how = w->attacker == me ? "your war" : w->defender == me ? "they attacked" : "you joined";
         CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
             text(ui, ui_str(ui, "%s", g->factions[foe].name), FONT_BOLD, g->factions[foe].color);
-            text(ui, ui_str(ui, DOT "%s" DOT "%s", how, plural(a, seasons, "season")), FONT_SMALL, COLOR_MUTED);
+            text(ui, ui_str(ui, DOT "%s" DOT "%s", how, plural(a, seasons, "quarter")), FONT_SMALL, COLOR_MUTED);
         }
         uint8_t mine = (w->attackers >> me & 1) ? w->attackers : w->defenders, theirs = foes_in(w, me);
         const char *allies = side_names(a, mine, me), *foes = side_names(a, theirs, foe);
@@ -1629,7 +1655,7 @@ static void war_rows(App *a) {
             if (t.tribute >= 0) button(a, ui_str(ui, "Demand %d cr", t.tribute), A_PEACE, foe * 4 + PEACE_TRIBUTE, true, BTN_NORMAL);
             button(a, ui_str(ui, "Pay %d cr", t.yield_cost), A_PEACE, foe * 4 + PEACE_YIELD, player_c(g)->credits >= t.yield_cost, BTN_DANGER);
         }
-        if (!t.white) text(ui, ui_str(ui, "They think they can still win; they would take white peace once the score is even, or after %d seasons not far behind.", WHITE_PEACE_AFTER), FONT_SMALL, COLOR_MUTED);
+        if (!t.white) text(ui, ui_str(ui, "They think they can still win; they would take white peace once the score is even, or after %d quarters not far behind.", WHITE_PEACE_AFTER), FONT_SMALL, COLOR_MUTED);
         if (t.tribute < 0) text(ui, ui_str(ui, "They pay tribute once the score is +%d.", TRIBUTE_SCORE), FONT_SMALL, COLOR_MUTED);
         gap(ui, 4);
     }
@@ -1638,7 +1664,7 @@ static void war_rows(App *a) {
         for (int k = 0; k < WAR_MAX; k++) {
             const War *w = &g->wars[k];
             if (!w->on || in_war(w, me)) continue;
-            text(ui, ui_str(ui, "%s against %s, %s; %s.", side_names(a, w->attackers, -1), side_names(a, w->defenders, -1), plural(a, g->turn - w->since, "season"),
+            text(ui, ui_str(ui, "%s against %s, %s; %s.", side_names(a, w->attackers, -1), side_names(a, w->defenders, -1), plural(a, g->turn - w->since, "quarter"),
                             w->score > 20 ? "the attackers are winning" : w->score < -20 ? "the defenders are winning" : "neither side is winning"),
                  FONT_SMALL, COLOR_MUTED);
         }
@@ -1667,7 +1693,7 @@ static void federation_panel(App *a) {
     } else {
         const char *why = rejoin_blocked(g, g->player);
         CLAY({.layout = {.childGap = ui_px(ui, 6)}}) { button(a, CLAY_STRING("Ask to come back"), A_REJOIN, 0, !why, BTN_NORMAL); }
-        text(ui, ui_str(ui, "Outside the federation you have no seat and pay no trade tax, and its law of war doesn't bind you. You may ask to come back after %d seasons at peace with every member, if most members think well of you.%s%s%s", REJOIN_AFTER, why ? " " : "", why ? why : "", why ? "." : ""),
+        text(ui, ui_str(ui, "Outside the federation you have no seat and pay no trade tax, and its law of war doesn't bind you. You may ask to come back after %d quarters at peace with every member, if most members think well of you.%s%s%s", REJOIN_AFTER, why ? " " : "", why ? why : "", why ? "." : ""),
              FONT_SMALL, COLOR_MUTED);
     }
 }
@@ -1725,7 +1751,7 @@ static void mystery_section(App *a) {
     if (m->chapter == 0 && !m->ending) return;
     heading(ui, "The mystery");
     if (m->ending) {
-        text(ui, ui_str(ui, "%s, %s of year %d", ENDINGS[m->ending].name, season_name(m->ending_turn), year_of(m->ending_turn)), FONT_BODY, COLOR_WEAVE);
+        text(ui, ui_str(ui, "%s, %s", ENDINGS[m->ending].name, date_str(ui, quarter_day(m->ending_turn)).chars), FONT_BODY, COLOR_WEAVE);
         text(ui, ui_str(ui, "%s", ENDINGS[m->ending].text), FONT_BODY, COLOR_TEXT);
         if (m->ending == ENDING_COVENANT) text(ui, CLAY_STRING("The covenant holds as a lasting pact; clearing or burning forest still breaks it."), FONT_SMALL, COLOR_MUTED);
         return;
@@ -1739,16 +1765,16 @@ static void mystery_section(App *a) {
     if (m->chapter == 2) {
         text(ui, CLAY_STRING("Through the Touched, the Weave has spoken: one mind under the whole continent. It asked what your house is."), FONT_BODY, COLOR_TEXT);
         int when = SDL_max(MYSTERY_HEART_TURN, m->since + MYSTERY_HEART_AFTER);
-        text(ui, ui_str(ui, "The Touched are searching for something under the forest. They expect to find it by %s of year %d.", season_name(when), year_of(when)), FONT_SMALL,
+        text(ui, ui_str(ui, "The Touched are searching for something under the forest. They expect to find it by %s.", date_str(ui, quarter_day(when)).chars), FONT_SMALL,
              COLOR_MUTED);
         return;
     }
     const char *wants = m->path == PATH_PARTNERSHIP ? "It wants a partner: a house that speaks with a Touched voice and keeps its trust."
                         : m->path == PATH_ATONEMENT ? "It remembers every cut. It wants amends before it binds itself to you."
-                                                    : "It remembers your house as a fire that walks. It means to overgrow you, and each season its patience thins.";
+                                                    : "It remembers your house as a fire that walks. It means to overgrow you, and each quarter its patience thins.";
     text(ui, ui_str(ui, "%s", wants), FONT_BODY, COLOR_TEXT);
     int when = m->since + (m->chapter == 3 ? MYSTERY_CHOICE_AFTER : MYSTERY_ASK_AGAIN);
-    text(ui, ui_str(ui, "It will ask for your answer in %s of year %d.", season_name(when), year_of(when)), FONT_SMALL, COLOR_MUTED);
+    text(ui, ui_str(ui, "It will ask for your answer on %s.", date_str(ui, quarter_day(when)).chars), FONT_SMALL, COLOR_MUTED);
     if (m->heart >= 0) CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Show the heart"), A_GOTO, m->heart, true, BTN_NORMAL); }
     const char *cov = covenant_blocked(g), *dream = dream_blocked(g);
     int need = m->path == PATH_RECKONING ? MYSTERY_COVENANT_REGARD_RECKONING : MYSTERY_COVENANT_REGARD;
@@ -1778,7 +1804,7 @@ static void weave_card(App *a, float max_h) {
             button(a, CLAY_STRING("Close"), A_WEAVE_CLOSE, 0, true, BTN_NORMAL);
         }
         if (weave_dead(g)) {
-            text(ui, CLAY_STRING("The Weave is dead. Its spores have gone quiet, nothing grows for the harvesters, and the dead forest crumbles to grey plains, a little more each season."),
+            text(ui, CLAY_STRING("The Weave is dead. Its spores have gone quiet, nothing grows for the harvesters, and the dead forest crumbles to grey plains, a little more each quarter."),
                  FONT_BODY, COLOR_TEXT);
             stat(a, ui_str(ui, "%d", forest_count(g)).chars, "forest hexes left");
             mystery_section(a);
@@ -1789,10 +1815,10 @@ static void weave_card(App *a, float max_h) {
         }
         int edge = edge_buildings(g, you, NULL), harvesters = 0;
         for (int i = 0; i < world_size(&g->world); i++) harvesters += g->world.tiles[i].building == B_HARVESTER && g->world.tiles[i].owner == you;
-        text(ui, ui_str(ui, "Pollution last season: %d. Automation pollutes; the Weave feels it.", player_c(g)->last_pollution), FONT_BODY, COLOR_TEXT);
+        text(ui, ui_str(ui, "Pollution last quarter: %d. Automation pollutes; the Weave feels it.", player_c(g)->last_pollution), FONT_BODY, COLOR_TEXT);
         if (edge) text(ui, ui_str(ui, "%s of yours stand at the forest's edge, a constant irritation. Harvesters and bio-labs don't count.", plural(a, edge, "building")), FONT_BODY, COLOR_TEXT);
         else text(ui, CLAY_STRING("None of your buildings stand at the forest's edge. Harvesters and bio-labs don't count."), FONT_BODY, COLOR_TEXT);
-        text(ui, ui_str(ui, "Left alone, it calms a little each season, up to %s. Clearing a hex costs %d credits and hurts it; burning costs %d and hurts it more.",
+        text(ui, ui_str(ui, "Left alone, it calms a little each quarter, up to %s. Clearing a hex costs %d credits and hurts it; burning costs %d and hurts it more.",
                         weave_mood(WEAVE_CALM_CAP), WEAVE_CLEAR_COST, WEAVE_BURN_COST),
              FONT_BODY, COLOR_TEXT);
         if (harvesters)
@@ -1837,9 +1863,9 @@ static void weave_card(App *a, float max_h) {
                    w->family_masks ? BTN_PRIMARY : BTN_NORMAL);
         }
         int cost = mask_cost(g);
-        text(ui, ui_str(ui, "Harvesters and crews at the forest's edge breathe the most: %.1f this season. Colony masks cut it to a fifth for %d cr a season; family masks cost %d. A family member who breathes enough becomes Touched, and only the Touched can speak with the Weave.%s",
+        text(ui, ui_str(ui, "Harvesters and crews at the forest's edge breathe the most: %.1f this quarter. Colony masks cut it to a fifth for %d cr a quarter; family masks cost %d. A family member who breathes enough becomes Touched, and only the Touched can speak with the Weave.%s",
                         exposure_gain(g), (int)SDL_ceil(player_c(g)->population * SPORES_MASK_COST), SPORES_FAMILY_MASK_COST,
-                        cost ? ui_str(ui, " You pay %d cr a season.", cost).chars : ""),
+                        cost ? ui_str(ui, " You pay %d cr a quarter.", cost).chars : ""),
              FONT_SMALL, COLOR_MUTED);
         if (w->touched_colonists) text(ui, ui_str(ui, "The other colonists fear the Touched: mood " MINUS "%d.", touched_mood(g)), FONT_SMALL, COLOR_BAD);
         char breathing[320] = "";
@@ -1861,7 +1887,7 @@ static void weave_card(App *a, float max_h) {
         if (nv) text(ui, ui_str(ui, "%s %s the Weave.", voices_list, nv > 1 ? "hear" : "hears"), FONT_BODY, COLOR_TEXT);
         else text(ui, CLAY_STRING("No one in the family hears it yet."), FONT_BODY, COLOR_MUTED);
         if (weave_pact(g, you))
-            text(ui, ui_str(ui, "The pact of the green holds until %s of year %d. Clearing or burning forest breaks it.", season_name(w->pact_until[you]), year_of(w->pact_until[you])),
+            text(ui, ui_str(ui, "The pact of the green holds until %s. Clearing or burning forest breaks it.", date_str(ui, quarter_day(w->pact_until[you])).chars),
                  FONT_BODY, COLOR_TEAL);
         const char *why = can_commune(g);
         CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Commune with the Weave"), A_COMMUNE, 0, !why, BTN_PRIMARY); }
@@ -1985,19 +2011,19 @@ static void offer_detail(const Offer *o, char *cost, int nc, char *detail, int n
         break;
     case OFFER_TRADE:
         snprintf(cost, nc, "%d years", TRADE_SEASONS / 4);
-        snprintf(detail, nd, "Both houses earn %d credits a season.", TRADE_INCOME);
+        snprintf(detail, nd, "Both houses earn %d credits a quarter.", TRADE_INCOME);
         break;
     case OFFER_WORKERS:
-        if (o->give) snprintf(cost, nc, "%d seasons", LENT_SEASONS), snprintf(detail, nd, "They pay %d credits a season for each.", WORKER_PAY);
-        else snprintf(cost, nc, "%d cr a season", LENT_WORKERS * WORKER_PAY), snprintf(detail, nd, "For %d seasons.", LENT_SEASONS);
+        if (o->give) snprintf(cost, nc, "%d quarters", LENT_SEASONS), snprintf(detail, nd, "They pay %d credits a quarter for each.", WORKER_PAY);
+        else snprintf(cost, nc, "%d cr a quarter", LENT_WORKERS * WORKER_PAY), snprintf(detail, nd, "For %d quarters.", LENT_SEASONS);
         break;
     case OFFER_ALLIANCE:
         snprintf(cost, nc, "until broken");
         snprintf(detail, nd, "Each defends the other when attacked; either may call the other to its wars. Breaking it by war is remembered.");
         break;
     default:
-        if (o->give) snprintf(cost, nc, "+%d cr a season", PROTECTION_TRIBUTE), snprintf(detail, nd, "They pay you tribute; you defend them when attacked.");
-        else snprintf(cost, nc, "%d cr a season", PROTECTION_TRIBUTE), snprintf(detail, nd, "You pay tribute; they defend you when attacked.");
+        if (o->give) snprintf(cost, nc, "+%d cr a quarter", PROTECTION_TRIBUTE), snprintf(detail, nd, "They pay you tribute; you defend them when attacked.");
+        else snprintf(cost, nc, "%d cr a quarter", PROTECTION_TRIBUTE), snprintf(detail, nd, "You pay tribute; they defend you when attacked.");
         break;
     }
 }
@@ -2049,7 +2075,7 @@ static void diplomacy_section(App *a, int f) {
     }
     if (kin(g, g->player, f)) text(ui, CLAY_STRING("Your houses are joined by marriage: kin warm to each other, and are slow to fight."), FONT_SMALL, COLOR_GOOD);
     if (g->offered[f] == g->turn + 1) {
-        text(ui, CLAY_STRING("One offer to a house a season: put the next to them next season."), FONT_SMALL, COLOR_MUTED);
+        text(ui, CLAY_STRING("One offer to a house a quarter: put the next to them next quarter."), FONT_SMALL, COLOR_MUTED);
         return;
     }
     for (int k = 0; k < OFFER_COUNT; k++) {
@@ -2201,7 +2227,7 @@ static void house_card(App *a, float max_h) {
         else text(ui, CLAY_STRING("Nobody from your house has seen its seat yet."), FONT_SMALL, COLOR_MUTED);
         if (g->claims >> f & 1) text(ui, ui_str(ui, "You hold a claim on %s: a just cause for war.", h->name), FONT_BODY, COLOR_GOOD);
         if (g->grievances >> f & 1) text(ui, ui_str(ui, "%s holds a claim on you.", h->name), FONT_BODY, COLOR_BAD);
-        if (h->scandal > 0) text(ui, ui_str(ui, "Disgraced by scandal: one seat fewer for %s.", plural(a, h->scandal, "season")), FONT_SMALL, COLOR_AMBER);
+        if (h->scandal > 0) text(ui, ui_str(ui, "Disgraced by scandal: one seat fewer for %s.", plural(a, h->scandal, "quarter")), FONT_SMALL, COLOR_AMBER);
         if (!w) diplomacy_section(a, f);
         schemes_section(a, f);
         heading(ui, "Family");
@@ -2263,7 +2289,7 @@ static void clan_card(App *a, float max_h) {
         if (tags[0]) text(ui, ui_str(ui, "With you: %s.", tags), FONT_SMALL, COLOR_TEAL);
         int near = clan_near_buildings(g, c, you);
         if (near)
-            text(ui, ui_str(ui, "%s of yours within %d hexes of the village trouble them: " MINUS "%d opinion a season.", plural(a, near, "building"), CLAN_NEAR_RADIUS,
+            text(ui, ui_str(ui, "%s of yours within %d hexes of the village trouble them: " MINUS "%d opinion a quarter.", plural(a, near, "building"), CLAN_NEAR_RADIUS,
                             near * CLAN_PER_NEAR_BUILDING),
                  FONT_SMALL, COLOR_BAD);
         else text(ui, ui_str(ui, "None of your buildings stand within %d hexes of the village.", CLAN_NEAR_RADIUS), FONT_SMALL, COLOR_MUTED);
@@ -2272,18 +2298,18 @@ static void clan_card(App *a, float max_h) {
 
         heading(ui, "Dealings");
         option_button(a, A_CLAN_ACT, c * 16 + CA_GIFT, "Send a gift", ui_str(ui, "%d cr", CLAN_GIFT_COST).chars,
-                      ui_str(ui, "Tools, cloth and salt. Opinion +%d; once a season.", CLAN_GIFT_OPINION).chars, can_clan_gift(g, c));
+                      ui_str(ui, "Tools, cloth and salt. Opinion +%d; once a quarter.", CLAN_GIFT_OPINION).chars, can_clan_gift(g, c));
         int cost = clan_trade_cost(g);
         if (k->trade)
             option_button(a, A_CLAN_ACT, c * 16 + CA_STOP_TRADE, "Stop trading", NULL,
-                          ui_str(ui, "Now: %d biomass and %d medicine a season for %d credits.", CLAN_TRADE_BIOMASS, CLAN_TRADE_MEDICINE, cost).chars, NULL);
+                          ui_str(ui, "Now: %d biomass and %d medicine a quarter for %d credits.", CLAN_TRADE_BIOMASS, CLAN_TRADE_MEDICINE, cost).chars, NULL);
         else
-            option_button(a, A_CLAN_ACT, c * 16 + CA_TRADE, "Trade with them", ui_str(ui, "%d cr a season", cost).chars,
-                          ui_str(ui, "%d biomass and %d medicine each season at %d%% of the market price. Opinion +%d a season while it lasts.", CLAN_TRADE_BIOMASS,
+            option_button(a, A_CLAN_ACT, c * 16 + CA_TRADE, "Trade with them", ui_str(ui, "%d cr a quarter", cost).chars,
+                          ui_str(ui, "%d biomass and %d medicine each quarter at %d%% of the market price. Opinion +%d a quarter while it lasts.", CLAN_TRADE_BIOMASS,
                                  CLAN_TRADE_MEDICINE, (int)(CLAN_TRADE_PRICE_SHARE * 100), CLAN_TRADE_OPINION)
                               .chars,
                           can_clan_trade(g, c));
-        option_button(a, A_CLAN_ACT, c * 16 + CA_HIRE, "Hire one of them", ui_str(ui, "%d cr a season", CLAN_WAGE).chars,
+        option_button(a, A_CLAN_ACT, c * 16 + CA_HIRE, "Hire one of them", ui_str(ui, "%d cr a quarter", CLAN_WAGE).chars,
                       ui_str(ui, "Hired Vael work in your buildings for wages, needing no food or housing; they walk home if unpaid or unhappy. %d of %d hired.", k->hired,
                              max_hire(g, c))
                           .chars,
@@ -2300,7 +2326,7 @@ static void clan_card(App *a, float max_h) {
                           ui_str(ui, "Opinion " MINUS "%d; the stewards think less of you.", CLAN_UNPROTECT_OPINION).chars, NULL);
         else
             option_button(a, A_CLAN_ACT, c * 16 + CA_PROTECT, "Protect the village", NULL,
-                          ui_str(ui, "Nobody may build, pave or claim land next to it. Opinion +%d, and a little more each season; stewards approve, industrialists don't.",
+                          ui_str(ui, "Nobody may build, pave or claim land next to it. Opinion +%d, and a little more each quarter; stewards approve, industrialists don't.",
                                  CLAN_PROTECT_OPINION)
                               .chars,
                           can_protect(g, c));
@@ -2423,7 +2449,7 @@ static void intro_screen(App *a, float max_h) {
     const Faction *me = player_c(g);
     SHEET_BEGIN(a, "Intro", max_h) {
         text(ui, CLAY_STRING("Inheritors"), FONT_TITLE, COLOR_TEXT);
-        text(ui, ui_str(ui, "%s, year %d", season_name(g->turn), year_of(g->turn)), FONT_SMALL, COLOR_MUTED);
+        text(ui, date_str(ui, g->day), FONT_SMALL, COLOR_MUTED);
         text(ui, CLAY_STRING("Forty ships warped into an uncharted region of space to claim new worlds. The jump succeeded. The signal home never answered."), FONT_BOLD,
              COLOR_TEXT);
         text(ui,
@@ -2432,7 +2458,7 @@ static void intro_screen(App *a, float max_h) {
              FONT_BODY, COLOR_TEXT);
         heading(ui, "Getting started");
         bullet(ui, CLAY_STRING("Start with income: a mine on rock, a smelter and a trade depot to sell alloy. Without income you will run dry."));
-        bullet(ui, ui_str(ui, "Then food: your %d food lasts a few seasons. A purifier on ice makes water; hydroponics turns it into food. You can also buy food in the Market.",
+        bullet(ui, ui_str(ui, "Then food: your %d food lasts a few months. A purifier on ice makes water; hydroponics turns it into food. You can also buy food in the Market.",
                           HOUSE_START_FOOD));
         bullet(ui, CLAY_STRING("Buildings that touch share goods and power. Roads link distant ones. Every building needs a crew."));
         bullet(ui, CLAY_STRING("Later: fabricators make machine parts to automate buildings, and habitats house more colonists."));
@@ -2491,14 +2517,10 @@ static void weave_top_bar(App *a, int top) {
           .backgroundColor = cc(COLOR_PANEL, 0.97f)}) {
         CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
             CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM}}) {
-                chip(ui, ui_str(ui, "Year %d", years + 1), FONT_TITLE, COLOR_TEAL);
-                chip(ui, ui_str(ui, "The Weave of %s", g->world.planet), FONT_SMALL, COLOR_MUTED);
+                chip(ui, date_str(ui, g->day), FONT_TITLE, COLOR_TEAL);
+                chip(ui, ui_str(ui, "The Weave of %s" DOT "%s", g->world.planet, clock_state(a).chars), FONT_SMALL, COLOR_MUTED);
             }
-            button(a, CLAY_STRING("Menu"), A_MENU, 0, true, BTN_QUIET);
-            button(a, CLAY_STRING("Undo"), A_UNDO, 0, a->undo_count > 0, BTN_NORMAL);
-            if (g->over) button(a, CLAY_STRING("The Weave is dead"), A_END_TURN, 0, false, BTN_PRIMARY);
-            else if (g->event_count) button(a, ui_str(ui, "Decide (%d)", g->event_count), A_END_TURN, 0, true, BTN_PRIMARY);
-            else button(a, CLAY_STRING("End year"), A_END_TURN, 0, true, BTN_PRIMARY);
+            clock_buttons(a);
         }
         bool narrow = a->width < 560 * ui->scale;
         for (int line = 0; line < (narrow ? 2 : 1); line++)
@@ -2951,14 +2973,13 @@ void app_press(App *a, int action, int arg) {
     int tab = a->tab;
     press(a, action, arg);
     bool changed = memcmp(a->before, g, sizeof *g) != 0;
-    if (action == A_UNDO || action == A_RESET_TURN) {
+    if (action == A_UNDO) {
         if (changed) {
             sfx_play(SND_UNDO, 0);
-            if (action == A_UNDO) sfx_vibrate((const int[]){10}, 1);
-            else sfx_vibrate((const int[]){10, 30, 10}, 3);
+            sfx_vibrate((const int[]){10}, 1);
         }
-    } else if (action == A_END_TURN && g->turn != a->before->turn) {
-        app_turn_felt(a, a->before);
+    } else if (action == A_PLAY || action == A_SPEED) {
+        sfx_play(SND_TAP, 0);
     } else if (action == A_NEW_GAME || action == A_REROLL) {
         sfx_play(SND_CHOOSE, 0);
     } else if (changed) {
@@ -2987,25 +3008,19 @@ static void press(App *a, int action, int arg) {
         a->show_report = a->show_menu = a->show_events = a->show_weave = false;
         a->person = a->house = a->post_for = a->clan = -1;
         break;
-    case A_END_TURN:
+    case A_PLAY:
         a->show_menu = false;
         a->toast[0] = 0;
         if (g->over) break;
-        /* Cards first: the season waits for them. */
+        /* Cards first: the clock waits for them. */
         if (g->event_count) {
             a->show_events = true;
             a->show_report = false;
             break;
         }
-        end_turn(g);
-        a->undo_count = 0;
-        memcpy(a->turn_start, g, sizeof *g);
-        a->show_report = true;
-        a->show_events = g->event_count > 0;
-        a->person = a->post_for = -1;
-        app_refresh(a);
-        app_save(a);
+        app_set_running(a, !a->running);
         break;
+    case A_SPEED: app_set_speed(a, arg); break;
     case A_CHOOSE: {
         if (!g->event_count || arg < 0 || arg >= g->events[0].choice_count) break;
         /* An answer that rolls dice shows how they fell: it can't be taken back. */
@@ -3188,13 +3203,6 @@ static void press(App *a, int action, int arg) {
             app_refresh(a);
             app_save(a);
         }
-        break;
-    case A_RESET_TURN:
-        push_undo(a);
-        memcpy(g, a->turn_start, sizeof *g);
-        a->show_menu = false;
-        app_refresh(a);
-        app_save(a);
         break;
     case A_CLOSE_SHEET:
         a->selected = -1;

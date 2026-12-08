@@ -139,6 +139,7 @@ static void start(App *a) {
     a->float_count = 0;
     a->last_card = a->game->event_count ? a->game->events[0].id : -1;
     a->toast[0] = 0;
+    a->running = false;
     memcpy(a->turn_start, a->game, sizeof(Game));
     mapview_center_on(&a->map, &a->game->world, a->game->factions[a->game->player].capital);
     app_refresh(a);
@@ -188,6 +189,20 @@ static void live_years(App *a, int years) {
             if (resolve_event(g, pick)) g->event_count = 0;
         }
         end_turn(g);
+    }
+    start(a);
+}
+
+/* Debug: N days pass, cards answered as live_years does. */
+static void live_days(App *a, int days) {
+    Game *g = a->game;
+    for (int k = 0; k < days && !g->over; k++) {
+        while (g->event_count) {
+            int pick = 0;
+            while (pick < g->events[0].choice_count - 1 && choice_blocked(g, pick)) pick++;
+            if (resolve_event(g, pick)) g->event_count = 0;
+        }
+        advance_day(g);
     }
     start(a);
 }
@@ -259,10 +274,10 @@ EMSCRIPTEN_KEEPALIVE const char *inh_state(void) {
     int fled, absorbed, pacts, total;
     answered(g, &fled, &absorbed, &pacts, &total);
     snprintf(out, sizeof out,
-             "{\"turn\":%d,\"credits\":%d,\"population\":%d,\"buildings\":%d,\"selected\":%d,\"tab\":%d,\"report\":%d,\"undo\":%d,"
+             "{\"day\":%d,\"running\":%d,\"speed\":%d,\"turn\":%d,\"credits\":%d,\"population\":%d,\"buildings\":%d,\"selected\":%d,\"tab\":%d,\"report\":%d,\"undo\":%d,"
              "\"seed\":%u,\"loaded\":%d,\"down\":%d,\"scroll\":%.0f,\"events\":%d,\"showing_events\":%d,\"person\":%d,\"over\":%d,"
              "\"people\":%d,\"head\":%d,\"house\":%d,\"influence\":%d,\"proposal\":%d,\"laws\":\"%d%d%d%d%d\",\"member\":%d,\"troops\":%d,\"target\":%d,\"siege\":%d,\"wars\":%d,\"score\":%d,\"opening\":%d,\"offers\":%d,\"contracts\":%d,\"offer_id\":%d,\"sound\":%d,\"vibration\":%d,\"campaign\":%d,\"answered\":%d,\"forest\":%d,\"threat\":%d,\"outcome\":%d,\"toast\":\"%.80s\"}",
-             g->turn, player_c(g)->credits, player_c(g)->population, buildings, a->selected, a->tab, a->show_report, a->undo_count,
+             g->day, a->running, a->speed + 1, g->turn, player_c(g)->credits, player_c(g)->population, buildings, a->selected, a->tab, a->show_report, a->undo_count,
              g->world.seed, a->loaded, a->down, sheet_scroll(), g->event_count, a->show_events, a->person, g->over, g->people_count,
              player_c(g)->head, a->house, player_c(g)->influence, g->proposal_law, g->laws[0], g->laws[1], g->laws[2], g->laws[3], g->laws[4],
              player_c(g)->member, player_c(g)->army.troops, player_c(g)->army.target, player_c(g)->army.siege, wars, score, a->opening, g->offer_count, g->contract_count, g->offer_count ? g->offers[0].id : -1, feel_settings.sound, feel_settings.vibration, g->campaign, fled + absorbed + pacts, forest_count(g), g->play.threat_house, g->play.outcome, a->toast);
@@ -322,7 +337,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     uint32_t seed = 0;
     int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, war = -1, deal = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1, post = -1, clan = -1, mystery = 0, ending = 0;
     bool want_robot = false, want_contracts = false;
-    int opening = 0, burst = -1, side = 0;
+    int opening = 0, burst = -1, side = 0, days = 0, speed = 0;
     bool want_demo = false, want_report = false, want_menu = false, want_court = false, want_weave = false, want_commune = false;
     for (int k = 1; k < argc; k++) {
         const char *next = k + 1 < argc ? argv[k + 1] : "";
@@ -354,10 +369,12 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         else if (SDL_strcmp(argv[k], "--ending") == 0) ending = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--post") == 0) post = SDL_strcmp(next, "seeker") == 0 ? -2 : SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--years") == 0) years = SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--days") == 0) days = SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--speed") == 0) speed = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--event") == 0) sscanf(next, "%d:%d", &event_def, &event_subject);
     }
     /* Looking at a set scene: the real save is neither read nor written. */
-    if (seed || want_demo || years || a->screenshot) no_save = true;
+    if (seed || want_demo || years || days || a->screenshot) no_save = true;
 
     app_new_game(a, seed ? seed : app_fresh_seed());
     if (no_save) a->opening = OPENING_NONE;
@@ -377,6 +394,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
 #endif
     if (want_demo) demo(a);
     if (years > 0) live_years(a, years);
+    if (days > 0) live_days(a, days);
     if (war > 0 && war < a->game->faction_count) {
         /* Leave the federation, raise troops, see the enemy's seat and declare war, to look at a war. */
         Game *g = a->game;
@@ -524,6 +542,11 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         a->floats[a->float_count - 1].start -= 300;
     }
     if (opening >= OPENING_SETUP && opening <= OPENING_WEAVE_INTRO) a->opening = opening;
+    /* Debug: the clock running at speed N (1 to 5). */
+    if (speed > 0) {
+        app_set_speed(a, speed - 1);
+        app_set_running(a, true);
+    }
     if (a->person >= 0 || a->house >= 0 || a->post_for >= 0 || a->clan >= 0 || a->show_weave || a->show_report || tab != TAB_WORLD || select >= 0) a->show_events = false;
     a->last_ticks = SDL_GetTicks();
     return SDL_APP_CONTINUE;
@@ -686,9 +709,24 @@ SDL_AppResult SDL_AppEvent(void *state, SDL_Event *e) {
         } else if (e->key.key == SDLK_Z && (e->key.mod & SDL_KMOD_CTRL)) {
             app_press(a, A_UNDO, 0);
             a->dirty = true;
+        } else if (e->key.key == SDLK_SPACE) {
+            /* The clock, as in other strategy games: space stops and starts it, 1 to 5 or + and - set its speed. */
+            app_press(a, A_PLAY, 0);
+            a->dirty = true;
+        } else if (e->key.key >= SDLK_1 && e->key.key < SDLK_1 + SPEED_COUNT) {
+            app_press(a, A_SPEED, (int)(e->key.key - SDLK_1));
+            a->dirty = true;
+        } else if (e->key.key == SDLK_EQUALS || e->key.key == SDLK_PLUS || e->key.key == SDLK_KP_PLUS) {
+            app_press(a, A_SPEED, a->speed + 1);
+            a->dirty = true;
+        } else if (e->key.key == SDLK_MINUS || e->key.key == SDLK_KP_MINUS) {
+            app_press(a, A_SPEED, a->speed - 1);
+            a->dirty = true;
         }
         break;
     case SDL_EVENT_DID_ENTER_BACKGROUND:
+        /* Time doesn't pass while the game is put away. */
+        app_set_running(a, false);
         app_save(a);
         break;
     default:
@@ -708,6 +746,9 @@ SDL_AppResult SDL_AppIterate(void *state) {
         a->dirty = true;
     }
 #endif
+    /* The days due pass; while the clock runs, wake for the next one. */
+    if (app_clock(a, now)) a->dirty = true;
+    app_clock_wake(a, now);
     /* Effects on the map and rising numbers keep the frames coming. */
     Uint64 busy = mapview_busy_until(&a->map);
     for (int k = 0; k < a->float_count; k++) busy = SDL_max(busy, a->floats[k].start + 1400);

@@ -391,7 +391,7 @@ static void test_years(void) {
             for (int f = 0; f < g.faction_count; f++) pacts += f != g.player && weave_pact(&g, f);
             for (int k = 0; k < g.chronicle_count; k++) {
                 const ChronicleEntry *c = chronicle_at(&g, k);
-                if (c->turn == g.turn && strstr(c->text, "The Weave overgrew")) overgrown++;
+                if (c->day == g.day && strstr(c->text, "The Weave overgrew")) overgrown++;
             }
         }
         for (int f = 0; f < g.faction_count; f++) {

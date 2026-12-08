@@ -254,7 +254,9 @@ const char *can_declare_war(const Game *g, int f) {
     if (war_between_c(g, g->player, f)) return "Already at war";
     if (in_truce(g, g->player, f)) {
         int until = g->truce[g->player][f];
-        return say("A truce holds until %s, year %d", season_name(until), year_of(until));
+        char when[48];
+        date_text(quarter_day(until), when, sizeof when);
+        return say("A truce holds until %s", when);
     }
     if (player_c(g)->member && g->factions[f].member) return "Members of the federation never fight each other: leave it first";
     if (g->claims >> f & 1) return NULL;
@@ -425,7 +427,7 @@ const char *rejoin_blocked(const Game *g, int f) {
             if (x != f && in_war(w, x) && in_play(g, x) && g->factions[x].member) return "At war with a member";
     }
     int since = g->turn - g->factions[f].left_turn;
-    if (since < REJOIN_AFTER) return say("The members want %d seasons of peace first: %d to go", REJOIN_AFTER, REJOIN_AFTER - since);
+    if (since < REJOIN_AFTER) return say("The members want %d quarters of peace first: %d to go", REJOIN_AFTER, REJOIN_AFTER - since);
     return NULL;
 }
 

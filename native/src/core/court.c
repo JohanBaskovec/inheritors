@@ -212,7 +212,7 @@ const char *can_appoint(const Game *g, int f, int who, Post p) {
     }
     if (!mine && g->factions[f].court_count >= COURT_MAX) return "Your court is full";
     if (!mine && !in_family(g, who, f) && g->factions[f].credits < fair_wage(c)) {
-        snprintf(why, sizeof why, "Asks %d credits a season, you have %d", fair_wage(c), g->factions[f].credits);
+        snprintf(why, sizeof why, "Asks %d credits a quarter, you have %d", fair_wage(c), g->factions[f].credits);
         return why;
     }
     return NULL;
@@ -441,7 +441,7 @@ static void court_of(Game *g, int f, SeasonReport *rep) {
     if (bill) {
         h->credits -= imin(bill, imax(0, h->credits));
         if (yours) {
-            if (unpaid) snprintf(line, sizeof line, "Your court went unpaid this season.");
+            if (unpaid) snprintf(line, sizeof line, "Your court went unpaid this quarter.");
             else snprintf(line, sizeof line, "You paid your court %d credits.", bill);
             news(rep, line);
         }
@@ -608,7 +608,7 @@ static void ai_court(Game *g, int f, SeasonReport *rep) {
                 char name[48], post[64], line[NEWS_LEN];
                 full_name(g, c, name, sizeof name);
                 lower_post(g, p, post, sizeof post);
-                snprintf(line, sizeof line, "%s, your %s, was lured away by %s for %d credits a season.", name, post, h->name, wage);
+                snprintf(line, sizeof line, "%s, your %s, was lured away by %s for %d credits a quarter.", name, post, h->name, wage);
                 news(rep, line);
             }
             release_post(g, who);

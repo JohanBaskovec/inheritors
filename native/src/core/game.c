@@ -8,8 +8,36 @@
 #include "hex.h"
 #include "util.h"
 
-static const char *SEASONS[4] = {"Spring", "Summer", "Autumn", "Winter"};
-const char *season_name(int turn) { return SEASONS[turn % 4]; }
+/* --- The calendar ------------------------------------------------------------ */
+
+const char *const MONTH_NAMES[12] = {"January", "February", "March",     "April",   "May",      "June",
+                                     "July",    "August",   "September", "October", "November", "December"};
+static const int MONTH_DAYS[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+
+Date date_of(int day) {
+    if (day < 0) day = 0;
+    Date d = {day / DAYS_PER_YEAR + 1, 0, 0};
+    int rest = day % DAYS_PER_YEAR;
+    while (rest >= MONTH_DAYS[d.month]) rest -= MONTH_DAYS[d.month++];
+    d.mday = rest + 1;
+    return d;
+}
+
+void date_text(int day, char *out, size_t n) {
+    Date d = date_of(day);
+    snprintf(out, n, "%d %s, year %d", d.mday, MONTH_NAMES[d.month], d.year);
+}
+
+void quarter_text(int turn, char *out, size_t n) {
+    if (turn < 0) turn = 0;
+    snprintf(out, n, "%s to %s, year %d", MONTH_NAMES[turn % 4 * 3], MONTH_NAMES[turn % 4 * 3 + 2], year_of(turn));
+}
+
+int quarter_day(int turn) {
+    static const int START[4] = {0, 90, 181, 273}; /* 1 January, 1 April, 1 July, 1 October */
+    if (turn < 0) turn = 0;
+    return turn / 4 * DAYS_PER_YEAR + START[turn % 4];
+}
 
 double game_rand(Game *g) {
     Rng r = {g->rng};

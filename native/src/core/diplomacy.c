@@ -274,7 +274,7 @@ void make_deal(Game *g, int from, int to, const Offer *o, char *line, int n) {
         if (!add_deal(g, DEAL_WORKERS, lender, borrower, g->turn + LENT_SEASONS, LENT_WORKERS)) break;
         g->factions[lender].population -= LENT_WORKERS;
         g->factions[borrower].population += LENT_WORKERS;
-        snprintf(line, n, "%s lent %s %d workers for %d seasons.", name_of(g, lender, true), name_of(g, borrower, false), LENT_WORKERS, LENT_SEASONS);
+        snprintf(line, n, "%s lent %s %d workers for %d quarters.", name_of(g, lender, true), name_of(g, borrower, false), LENT_WORKERS, LENT_SEASONS);
         break;
     }
     case OFFER_ALLIANCE:
@@ -284,7 +284,7 @@ void make_deal(Game *g, int from, int to, const Offer *o, char *line, int n) {
     case OFFER_PROTECTION: {
         int protector = o->give ? from : to, ward = o->give ? to : from;
         add_deal(g, DEAL_PROTECTION, protector, ward, -1, 0);
-        snprintf(line, n, "%s took %s under its protection, for %d credits a season.", name_of(g, protector, true), name_of(g, ward, false), PROTECTION_TRIBUTE);
+        snprintf(line, n, "%s took %s under its protection, for %d credits a quarter.", name_of(g, protector, true), name_of(g, ward, false), PROTECTION_TRIBUTE);
         break;
     }
     case OFFER_MARRIAGE: {
@@ -322,7 +322,7 @@ void end_deal(Game *g, int id) {
 
 const char *can_offer(const Game *g, int to, const Offer *o) {
     if (to < 0 || to >= g->faction_count) return "No such house";
-    if (g->offered[to] == g->turn + 1) return "You have already put an offer to them this season";
+    if (g->offered[to] == g->turn + 1) return "You have already put an offer to them this quarter";
     return offer_block(g, g->player, to, o);
 }
 
@@ -363,17 +363,17 @@ const char *do_cancel_deal(Game *g, int id) {
 void deal_line(const Game *g, const Deal *d, int f, char *out, int n) {
     const char *o = g->factions[other(d, f)].name;
     char left[48] = "";
-    if (d->until >= 0) snprintf(left, sizeof left, ", %d season%s left", d->until - g->turn, d->until - g->turn == 1 ? "" : "s");
+    if (d->until >= 0) snprintf(left, sizeof left, ", %d quarter%s left", d->until - g->turn, d->until - g->turn == 1 ? "" : "s");
     switch (d->kind) {
-    case DEAL_TRADE: snprintf(out, n, "Trading with %s: +%d credits a season%s", o, TRADE_INCOME, left); break;
+    case DEAL_TRADE: snprintf(out, n, "Trading with %s: +%d credits a quarter%s", o, TRADE_INCOME, left); break;
     case DEAL_WORKERS:
-        if (d->a == f) snprintf(out, n, "%d workers lent to %s: +%d credits a season%s", d->workers, o, d->workers * WORKER_PAY, left);
-        else snprintf(out, n, "%d workers borrowed from %s: " MINUS "%d credits a season%s", d->workers, o, d->workers * WORKER_PAY, left);
+        if (d->a == f) snprintf(out, n, "%d workers lent to %s: +%d credits a quarter%s", d->workers, o, d->workers * WORKER_PAY, left);
+        else snprintf(out, n, "%d workers borrowed from %s: " MINUS "%d credits a quarter%s", d->workers, o, d->workers * WORKER_PAY, left);
         break;
     case DEAL_ALLIANCE: snprintf(out, n, "Allied with %s: each defends the other", o); break;
     default:
-        if (d->a == f) snprintf(out, n, "Protecting %s: +%d credits a season, and you defend them", o, PROTECTION_TRIBUTE);
-        else snprintf(out, n, "Protected by %s: " MINUS "%d credits a season, and they defend you", o, PROTECTION_TRIBUTE);
+        if (d->a == f) snprintf(out, n, "Protecting %s: +%d credits a quarter, and you defend them", o, PROTECTION_TRIBUTE);
+        else snprintf(out, n, "Protected by %s: " MINUS "%d credits a quarter, and they defend you", o, PROTECTION_TRIBUTE);
         break;
     }
 }
@@ -513,20 +513,20 @@ void offer_card(Game *g, int from, const Offer *o) {
     snprintf(e->title, sizeof e->title, "An offer from %s", f->name);
     switch (o->kind) {
     case OFFER_TRADE:
-        snprintf(e->text, sizeof e->text, "%s proposes a trade agreement: %d credits a season to each house for %d years.", f->name, TRADE_INCOME, TRADE_SEASONS / 4);
+        snprintf(e->text, sizeof e->text, "%s proposes a trade agreement: %d credits a quarter to each house for %d years.", f->name, TRADE_INCOME, TRADE_SEASONS / 4);
         break;
     case OFFER_ALLIANCE:
         snprintf(e->text, sizeof e->text, "%s proposes an alliance: each house defends the other when attacked, and may call the other to its wars.", f->name);
         break;
     case OFFER_PROTECTION:
-        if (o->give) snprintf(e->text, sizeof e->text, "%s offers its protection: they defend you when attacked, for %d credits a season.", f->name, PROTECTION_TRIBUTE);
-        else snprintf(e->text, sizeof e->text, "%s asks for your protection: %d credits a season to you, and you defend them when attacked.", f->name, PROTECTION_TRIBUTE);
+        if (o->give) snprintf(e->text, sizeof e->text, "%s offers its protection: they defend you when attacked, for %d credits a quarter.", f->name, PROTECTION_TRIBUTE);
+        else snprintf(e->text, sizeof e->text, "%s asks for your protection: %d credits a quarter to you, and you defend them when attacked.", f->name, PROTECTION_TRIBUTE);
         break;
     case OFFER_WORKERS:
         if (o->give)
-            snprintf(e->text, sizeof e->text, "%s offers to lend you %d workers for %d seasons, at %d credits each a season.", f->name, LENT_WORKERS, LENT_SEASONS, WORKER_PAY);
+            snprintf(e->text, sizeof e->text, "%s offers to lend you %d workers for %d quarters, at %d credits each a quarter.", f->name, LENT_WORKERS, LENT_SEASONS, WORKER_PAY);
         else
-            snprintf(e->text, sizeof e->text, "%s asks to borrow %d of your colonists for %d seasons, paying %d credits each a season.", f->name, LENT_WORKERS, LENT_SEASONS,
+            snprintf(e->text, sizeof e->text, "%s asks to borrow %d of your colonists for %d quarters, paying %d credits each a quarter.", f->name, LENT_WORKERS, LENT_SEASONS,
                      WORKER_PAY);
         break;
     default: snprintf(e->text, sizeof e->text, "%s makes an offer.", f->name); break;

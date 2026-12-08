@@ -1,29 +1,25 @@
-# Turn flow and screens
+# Flow and screens
 
-This file describes what the player sees and taps during a turn. It complements `DESIGN.md` (the game design doc). When the two disagree, ask before building.
+This file describes what the player sees and taps as the game runs. It complements `DESIGN.md` (the game design doc). When the two disagree, ask before building.
 
-## The turn rhythm
+## The rhythm
 
-Every turn follows the same loop:
+The game runs in real time, a day at a time, like Crusader Kings II (stage 6 in `DESIGN.md`; the first version was turn-based, a season a turn, and the examples further down still describe it).
 
-1. **Look** at the World screen (map + resource bar).
-2. **Act**: tap hexes to build or fix things, check tabs, answer offers. Problems show on the map as you act, and any move can be undone (↶) until End turn, except ones that reveal what chance decided.
-3. **Handle event cards** that interrupt (0 to 2 per turn, usually).
-4. Tap **End turn**.
-5. Read the **Season report**, answer any choices in it.
-6. Next turn starts on the World screen.
-
-A typical turn takes 30 seconds to 2 minutes. One turn = one season (spring, summer, autumn, winter).
+1. **The clock**: the top bar shows the date ("14 March, year 1"). ▶ starts the days, ‖ stops them; while it runs, the speed button steps through 1× to 5× (a day lasts 1 s at 1×). On a keyboard, space stops and starts it, and 1 to 5 set the speed. A campaign starts with the clock stopped.
+2. **Act at any time**: tap hexes to build or fix things, check tabs, buy and sell, answer offers, with the clock running or stopped. While it is stopped, moves can be undone until the next day passes, except ones that reveal what chance decided.
+3. **The clock stops itself** for what needs you: an event card (it opens), a war on your house, a new head of your house, the end of the game. Press ▶ to go on once you have decided.
+4. **Reports**: every three months a report of the quarter waits in the menu (Last report), and a notice says so. (The quarter is temporary: production, prices and the rest move to their own daily time in later parts of stage 6.)
 
 ## Screen inventory
 
 | Screen | How it opens | What it shows | Main actions |
 | --- | --- | --- | --- |
 | Intro card | New campaign | Setting text, the house head, the family | Begin |
-| World | Default screen, World tab | Hex map, resource bar, End turn button | Tap hex, pan, zoom, End turn |
+| World | Default screen, World tab | Hex map, resource bar with the date and the clock | Tap hex, pan, zoom, start and stop the clock, change its speed |
 | Hex panel | Tap a hex | Slides up from the bottom: terrain, building on it, build options with cost and output | Build, upgrade, demolish, close |
 | Building warning | Tap a red warning icon on a building | Why it will stop this season (e.g. "needs 3 power, has 1"), shown as soon as the problem exists | Close, pause, jump to fix |
-| Season report | After End turn | Scrollable summary: construction, production, prices, family news, plus inline choices | Pick choices, continue |
+| Quarter report | Menu, Last report (a notice says when a new one is ready) | Scrollable summary: construction, production, prices, family news | Close |
 | Event card | Interrupts during a turn or in the report | Situation text, 2 to 3 choices, each with its effects shown | Pick one choice |
 | Family tab | Bottom nav | Family tree, portraits, traits, ancestors (uploaded = hologram style) | Tap character for details, arrange marriage, set education |
 | Industry tab | Bottom nav | List of buildings and chains, what's running and what's blocked | Jump to building on map |
@@ -36,10 +32,10 @@ A typical turn takes 30 seconds to 2 minutes. One turn = one season (spring, sum
 
 - Portrait layout first. Bottom nav with five tabs: World, Family, Industry, Market, War.
 - Resource bar always visible at the top of the World screen.
-- End turn button always reachable from the World screen.
+- The date and the clock always visible and reachable from the World screen.
 - Tap targets at least 44 px. No precise dragging needed for any action.
 - Every choice shows its effects before the player commits ("Weave attitude drops", "costs 100 credits").
-- Event cards stop the game until answered. Nothing happens while the player isn't looking.
+- Event cards stop the clock until answered. The clock stops when the app is put away.
 - Autosave after every action.
 
 ## Example: the first turns of a campaign

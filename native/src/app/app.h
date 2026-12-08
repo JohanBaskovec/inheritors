@@ -15,7 +15,7 @@ enum { WTAB_WORLD, WTAB_NEWCOMERS, WTAB_BODY, WTAB_COUNT };
 enum {
     A_NONE,
     A_TAB,
-    A_END_TURN,
+    A_PLAY,          /* starts or stops the clock (or shows the cards waiting) */
     A_UNDO,
     A_CLOSE_SHEET,
     A_BUILD,
@@ -36,7 +36,6 @@ enum {
     A_MENU,
     A_MENU_CLOSE,
     A_NEW_GAME,
-    A_RESET_TURN,
     A_TOAST_CLOSE,
     A_PERSON,
     A_PERSON_CLOSE,
@@ -86,6 +85,7 @@ enum {
     A_STORM,         /* arg: a house */
     A_WHISPER,       /* arg: a house */
     A_PACT,          /* arg: a house */
+    A_SPEED,         /* arg: the clock's speed, 0 to SPEED_COUNT - 1 */
     A_LINK,          /* on the web, opens a page: 0 the classic version, 1 the Android test build */
 };
 
@@ -103,6 +103,7 @@ enum { OF_ON, OF_LIMIT, OF_STOCK, OF_PER };
 #define ORDER_ARG(res, buy, field, up) (((res) << 6) | ((buy) << 5) | ((field) << 2) | (up))
 
 #define UNDO_MAX 40
+#define SPEED_COUNT 5
 
 typedef struct {
     SDL_Window *window;
@@ -113,11 +114,16 @@ typedef struct {
     Game *game;
     /* Workspace for forecasts. */
     Game *scratch;
-    /* Moves this season can be taken back; the start of the season is kept for a reset. */
+    /* Moves made while the clock is stopped can be taken back, until a day passes. */
     Game *undo[UNDO_MAX];
     int undo_count;
+    /* The game when the quarter began, to compare with now. */
     Game *turn_start;
-    /* What the season will do, and what the player sees now: redone after every move. */
+    /* The clock: running or stopped, its speed, and when the next day passes (in ticks). */
+    bool running;
+    int speed;
+    Uint64 day_due;
+    /* What the quarter will do, and what the player sees now: redone after every move. */
     Forecast *fc;
     uint8_t visible[MAP_MAX_TILES];
 
@@ -182,8 +188,19 @@ void app_refresh(App *a);
 
 /* feel.c: sounds, effects on the map, shakes and buzzes for what a move did. */
 void app_feel(App *a, const Game *prev, int action, int arg);
-/* The season passing: a sweep over the map and a sound for how it went. */
+/* A quarter passing: a sweep over the map and a sound for how it went. */
 void app_turn_felt(App *a, const Game *prev);
+
+/* clock.c */
+const char *app_clock_blocked(const App *a);
+void app_set_running(App *a, bool on);
+void app_set_speed(App *a, int speed);
+/* One day passes. */
+void app_day(App *a);
+/* Lets the days due by now pass; true if any did. */
+bool app_clock(App *a, Uint64 now);
+/* Asks to be woken when the next day is due. */
+void app_clock_wake(App *a, Uint64 now);
 void app_float(App *a, int index, const char *text, uint32_t color);
 
 /* main.c */

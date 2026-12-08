@@ -353,7 +353,7 @@ static void communion_card(Game *g, const char *opening) {
         Choice *c = add_choice(e, "Swear the pact of the green");
         add_effect(c, (Effect){.kind = EF_WEAVE, .amount = SPORES_PACT_GAIN});
         add_effect(c, (Effect){.kind = EF_PACT, .amount = SPORES_PACT_SEASONS});
-        snprintf(c->note, sizeof c->note, "Promise not to clear or burn its forest for %d seasons; breaking it costs %d regard", SPORES_PACT_SEASONS, SPORES_PACT_BREAK);
+        snprintf(c->note, sizeof c->note, "Promise not to clear or burn its forest for %d quarters; breaking it costs %d regard", SPORES_PACT_SEASONS, SPORES_PACT_BREAK);
     }
     static int edge[MAP_MAX_TILES];
     int n = edge_buildings(g, you, edge);

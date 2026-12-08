@@ -38,7 +38,7 @@ const char *can_scheme(const Game *g, int scheme, int f) {
     static char why[80];
     if (scheme < 0 || scheme >= SCHEME_COUNT || f < 0 || f >= g->faction_count || f == g->player || !g->factions[f].used || g->factions[f].gone)
         return "No such scheme";
-    if (g->schemed[f] == g->turn + 1) return "Already plotting against them this season";
+    if (g->schemed[f] == g->turn + 1) return "Already plotting against them this quarter";
     for (int k = 0; k < g->event_count; k++)
         if (g->events[k].def == EV_SCHEME) return "Another plan is waiting for your word";
     if (g->event_count >= EVENT_QUEUE) return "Too many matters are waiting";
