@@ -1,4 +1,4 @@
-/* Armies and war: barracks, units on the map, moving, battles, taking holdings, declaring, the
+/* Armies and war: barracks, units on the map, moving, battles, occupying holdings, declaring, the
  * federation, peace, and the computer's wars. */
 #include <string.h>
 
@@ -205,13 +205,14 @@ static void test_battle(void) {
     CHECK(g.units[u].hp == 50 + UNIT_HEAL_AWAY, "slowly away from home: %d", g.units[u].hp);
 }
 
-static void test_taking(void) {
+/* Standing on an enemy holding occupies it: it stops working, counts for the war, and peace can cede it. */
+static void test_occupation(void) {
     game_new(&g, 6);
     int foe = 2;
     at_war(&g, foe);
     set_units(&g, foe, -1, 0);
     int target = building_of(&g, foe, -1);
-    CHECK(target >= 0, "an enemy building");
+    CHECK(target >= 0 && !seat_like(&g, target), "an enemy building");
     int kind = g.world.tiles[target].building;
     int u = spawn_unit(&g, 0, UNIT_TROOP, target);
     CHECK(u >= 0, "a soldier");
@@ -219,28 +220,67 @@ static void test_taking(void) {
     for (int d = 0; d < 30 && g.units[u].at != target; d++) units_day(&g);
     CHECK(g.units[u].at == target, "standing on it");
     units_day(&g);
-    CHECK(taker_at(&g, target) == u, "taking it");
-    for (int d = 0; d < TAKE_DAYS && g.world.tiles[target].owner == foe; d++) units_day(&g);
-    CHECK(g.world.tiles[target].owner == 0 && g.world.tiles[target].building == kind, "the holding fell to you");
-    const War *w = war_between_c(&g, 0, foe);
-    if (w) CHECK(score_for(w, 0) > 0, "the war goes your way: %d", score_for(w, 0));
-    /* Taking the seat takes longer; taking everything ends the house. */
+    CHECK(occupier_at(&g, target) == u && occupy_aim(&g, &g.units[u]) == 1, "occupying it");
+    War *w = (War *)war_between_c(&g, 0, foe);
+    int before = score_for(w, 0);
+    for (int d = 0; d < OCCUPY_DAYS && !g.world.tiles[target].held; d++) units_day(&g);
+    const Tile *t = &g.world.tiles[target];
+    CHECK(t->held == 1 && t->owner == foe && t->building == kind, "occupied, still theirs: held %d, owner %d", t->held, t->owner);
+    CHECK(score_for(w, 0) == before + SCORE_OCCUPY, "the war goes your way: %d", score_for(w, 0));
+    CHECK(held_holdings(&g, 0, foe) == 1, "one holding occupied");
+    units_day(&g);
+    CHECK(t->held == 1 && occupier_at(&g, target) < 0, "nothing more to do there");
+    PeaceTerms pt;
+    peace_terms(&g, foe, &pt);
+    CHECK(pt.cede == 1 && pt.cede_ok == (score_for(w, 0) >= CEDE_SCORE), "they would cede it at +%d: %d", CEDE_SCORE, pt.cede_ok);
+    w->score = w->attackers & 1 ? CEDE_SCORE : -CEDE_SCORE;
+    peace_terms(&g, foe, &pt);
+    CHECK(pt.cede_ok, "ceding at +%d", CEDE_SCORE);
+    int land = 0;
+    for (int i = 0; i < world_size(&g.world); i++) land += g.world.tiles[i].owner == 0;
+    CHECK(!do_make_peace(&g, foe, PEACE_CEDE), "peace on those terms");
+    CHECK(t->owner == 0 && !t->held && t->building == kind, "the holding is yours: owner %d", t->owner);
+    int now = 0;
+    for (int i = 0; i < world_size(&g.world); i++) now += g.world.tiles[i].owner == 0;
+    CHECK(now > land, "with land: %d hexes, were %d", now, land);
+    CHECK(!war_between_c(&g, 0, foe), "the war is over");
+
+    /* Freed: the owner stands on its occupied holding; white peace hands back the rest. */
     game_new(&g, 6);
     at_war(&g, foe);
     set_units(&g, foe, -1, 0);
-    for (int i = 0; i < world_size(&g.world); i++)
-        if (g.world.tiles[i].owner == foe && g.world.tiles[i].building && i != g.factions[foe].capital) g.world.tiles[i].building = B_NONE;
+    target = building_of(&g, foe, -1);
+    w = (War *)war_between_c(&g, 0, foe);
+    int score0 = w->score;
+    occupy_holding(&g, 0, target);
+    CHECK(g.world.tiles[target].held == 1 && w->score != score0, "occupied");
+    int v = spawn_unit(&g, foe, UNIT_TROOP, target);
+    if (g.units[v].at != target) do_order(&g, v, target);
+    for (int d = 0; d < 30 && g.units[v].at != target; d++) units_day(&g);
+    units_day(&g);
+    CHECK(occupy_aim(&g, &g.units[v]) == -1, "freeing it");
+    for (int d = 0; d < OCCUPY_DAYS + 2 && g.world.tiles[target].held; d++) units_day(&g);
+    CHECK(!g.world.tiles[target].held && w->score == score0, "freed: score %d, was %d", w->score, score0);
+    occupy_holding(&g, 0, target);
+    end_war_with(&g, foe, 0, 0);
+    CHECK(!g.world.tiles[target].held && g.world.tiles[target].owner == foe, "white peace hands it back");
+
+    /* The seat takes longer, can't be ceded, and the house lives on. */
+    game_new(&g, 6);
+    at_war(&g, foe);
+    set_units(&g, foe, -1, 0);
     int seat = g.factions[foe].capital;
-    CHECK(taking_need(&g, seat) == TAKE_DAYS_SEAT, "a seat takes %d days", TAKE_DAYS_SEAT);
+    CHECK(occupy_need(&g, seat) == OCCUPY_DAYS_SEAT, "a seat takes %d days", OCCUPY_DAYS_SEAT);
     int group[3];
     for (int k = 0; k < 3; k++) group[k] = spawn_unit(&g, 0, UNIT_TROOP, seat);
     do_order_group(&g, group, 3, seat);
     int d = 0;
-    for (; d < 200 && !g.factions[foe].gone; d++) units_day(&g);
-    CHECK(g.factions[foe].gone && !g.factions[foe].member, "the house is no more");
-    CHECK(d < TAKE_DAYS_SEAT, "friends beside it hurry the taking: %d days", d);
-    CHECK(!war_between_c(&g, 0, foe), "its war ended");
-    for (int i = 0; i < world_size(&g.world); i++) CHECK(g.world.tiles[i].owner != foe, "its land is free");
+    for (; d < 200 && !g.world.tiles[seat].held; d++) units_day(&g);
+    CHECK(g.world.tiles[seat].held == 1 && !g.factions[foe].gone, "the seat is occupied, the house lives");
+    CHECK(d < OCCUPY_DAYS_SEAT, "friends beside it hurry the occupying: %d days", d);
+    int others = 0;
+    for (int i = 0; i < world_size(&g.world); i++) others += i != seat && g.world.tiles[i].held == 1 && g.world.tiles[i].owner == foe;
+    CHECK(held_holdings(&g, 0, foe) == others, "a seat is never ceded: %d of %d", held_holdings(&g, 0, foe), others + 1);
 }
 
 static void test_declaring(void) {
@@ -419,7 +459,7 @@ static void test_seat(void) {
     game_new(&g, 3749085903u);
     int seat = player(&g)->capital;
     CHECK(g.world.tiles[seat].building != B_HALL && seat_like(&g, seat), "your seat counts as a hall");
-    CHECK(taking_need(&g, seat) == TAKE_DAYS_SEAT, "it takes a hall's time to take");
+    CHECK(occupy_need(&g, seat) == OCCUPY_DAYS_SEAT, "it takes a hall's time to occupy");
     do_leave_federation(&g);
     do_declare_war(&g, 1);
     answer_all(&g);
@@ -435,7 +475,7 @@ void test_war(void) {
     test_barracks();
     test_moving();
     test_battle();
-    test_taking();
+    test_occupation();
     test_declaring();
     test_seat();
     test_peace();

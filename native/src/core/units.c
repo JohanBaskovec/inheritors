@@ -2,7 +2,8 @@
  * Civilization; sent across the map as in Crusader Kings II, a step at a
  * time, each step taking days by the ground (roads are quicker). A unit sent
  * against an enemy unit fights it, day after day, until one falls or leaves.
- * A unit that stands on an enemy's building long enough takes it. Barracks
+ * A unit that stands on an enemy's building long enough occupies it, and one
+ * standing on its own side's occupied building frees it. Barracks
  * train them one at a time. The computer's houses give their units orders
  * every few days (ai_units, at the end). */
 #include <math.h>
@@ -348,7 +349,7 @@ static void train_day(Game *g) {
         }
         bool first = true;
         for (int j = 0; j < kept && first; j++) first = g->training[j].at != e.at;
-        if (first && finished(t)) {
+        if (first && finished(t) && !t->held) {
             if (e.left > 1) e.left--;
             else if (spawn_unit(g, e.owner, e.kind, e.at) >= 0) continue;
         }
@@ -364,7 +365,7 @@ static void send(Game *g, int u, int to) {
     Unit *x = &g->units[u];
     x->to = (int16_t)(to == x->at ? -1 : to);
     if (x->to < 0) x->next = -1, x->step = 0;
-    x->wait = 0, x->foe = -1, x->taking = 0;
+    x->wait = 0, x->foe = -1, x->occupying = 0;
 }
 
 const char *can_order(const Game *g, int u, int to) {
@@ -452,11 +453,11 @@ const char *do_disband_unit(Game *g, int u) {
     return NULL;
 }
 
-int taking_need(const Game *g, int index) { return seat_like(g, index) ? TAKE_DAYS_SEAT : TAKE_DAYS; }
+int occupy_need(const Game *g, int index) { return seat_like(g, index) ? OCCUPY_DAYS_SEAT : OCCUPY_DAYS; }
 
-int taker_at(const Game *g, int index) {
+int occupier_at(const Game *g, int index) {
     int u = unit_at(g, index);
-    return u >= 0 && g->units[u].taking > 0 ? u : -1;
+    return u >= 0 && g->units[u].occupying > 0 ? u : -1;
 }
 
 /* Home: the nearest free hex of its own land. */
@@ -475,7 +476,7 @@ void units_home(Game *g, int f) {
         if (x->foe >= 0 && !foes(g, f, g->units[x->foe].owner)) x->foe = -1;
         int o = g->world.tiles[x->at].owner;
         if (o >= 0 && o != f && !foes(g, f, o)) {
-            x->taking = 0;
+            x->occupying = 0;
             go_home(g, u);
         } else if (x->to >= 0 && !can_enter(g, f, x->to)) {
             do_halt(g, u);
@@ -588,7 +589,7 @@ static void steps(Game *g) {
                     x->step = (uint8_t)x->cost;
                     break;
                 }
-                y->at = x->at, y->taking = 0;
+                y->at = x->at, y->occupying = 0;
                 occ[x->at] = (int16_t)o;
             } else {
                 occ[x->at] = -1;
@@ -597,28 +598,37 @@ static void steps(Game *g) {
             x->at = x->next;
             occ[x->at] = (int16_t)u;
             claim[x->at] = -1;
-            x->next = -1, x->step = 0, x->taking = 0;
+            x->next = -1, x->step = 0, x->occupying = 0;
             if (x->at == x->to) x->to = -1;
         }
     }
 }
 
-static void taking(Game *g) {
+int occupy_aim(const Game *g, const Unit *x) {
+    const Tile *t = &g->world.tiles[x->at];
+    if (!t->building || is_organ(t->building) || t->owner < 0) return 0;
+    int holder = t->held ? t->held - 1 : -1;
+    if (foes(g, x->owner, t->owner)) return holder >= 0 && !foes(g, x->owner, holder) ? 0 : 1;
+    return holder >= 0 && foes(g, x->owner, holder) ? -1 : 0;
+}
+
+static void occupying(Game *g) {
     const World *w = &g->world;
     for (int u = 0; u < g->unit_count; u++) {
         Unit *x = &g->units[u];
         if (!x->used) continue;
-        const Tile *t = &w->tiles[x->at];
-        if (x->next >= 0 || x->foe >= 0 || !t->building || is_organ(t->building) || !foes(g, x->owner, t->owner)) {
-            x->taking = 0;
+        int aim = x->next >= 0 || x->foe >= 0 ? 0 : occupy_aim(g, x);
+        if (!aim) {
+            x->occupying = 0;
             continue;
         }
         int helpers = 0, nb[6], m = hex_neighbors(x->at, w->width, w->height, nb);
         for (int k = 0; k < m; k++) helpers += occ[nb[k]] >= 0 && g->units[occ[nb[k]]].owner == x->owner;
-        x->taking = (int16_t)(x->taking + 1 + imin(helpers, TAKE_HELPERS));
-        if (x->taking >= taking_need(g, x->at)) {
-            x->taking = 0;
-            take_holding(g, x->owner, x->at);
+        x->occupying = (int16_t)(x->occupying + 1 + imin(helpers, OCCUPY_HELPERS));
+        if (x->occupying >= occupy_need(g, x->at)) {
+            x->occupying = 0;
+            if (aim > 0) occupy_holding(g, x->owner, x->at);
+            else free_holding(g, x->owner, x->at);
         }
     }
 }
@@ -660,7 +670,7 @@ void units_day(Game *g) {
         if (in_play(g, f) && g->factions[f].ai && (g->day + f) % AI_UNIT_DAYS == 0) ai_units(g, f);
     battles(g);
     steps(g);
-    taking(g);
+    occupying(g);
     healing(g);
     explore(g);
 }
@@ -736,6 +746,7 @@ static int pick_target(const Game *g, int f, double strength) {
     for (int i = 0; i < world_size(w); i++) {
         const Tile *t = &w->tiles[i];
         if (t->owner < 0 || !t->building || is_organ(t->building) || !(mask >> t->owner & 1)) continue;
+        if (t->held && !foes(g, f, t->held - 1)) continue;
         double guard = strength_near(g, t->owner, i, 2) * (seat_like(g, i) ? HALL_DEFENCE : DEFENCE);
         if (strength < guard * AI_MARCH_AT) continue;
         int score = -hex_distance_i(i, home, w->width) + (rare_good(g, i) >= 0 ? 6 : 0) + (seat_like(g, i) ? -2 : 0);
@@ -795,6 +806,25 @@ static void ai_units(Game *g, int f) {
             if (x->foe != v && x->to != e->at) send(g, mine[best], e->at);
         }
     }
+    /* Its occupied holdings with no enemy on them: the nearest free unit stands on each to free it. */
+    for (int i = 0; i < world_size(w); i++) {
+        const Tile *t = &w->tiles[i];
+        if (t->owner != f || !t->held || !foes(g, f, t->held - 1) || (occ[i] >= 0 && g->units[occ[i]].owner != f)) continue;
+        if (occ[i] >= 0) {
+            for (int k = 0; k < n; k++)
+                if (mine[k] == occ[i]) busy[k] = true;
+            continue;
+        }
+        int best = -1, bd = 1 << 30;
+        for (int k = 0; k < n; k++) {
+            if (busy[k]) continue;
+            int d = hex_distance_i(g->units[mine[k]].at, i, w->width);
+            if (d < bd) bd = d, best = k;
+        }
+        if (best < 0) break;
+        busy[best] = true;
+        if (g->units[mine[best]].to != i) send(g, mine[best], i);
+    }
     /* The rest march, but for a guard kept home, nearest the seat. */
     int home = h->capital >= 0 ? h->capital : g->units[mine[0]].at;
     int free_ = 0;
@@ -816,7 +846,7 @@ static void ai_units(Game *g, int f) {
     for (int k = 0; k < n; k++)
         if (!busy[k]) strength += unit_strength(g, &g->units[mine[k]]);
     int t = h->army.target;
-    bool valid = t >= 0 && w->tiles[t].building && (mask >> w->tiles[t].owner & 1) && w->tiles[t].owner >= 0;
+    bool valid = t >= 0 && w->tiles[t].building && w->tiles[t].owner >= 0 && (mask >> w->tiles[t].owner & 1) && !(w->tiles[t].held && !foes(g, f, w->tiles[t].held - 1));
     if (!valid || g->day % 30 == f) h->army.target = t = pick_target(g, f, strength);
     if (t < 0) return;
     static int march[UNIT_MAX];

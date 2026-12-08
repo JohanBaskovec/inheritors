@@ -350,7 +350,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     update_size(a);
 
     uint32_t seed = 0;
-    int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, war = -1, deal = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1, post = -1, clan = -1, mystery = 0, ending = 0;
+    int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, war = -1, occupy = 0, deal = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1, post = -1, clan = -1, mystery = 0, ending = 0;
     bool want_robot = false, want_contracts = false;
     int opening = 0, burst = -1, side = 0, days = 0, speed = 0, unit = -1, unit_to = -1, unit_days = 0;
     bool want_demo = false, want_report = false, want_menu = false, want_court = false, want_weave = false, want_commune = false;
@@ -377,6 +377,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
             if (c) unit_days = SDL_atoi(c + 1);
         }
         else if (SDL_strcmp(argv[k], "--war") == 0) war = SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--occupy") == 0) occupy = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--deal") == 0) deal = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--court") == 0) want_court = true;
         else if (SDL_strcmp(argv[k], "--clan") == 0) clan = SDL_atoi(next);
@@ -428,6 +429,18 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
             if (hex_distance_i(i, g->factions[war].capital, g->world.width) <= 2) g->world.tiles[i].explored |= (uint8_t)(1u << g->player);
         do_declare_war(g, war);
         g->event_count = 0;
+        /* With --occupy N: your side occupies their N holdings nearest your seat, and the war goes your way. */
+        for (int k = 0; k < occupy; k++) {
+            int best = -1, bd = 1 << 30;
+            for (int i = 0; i < world_size(&g->world); i++) {
+                const Tile *t = &g->world.tiles[i];
+                int d = hex_distance_i(i, player(g)->capital, g->world.width);
+                if (t->owner == war && t->building && !t->held && !seat_like(g, i) && d < bd) bd = d, best = i;
+            }
+            if (best < 0) break;
+            occupy_holding(g, g->player, best);
+            g->world.tiles[best].explored |= (uint8_t)(1u << g->player);
+        }
     }
     if (deal > 0 && deal < a->game->faction_count) {
         /* House F proposes an alliance on a card. */

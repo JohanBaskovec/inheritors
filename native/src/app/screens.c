@@ -431,8 +431,11 @@ static const char *unit_doing(App *a, int u) {
         const Unit *v = &g->units[x->foe];
         return ui_str(ui, "Fighting %s's %s (health %d)", g->factions[v->owner].name, unit_word(v->kind), v->hp).chars;
     }
-    if (x->taking > 0)
-        return ui_str(ui, "Taking %s's %s: %d of %d days", g->factions[t->owner].name, BUILDINGS[t->building].name, x->taking, taking_need(g, x->at)).chars;
+    if (x->occupying > 0 && occupy_aim(g, x) > 0)
+        return ui_str(ui, "Occupying %s's %s: %d of %d days", g->factions[t->owner].name, BUILDINGS[t->building].name, x->occupying, occupy_need(g, x->at)).chars;
+    if (x->occupying > 0)
+        return ui_str(ui, "Freeing the %s from %s: %d of %d days", BUILDINGS[t->building].name, g->factions[t->held - 1].name, x->occupying, occupy_need(g, x->at)).chars;
+    if (t->held == x->owner + 1 && x->to < 0) return ui_str(ui, "Holding %s's %s", g->factions[t->owner].name, BUILDINGS[t->building].name).chars;
     if (x->to >= 0) {
         Coord c = hex_coord(x->to, g->world.width);
         int days = route_days(g, u, x->to);
@@ -445,7 +448,7 @@ static const char *unit_doing(App *a, int u) {
     return "Holding its ground";
 }
 
-/* Units on a hex, and a holding being taken. */
+/* Units on a hex, and a holding occupied or being occupied. */
 static void unit_lines(App *a, int i) {
     Ui *ui = &a->ui;
     Game *g = a->game;
@@ -463,15 +466,26 @@ static void unit_lines(App *a, int i) {
             if (mine) button(a, CLAY_STRING("Command"), A_UNIT, u, true, BTN_PRIMARY);
         }
     }
-    int taker = taker_at(g, i);
-    if (taker >= 0 && t->owner == me) {
+    int taker = occupier_at(g, i), holder = t->held ? t->held - 1 : -1;
+    bool seat = seat_like(g, i);
+    if (taker >= 0 && t->owner == me && occupy_aim(g, &g->units[taker]) > 0) {
         const Unit *x = &g->units[taker];
-        text(ui, ui_str(ui, "%s's %s is taking it: %d of %d days. It makes nothing meanwhile. Drive it off!", g->factions[x->owner].name, unit_word(x->kind), x->taking,
-                        taking_need(g, i)),
+        text(ui, ui_str(ui, "%s's %s is occupying it: %d of %d days. It makes nothing meanwhile. Drive it off!", g->factions[x->owner].name, unit_word(x->kind), x->occupying,
+                        occupy_need(g, i)),
              FONT_BODY, COLOR_BAD);
+    } else if (holder >= 0 && t->owner == me) {
+        text(ui, ui_str(ui, "Occupied by %s: it makes nothing for you.%s Stand one of your units on it for %d days to free it.", g->factions[holder].name,
+                        seat ? "" : " Peace could cede it to them, with your empty land beside it.", occupy_need(g, i)),
+             FONT_BODY, COLOR_BAD);
+    } else if (holder == me) {
+        text(ui, ui_str(ui, "Occupied by you: it makes nothing for %s.%s", g->factions[t->owner].name,
+                        seat ? " A seat is never ceded, but holding it weighs on the war." : " Demand it at peace, from the Houses tab, and it is yours with the empty land beside it."),
+             FONT_BODY, COLOR_GOOD);
+    } else if (holder >= 0 && t->owner >= 0) {
+        text(ui, ui_str(ui, "Occupied by %s.", g->factions[holder].name), FONT_BODY, COLOR_MUTED);
     } else if (t->building && t->owner >= 0 && t->owner != me && war_between_c(g, me, t->owner) && taker < 0) {
-        text(ui, ui_str(ui, "At war with you. Stand one of your units on it for %d days to take it, fewer with your units beside it.", taking_need(g, i)), FONT_BODY,
-             COLOR_TEXT);
+        text(ui, ui_str(ui, "At war with you. Stand one of your units on it for %d days to occupy it, fewer with your units beside it. Land changes hands only at peace.", occupy_need(g, i)),
+             FONT_BODY, COLOR_TEXT);
     }
 }
 
@@ -1801,18 +1815,25 @@ static void war_rows(App *a) {
         const char *allies = side_names(a, mine, me), *foes = side_names(a, theirs, foe);
         if (allies[0] || foes[0])
             text(ui, ui_str(ui, "%s%s%s%s%s", allies[0] ? "With you: " : "", allies, allies[0] ? ". " : "", foes[0] ? "With them: " : "", foes[0] ? foes : ""), FONT_SMALL, COLOR_MUTED);
-        text(ui, ui_str(ui, "War score %s. Taking holdings and winning battles raise it; raids on you lower it.", signed_num(ui, score)), FONT_SMALL,
+        text(ui, ui_str(ui, "War score %s. Occupying their holdings and winning battles raise it; losing units and holdings lowers it.", signed_num(ui, score)), FONT_SMALL,
              score > 0 ? COLOR_GOOD : score < 0 ? COLOR_BAD : COLOR_MUTED);
         PeaceTerms t;
         peace_terms(g, foe, &t);
         if (!t.whole) text(ui, CLAY_STRING("You don't lead this war: peace is a separate peace, and the war goes on without you."), FONT_SMALL, COLOR_MUTED);
         CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 6)}}) {
             button(a, CLAY_STRING("Offer peace"), A_PEACE, foe * 4 + PEACE_WHITE, t.white, BTN_NORMAL);
+            if (t.cede) button(a, ui_str(ui, "Demand %s", plural(a, t.cede, "holding")), A_PEACE, foe * 4 + PEACE_CEDE, t.cede_ok, BTN_NORMAL);
             if (t.tribute >= 0) button(a, ui_str(ui, "Demand %d cr", t.tribute), A_PEACE, foe * 4 + PEACE_TRIBUTE, true, BTN_NORMAL);
             button(a, ui_str(ui, "Pay %d cr", t.yield_cost), A_PEACE, foe * 4 + PEACE_YIELD, player_c(g)->credits >= t.yield_cost, BTN_DANGER);
         }
         if (!t.white) text(ui, ui_str(ui, "They think they can still win; they would take white peace once the score is even, or after %s of war not far behind.", span_str(ui, WHITE_PEACE_AFTER).chars), FONT_SMALL, COLOR_MUTED);
         if (t.tribute < 0) text(ui, ui_str(ui, "They pay tribute once the score is +%d.", TRIBUTE_SCORE), FONT_SMALL, COLOR_MUTED);
+        if (t.cede)
+            text(ui, ui_str(ui, "Your side occupies %s of theirs: %s, with their empty land beside %s.", plural(a, t.cede, "holding"),
+                            t.cede_ok ? ui_str(ui, "they would cede %s", t.cede == 1 ? "it" : "them").chars : ui_str(ui, "they cede %s once the score is +%d", t.cede == 1 ? "it" : "them", CEDE_SCORE).chars,
+                            t.cede == 1 ? "it" : "them"),
+                 FONT_SMALL, COLOR_MUTED);
+        if (t.lose) text(ui, ui_str(ui, "They occupy %s of yours. White peace hands them back; losing badly, you may have to cede them.", plural(a, t.lose, "holding")), FONT_SMALL, COLOR_BAD);
         gap(ui, 4);
     }
     if (others) {

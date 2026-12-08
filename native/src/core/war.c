@@ -89,6 +89,11 @@ bool in_truce(const Game *g, int a, int b) { return g->truce[a][b] > g->day; }
 
 static void add_score(War *w, int f, int n) { w->score = imax(-100, imin(100, w->score + ((w->defenders >> f) & 1 ? -n : n))); }
 
+/* Occupied holdings: counted, ceded at peace, or handed back (below). */
+static int count_held(const Game *g, uint8_t winners, uint8_t losers);
+static int cede_held(Game *g, uint8_t winners, uint8_t losers);
+static void release_held(Game *g, uint8_t a, uint8_t b);
+
 /* --- Armies --------------------------------------------------------------------------------- */
 
 const Person *commander_of(const Game *g, int f) {
@@ -225,6 +230,10 @@ bool peace_terms(const Game *g, int f, PeaceTerms *out) {
     out->tribute = score >= TRIBUTE_SCORE ? (int)js_round(imax(0, g->factions[leader].credits) * TRIBUTE_SHARE) : -1;
     out->yield_cost = DEMAND_TRIBUTE;
     out->whole = w->attacker == g->player || w->defender == g->player;
+    uint8_t mine = out->whole ? ((w->attackers >> g->player & 1) ? w->attackers : w->defenders) : (uint8_t)BIT(g->player), theirs = foes_in(w, g->player);
+    out->cede = count_held(g, mine, theirs);
+    out->cede_ok = out->cede > 0 && score >= CEDE_SCORE;
+    out->lose = count_held(g, theirs, mine);
     return true;
 }
 
@@ -239,6 +248,7 @@ static void end_war(Game *g, War *w, const char *how, SeasonReport *rep) {
             shift_opinion(g, d, a, PEACE_OPINION);
         }
     }
+    release_held(g, w->attackers, w->defenders);
     for (int f = 0; f < g->faction_count; f++)
         if (in_war(w, f)) units_home(g, f);
     add_chronicle(g, "Peace between %s and %s: %s.", name_of(g, w->attacker, true), name_of(g, w->defender, false), how);
@@ -256,22 +266,28 @@ static void withdraw(Game *g, War *w, int f, const char *how) {
         g->truce[f][x] = g->truce[x][f] = g->day + TRUCE_DAYS;
         shift_opinion(g, x, f, PEACE_OPINION);
     }
+    release_held(g, (uint8_t)BIT(f), foes);
     units_home(g, f);
     for (int x = 0; x < g->faction_count; x++)
         if (foes >> x & 1) units_home(g, x);
     add_chronicle(g, "%s made a separate peace with %s: %s.", name_of(g, f, true), g->factions[leader].name, how);
 }
 
-void end_war_with(Game *g, int f, int credits) {
+void end_war_with(Game *g, int f, int credits, int cede) {
     War *w = war_between(g, g->player, f);
     if (!w) return;
     int leader = opponent_of(w, g->player);
     Faction *r = &g->factions[leader];
     if (credits > 0) player(g)->credits += imin(credits, imax(0, r->credits));
     r->credits = imax(0, r->credits - credits);
-    char how[96];
-    if (credits > 0) snprintf(how, sizeof how, "%s paid %d credits", r->name, credits);
-    else if (credits < 0) snprintf(how, sizeof how, "you paid %d credits", -credits);
+    bool whole = w->attacker == g->player || w->defender == g->player;
+    uint8_t mine = whole ? ((w->attackers >> g->player & 1) ? w->attackers : w->defenders) : (uint8_t)BIT(g->player), theirs = foes_in(w, g->player);
+    int ceded = cede > 0 ? cede_held(g, mine, theirs) : cede < 0 ? cede_held(g, theirs, mine) : 0;
+    char how[128], land[48] = "";
+    if (ceded) snprintf(land, sizeof land, "%s%d holding%s", credits ? " and " : "", ceded, ceded == 1 ? "" : "s");
+    if (credits > 0) snprintf(how, sizeof how, "%s gave %d credits%s", r->name, credits, land);
+    else if (credits < 0) snprintf(how, sizeof how, "you gave %d credits%s", -credits, land);
+    else if (ceded) snprintf(how, sizeof how, "%s ceded %s", cede > 0 ? r->name : "you", land);
     else snprintf(how, sizeof how, "neither side gained");
     if (w->attacker == g->player || w->defender == g->player) end_war(g, w, how, NULL);
     else withdraw(g, w, g->player, how);
@@ -282,9 +298,11 @@ const char *do_make_peace(Game *g, int f, int terms) {
     if (!peace_terms(g, f, &t)) return "Not at war with them";
     if (terms == PEACE_WHITE && !t.white) return "They think they can still win";
     if (terms == PEACE_TRIBUTE && t.tribute < 0) return "They won't pay until the war goes better for you";
+    if (terms == PEACE_CEDE && !t.cede) return "Your side occupies none of their holdings";
+    if (terms == PEACE_CEDE && !t.cede_ok) return say("They cede what you occupy once the score is +%d", CEDE_SCORE);
     if (terms == PEACE_YIELD && player_c(g)->credits < t.yield_cost) return say("Costs %d credits, you have %d", t.yield_cost, player_c(g)->credits);
     if (terms == PEACE_YIELD) player(g)->credits -= t.yield_cost;
-    end_war_with(g, f, terms == PEACE_TRIBUTE ? t.tribute : terms == PEACE_YIELD ? -t.yield_cost : 0);
+    end_war_with(g, f, terms == PEACE_TRIBUTE ? t.tribute : terms == PEACE_YIELD ? -t.yield_cost : 0, terms == PEACE_CEDE ? 1 : 0);
     return NULL;
 }
 
@@ -375,78 +393,102 @@ void commander_risk(Game *g, int f) {
     }
 }
 
-/* A house that lost its seat moves it to another of its buildings; with none left it is gone. */
-static void reseat(Game *g, int f, SeasonReport *rep) {
-    Faction *h = &g->factions[f];
-    int hall = -1, any = -1;
-    for (int i = 0; i < world_size(&g->world); i++) {
-        const Tile *t = &g->world.tiles[i];
-        if (t->owner != f || !t->building) continue;
-        if (any < 0) any = i;
-        if (hall < 0 && t->building == B_HALL) hall = i;
-    }
-    if (hall >= 0 || any >= 0) {
-        h->capital = hall >= 0 ? hall : any;
-        return;
-    }
-    if (f == g->player) {
-        g->over = true;
-        snprintf(g->over_reason, sizeof g->over_reason, "Your last building fell. The house is broken.");
-        add_chronicle(g, "The house was broken in war.");
-        return;
-    }
-    h->gone = true;
-    h->population = 0;
-    kill_units(g, f, -1, UNIT_MAX, -1);
-    h->member = false;
-    for (int i = 0; i < world_size(&g->world); i++) {
-        Tile *t = &g->world.tiles[i];
-        if (t->owner == f) t->owner = NO_OWNER, t->road = ROAD_NONE;
-    }
-    for (int k = 0; k < WAR_MAX; k++) {
-        War *w = &g->wars[k];
-        if (!w->on || !in_war(w, f)) continue;
-        if (w->attacker == f || w->defender == f) {
-            char how[64];
-            snprintf(how, sizeof how, "%s is no more", h->name);
-            end_war(g, w, how, rep);
-        } else {
-            w->attackers &= (uint8_t)~BIT(f);
-            w->defenders &= (uint8_t)~BIT(f);
-        }
-    }
-    add_chronicle(g, "%s lost its last holding and is no more.", h->name);
-    news(rep, "%s lost its last holding and is no more.", h->name);
-}
+/* --- Occupation ------------------------------------------------------------------------------------ */
 
-/* A holding falls to f: the building and its hex are its own now, and it takes loot. */
-static void capture(Game *g, War *w, int f, int index, SeasonReport *rep) {
+static int occupier_of(const Tile *t) { return t->held ? t->held - 1 : -1; }
+
+/* The report of whoever plays: news of a war it fights. */
+static SeasonReport *report_for(Game *g, const War *w) { return w && in_war(w, g->player) ? &g->draft : NULL; }
+
+void occupy_holding(Game *g, int f, int index) {
     Tile *t = &g->world.tiles[index];
-    int loser = t->owner, kind = t->building;
-    t->owner = (int8_t)f;
-    t->tier = TIER_MANUAL;
-    t->road = ROAD_NONE;
-    t->paused = 0;
-    memset(t->stock, 0, sizeof t->stock);
-    Faction *r = &g->factions[loser];
-    bool seat = kind == B_HALL || r->capital == index;
-    add_score(w, f, seat ? SCORE_HALL_CAPTURE : SCORE_CAPTURE);
+    int owner = t->owner;
+    War *w = owner >= 0 ? war_between(g, f, owner) : NULL;
+    if (!w) return;
+    bool seat = seat_like(g, index);
+    t->held = (uint8_t)(f + 1);
+    add_score(w, f, seat ? SCORE_OCCUPY_SEAT : SCORE_OCCUPY);
+    Faction *r = &g->factions[owner];
     int loot = (int)js_round(imax(0, r->credits) * (seat ? HALL_LOOT_SHARE : LOOT_SHARE));
     r->credits -= loot;
     g->factions[f].credits += loot;
-    char line[NEWS_LEN];
-    char tail[48] = "";
-    if (loot) snprintf(tail, sizeof tail, " and %d credits of loot", loot);
-    snprintf(line, sizeof line, "%s took %s's %s%s.", name_of(g, f, true), name_of(g, loser, false), building_lower(kind), tail);
+    char line[NEWS_LEN], tail[48] = "";
+    if (loot) snprintf(tail, sizeof tail, ", taking %d credits of loot", loot);
+    snprintf(line, sizeof line, "%s occupied %s's %s%s.", name_of(g, f, true), name_of(g, owner, false), building_lower(t->building), tail);
     add_chronicle(g, "%s", line);
-    news(rep, "%s", line);
-    if (r->capital == index) reseat(g, loser, rep);
+    news(report_for(g, w), "%s", line);
 }
 
-void take_holding(Game *g, int f, int index) {
-    int owner = g->world.tiles[index].owner;
-    War *w = owner >= 0 ? war_between(g, f, owner) : NULL;
-    if (w) capture(g, w, f, index, NULL);
+void free_holding(Game *g, int f, int index) {
+    Tile *t = &g->world.tiles[index];
+    int holder = occupier_of(t);
+    if (holder < 0) return;
+    t->held = 0;
+    War *w = war_between(g, f, holder);
+    if (!w) return;
+    add_score(w, f, seat_like(g, index) ? SCORE_OCCUPY_SEAT : SCORE_OCCUPY);
+    char line[NEWS_LEN];
+    if (t->owner == f) snprintf(line, sizeof line, "%s freed its %s from %s.", name_of(g, f, true), building_lower(t->building), name_of(g, holder, false));
+    else snprintf(line, sizeof line, "%s freed %s's %s from %s.", name_of(g, f, true), name_of(g, t->owner, false), building_lower(t->building), name_of(g, holder, false));
+    add_chronicle(g, "%s", line);
+    news(report_for(g, w), "%s", line);
+}
+
+/* Holdings of `losers` occupied by `winners`, seats aside. */
+static bool cedable(const Game *g, int i, uint8_t winners, uint8_t losers) {
+    const Tile *t = &g->world.tiles[i];
+    int h = occupier_of(t);
+    return h >= 0 && (winners >> h & 1) && t->owner >= 0 && (losers >> t->owner & 1) && !seat_like(g, i);
+}
+
+static int count_held(const Game *g, uint8_t winners, uint8_t losers) {
+    int n = 0;
+    for (int i = 0; i < world_size(&g->world); i++) n += cedable(g, i, winners, losers);
+    return n;
+}
+
+int held_holdings(const Game *g, int holder, int owner) { return count_held(g, (uint8_t)BIT(holder), (uint8_t)BIT(owner)); }
+
+/* Peace cedes each holding the winners occupy to the house that occupies it, with its owner's
+ * empty land beside it; returns how many holdings changed hands. */
+static int cede_held(Game *g, uint8_t winners, uint8_t losers) {
+    World *wd = &g->world;
+    static int8_t to[MAP_MAX_TILES];
+    int size = world_size(wd), n = 0;
+    memset(to, -1, (size_t)size);
+    for (int i = 0; i < size; i++) {
+        if (!cedable(g, i, winners, losers)) continue;
+        const Tile *t = &wd->tiles[i];
+        int h = occupier_of(t);
+        to[i] = (int8_t)h;
+        n++;
+        int nb[6], m = hex_neighbors(i, wd->width, wd->height, nb);
+        for (int k = 0; k < m; k++) {
+            const Tile *u = &wd->tiles[nb[k]];
+            if (u->owner == t->owner && !u->building && !u->job && g->factions[t->owner].capital != nb[k] && to[nb[k]] < 0) to[nb[k]] = (int8_t)h;
+        }
+    }
+    for (int i = 0; i < size; i++) {
+        if (to[i] < 0) continue;
+        Tile *t = &wd->tiles[i];
+        t->owner = to[i];
+        t->held = 0;
+        t->paused = 0;
+        if (t->job) t->job_by = to[i];
+        t->explored |= (uint8_t)BIT(to[i]);
+        t->surveyed |= (uint8_t)BIT(to[i]);
+    }
+    return n;
+}
+
+/* At peace again, holdings occupied across the two sides go back to their owners. */
+static void release_held(Game *g, uint8_t a, uint8_t b) {
+    for (int i = 0; i < world_size(&g->world); i++) {
+        Tile *t = &g->world.tiles[i];
+        int h = occupier_of(t), o = t->owner;
+        if (h < 0) continue;
+        if (o < 0 || ((a >> h & 1) && (b >> o & 1)) || ((b >> h & 1) && (a >> o & 1))) t->held = 0;
+    }
 }
 
 /* --- Terms ----------------------------------------------------------------------------------------- */
@@ -480,15 +522,26 @@ static void player_terms(Game *g, War *w) {
     int score = score_for(w, g->player);
     if (card_waiting(g, foe)) return;
     char title[64], text[160];
+    PeaceTerms t;
+    peace_terms(g, foe, &t);
     if (score >= OFFER_SCORE) {
         int tribute = (int)js_round(imax(0, r->credits) * TRIBUTE_SHARE);
         snprintf(title, sizeof title, "%s sues for peace", r->name);
-        snprintf(text, sizeof text, "Beaten, %s offers %d credits to end the war.", r->name, tribute);
+        if (t.cede) snprintf(text, sizeof text, "Beaten, %s offers %d credits and the %d holding%s your side occupies to end the war.", r->name, tribute, t.cede, t.cede == 1 ? "" : "s");
+        else snprintf(text, sizeof text, "Beaten, %s offers %d credits to end the war.", r->name, tribute);
         PendingEvent *e = war_card(g, foe, title, text);
         if (!e) return;
         Choice *c = card_choice(e, "Accept", NULL);
-        c->effects[c->effect_count++] = (Effect){.kind = EF_PEACE, .who = (int16_t)foe, .amount = tribute};
+        c->effects[c->effect_count++] = (Effect){.kind = EF_PEACE, .who = (int16_t)foe, .what = (int16_t)(t.cede ? 1 : 0), .amount = tribute};
         card_choice(e, "Fight on", "The war goes on");
+    } else if (score <= DEMAND_SCORE && t.lose) {
+        snprintf(title, sizeof title, "%s demands your land", r->name);
+        snprintf(text, sizeof text, "Winning, %s will end the war if you cede the %d holding%s its side occupies, with your empty land beside them.", r->name, t.lose, t.lose == 1 ? "" : "s");
+        PendingEvent *e = war_card(g, foe, title, text);
+        if (!e) return;
+        Choice *c = card_choice(e, "Cede them", NULL);
+        c->effects[c->effect_count++] = (Effect){.kind = EF_PEACE, .who = (int16_t)foe, .what = -1};
+        card_choice(e, "Refuse", "The war goes on");
     } else if (score <= DEMAND_SCORE) {
         snprintf(title, sizeof title, "%s demands tribute", r->name);
         snprintf(text, sizeof text, "Winning, %s will end the war for %d credits.", r->name, DEMAND_TRIBUTE);
@@ -509,16 +562,25 @@ static int pay_tribute(Game *g, int from, int to) {
     return n;
 }
 
+/* "House Sato paid 40 credits and ceded 2 holdings" */
+static void terms_text(const Game *g, int loser, int paid, int land, char *out, int n) {
+    char what[48] = "";
+    if (land) snprintf(what, sizeof what, "%s%d holding%s", paid ? " and ceded " : " ceded ", land, land == 1 ? "" : "s");
+    if (paid) snprintf(out, (size_t)n, "%s paid %d credits%s", name_of(g, loser, true), paid, what);
+    else if (land) snprintf(out, (size_t)n, "%s%s", name_of(g, loser, true), what);
+    else snprintf(out, (size_t)n, "%s yielded", name_of(g, loser, true));
+}
+
 static void settle(Game *g, War *w, SeasonReport *rep) {
     int days = g->day - w->since;
     char how[96];
     if (w->score >= OFFER_SCORE) {
-        int n = pay_tribute(g, w->defender, w->attacker);
-        snprintf(how, sizeof how, "%s paid %d credits", name_of(g, w->defender, true), n);
+        int n = pay_tribute(g, w->defender, w->attacker), land = cede_held(g, w->attackers, w->defenders);
+        terms_text(g, w->defender, n, land, how, sizeof how);
         end_war(g, w, how, rep);
     } else if (w->score <= DEMAND_SCORE) {
-        int n = pay_tribute(g, w->attacker, w->defender);
-        snprintf(how, sizeof how, "%s paid %d credits", name_of(g, w->attacker, true), n);
+        int n = pay_tribute(g, w->attacker, w->defender), land = cede_held(g, w->defenders, w->attackers);
+        terms_text(g, w->attacker, n, land, how, sizeof how);
         end_war(g, w, how, rep);
     } else if (days >= AI_PEACE_AFTER && abs(w->score) < TRIBUTE_SCORE) end_war(g, w, "neither side gained", rep);
 }

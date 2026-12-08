@@ -55,12 +55,12 @@ static int wars_against(const Game *g, int f) {
     return n;
 }
 
-/* Your holdings that enemy units are taking. */
+/* Your holdings that enemy units are occupying. */
 static int being_taken(const Game *g) {
     int n = 0;
     for (int u = 0; u < g->unit_count; u++) {
         const Unit *x = &g->units[u];
-        n += x->used && x->taking > 0 && g->world.tiles[x->at].owner == g->player;
+        n += x->used && x->occupying > 0 && g->world.tiles[x->at].owner == g->player && occupy_aim(g, x) > 0;
     }
     return n;
 }
@@ -118,7 +118,7 @@ void app_day(App *a) {
     if (advance_day(g)) quarter_passed(a, a->before);
     if (!g->over && being_taken(g) > taken_before && a->running) {
         a->running = false;
-        snprintf(a->toast, sizeof a->toast, "Enemy soldiers are taking one of your holdings! The clock is stopped.");
+        snprintf(a->toast, sizeof a->toast, "Enemy soldiers are occupying one of your holdings! The clock is stopped.");
         app_save(a);
     }
     if (n || training) app_work_felt(a, ending, jobs, n, army);

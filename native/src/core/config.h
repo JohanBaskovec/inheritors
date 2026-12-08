@@ -230,17 +230,18 @@
 #define WOUNDED_STRENGTH 0.5      /* a unit's strength near death, against 1 unhurt */
 #define UNIT_HEAL_HOME 4          /* hit points a day out of battle, on its own land */
 #define UNIT_HEAL_AWAY 1
-#define TAKE_DAYS 20              /* days a unit stands on an enemy building to take it */
-#define TAKE_DAYS_SEAT 60         /* ...a hall or the house's seat */
-#define TAKE_HELPERS 2            /* friendly units beside it speed the taking, up to this many */
+#define OCCUPY_DAYS 20            /* days a unit stands on an enemy building to occupy it, or on its own to free it */
+#define OCCUPY_DAYS_SEAT 60       /* ...a hall or the house's seat */
+#define OCCUPY_HELPERS 2          /* friendly units beside it speed the occupying, up to this many */
 #define NO_CLAIM_INFLUENCE 20     /* declaring war without a claim, under the open law */
 #define NO_CLAIM_OPINION (-10)
 #define WAR_OPINION (-50)         /* opinion of the house that declares war on you */
 #define PEACE_OPINION 10
 #define TRUCE_DAYS 730            /* two years */
 #define SCORE_KILL 4              /* a unit of the other side killed */
-#define SCORE_CAPTURE 35
-#define SCORE_HALL_CAPTURE 50
+#define SCORE_OCCUPY 12           /* a holding occupied; freed, it counts back */
+#define SCORE_OCCUPY_SEAT 30      /* ...a hall or the house's seat */
+#define CEDE_SCORE 20             /* a house losing by this much cedes the holdings you occupy */
 #define WAR_MOOD (-2)             /* colonist mood each season you are at war */
 #define WAR_DEMAND 0.3            /* wartime demand for alloy and parts, as a share of market volume */
 #define WHITE_PEACE_SCORE (-10)
@@ -250,7 +251,7 @@
 #define OFFER_SCORE 50            /* a house losing this badly offers terms; winning this well, demands them */
 #define DEMAND_SCORE (-50)
 #define DEMAND_TRIBUTE 300
-#define LOOT_SHARE 0.15           /* of the loser's treasury, when a holding falls; its hall */
+#define LOOT_SHARE 0.15           /* of the owner's treasury, when a holding is occupied; its hall */
 #define HALL_LOOT_SHARE 0.3
 
 /* How the computer's houses make war. */

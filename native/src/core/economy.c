@@ -270,8 +270,8 @@ static void produce_of(const Game *g, int f, Production *p, double scale, const 
             p->state[i] = ST_PAUSED;
             continue;
         }
-        if (g->unit_count && taker_at(g, i) >= 0) {
-            stop(p, g, i, "Held by enemy soldiers");
+        if (t->held || (g->unit_count && occupier_at(g, i) >= 0)) {
+            stop(p, g, i, t->held ? "Occupied by the enemy" : "Enemy soldiers are occupying it");
             continue;
         }
         const char *withheld = harvest_blocked(g, i);

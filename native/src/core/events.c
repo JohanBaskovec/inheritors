@@ -873,7 +873,10 @@ void describe_effect(const Game *g, const PendingEvent *e, const Effect *x, char
     case EF_INFLUENCE: snprintf(out, n, "%s influence", s); break;
     case EF_OPINION: snprintf(out, n, "%s opinion %s", x->who >= 0 && x->who < g->faction_count ? g->factions[x->who].name : "A house", s); break;
     case EF_PEACE:
-        if (x->amount > 0) snprintf(out, n, "Peace with %s, who pay %d credits", g->factions[x->who].name, x->amount);
+        if (x->what > 0 && x->amount > 0) snprintf(out, n, "Peace with %s, who cede what you occupy and pay %d credits", g->factions[x->who].name, x->amount);
+        else if (x->what > 0) snprintf(out, n, "Peace with %s, who cede what you occupy", g->factions[x->who].name);
+        else if (x->what < 0) snprintf(out, n, "Peace with %s; you cede what they occupy", g->factions[x->who].name);
+        else if (x->amount > 0) snprintf(out, n, "Peace with %s, who pay %d credits", g->factions[x->who].name, x->amount);
         else snprintf(out, n, "Peace with %s", g->factions[x->who].name);
         break;
     case EF_READMIT: snprintf(out, n, "%s rejoins the federation", g->factions[x->who].name); break;
@@ -1115,7 +1118,7 @@ static void apply(Game *g, PendingEvent *e, const Choice *ch) {
                 add_chronicle(g, "%s married %s.", name, other);
             }
             break;
-        case EF_PEACE: end_war_with(g, x->who, x->amount); break;
+        case EF_PEACE: end_war_with(g, x->who, x->amount, x->what); break;
         case EF_READMIT: rejoin_federation(g, x->who, NULL); break;
         case EF_JOIN_WAR: federation_joins(g, x->amount, NULL); break;
         case EF_DEAL: {

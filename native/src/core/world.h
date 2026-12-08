@@ -24,6 +24,7 @@ typedef struct {
     uint8_t rare;     /* RareId, hidden until surveyed */
     uint8_t surveyed; /* one bit per faction */
     uint8_t explored; /* one bit per faction: seen at least once */
+    uint8_t held;     /* the faction (plus one) whose units occupy this holding in war; 0 if none */
     /* Work under way here (JobId), by whom, and its days left of how many. */
     uint8_t job;
     int8_t job_by;

@@ -13,7 +13,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 21
+#define SAVE_VERSION 22
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -159,8 +159,8 @@ typedef struct {
     uint8_t wait;
     /* The enemy unit it attacks, or -1. */
     int16_t foe;
-    /* Days it has stood on the enemy building it is taking. */
-    int16_t taking;
+    /* Days it has stood on the holding it is occupying, or freeing from the enemy. */
+    int16_t occupying;
 } Unit;
 
 /* A soldier or drone in training at a barracks, in order: each barracks works on its first. */
@@ -981,8 +981,11 @@ bool can_command(const Game *g, int who);
 const char *do_set_commander(Game *g, int who);
 /* Halls and a house's seat stand behind stronger walls and take longer to take. */
 bool seat_like(const Game *g, int index);
-/* A holding falls to f (its unit stood on it long enough). */
-void take_holding(Game *g, int f, int index);
+/* f's unit stood long enough on an enemy holding to occupy it, or on its own side's to free it. */
+void occupy_holding(Game *g, int f, int index);
+void free_holding(Game *g, int f, int index);
+/* The holdings of `owner`'s that `holder` occupies, a seat aside: what peace could cede. */
+int held_holdings(const Game *g, int holder, int owner);
 /* The commander of f may fall when one of its units does. */
 void commander_risk(Game *g, int f);
 
@@ -1031,12 +1034,14 @@ int do_order_group(Game *g, const int *units, int n, int to);
 void do_halt(Game *g, int u);
 /* A soldier goes back to work, a drone is scrapped. */
 const char *do_disband_unit(Game *g, int u);
-/* Days to take a holding, and the unit taking it (-1: none). */
-int taking_need(const Game *g, int index);
-int taker_at(const Game *g, int index);
+/* Days to occupy a holding (or free it), and the unit at work on it there (-1: none). */
+int occupy_need(const Game *g, int index);
+int occupier_at(const Game *g, int index);
+/* What a unit standing where it is works at: occupying an enemy holding (1), freeing one of its side's (-1), or neither (0). */
+int occupy_aim(const Game *g, const Unit *x);
 /* f's units on land of factions it is no longer at war with walk home. */
 void units_home(Game *g, int f);
-/* A day for every unit: training, steps, battles, taking, healing. */
+/* A day for every unit: training, steps, battles, occupying, healing. */
 void units_day(Game *g);
 /* The quarter's pay: unpaid soldiers go home, unpaid drones rust. Computer houses train what they want. */
 void pay_units(Game *g, int f, SeasonReport *rep);
@@ -1050,12 +1055,16 @@ typedef struct {
     int yield_cost;
     /* You lead your side: peace ends the war for everyone; otherwise you leave it. */
     bool whole;
+    /* Their holdings your side occupies, and whether they would cede them now; yours they occupy, which white peace hands back. */
+    int cede;
+    bool cede_ok;
+    int lose;
 } PeaceTerms;
 bool peace_terms(const Game *g, int f, PeaceTerms *out);
-enum { PEACE_WHITE, PEACE_TRIBUTE, PEACE_YIELD };
+enum { PEACE_WHITE, PEACE_TRIBUTE, PEACE_YIELD, PEACE_CEDE };
 const char *do_make_peace(Game *g, int f, int terms);
 /* Ends your war with f; positive credits are tribute to you. */
-void end_war_with(Game *g, int f, int credits);
+void end_war_with(Game *g, int f, int credits, int cede);
 /* Every member not yet in the war joins the side of the member attacked. */
 void federation_joins(Game *g, int war_id, SeasonReport *rep);
 

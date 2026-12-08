@@ -213,6 +213,7 @@ static Production *scratch_production(void) {
 
 const char *can_upgrade(const Game *g, int index, int f) {
     if (tile(g, index)->owner != f) return "Not yours";
+    if (tile(g, index)->held) return "Occupied by the enemy";
     int credits, parts;
     if (!upgrade_cost(g, index, &credits, &parts)) return "Cannot be upgraded further";
     if (tile_job(tile(g, index))) return tile_job(tile(g, index)) == JOB_BUILD ? "Still being built" : "Already being upgraded";
@@ -261,6 +262,7 @@ const char *can_demolish(const Game *g, int index, int f) {
     const Tile *t = tile(g, index);
     if (!t->building && !t->road) return "Nothing to demolish";
     if (t->owner != f) return "Not yours";
+    if (t->held) return "Occupied by the enemy";
     return NULL;
 }
 
