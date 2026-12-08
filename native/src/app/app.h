@@ -49,6 +49,7 @@ enum {
     A_TRAIN,     /* arg: the kind of unit, at the barracks on the selected hex */
     A_UNIT,      /* arg: one of your units, to take command of */
     A_UNIT_CLOSE,
+    A_AIM_CANCEL, /* the attack shown is not ordered */
     A_NEARBY,    /* commands your units near the one commanded too */
     A_HALT,      /* the units commanded stop where they are */
     A_RAZE,      /* the units commanded raze the occupied holdings they stand on */
@@ -137,6 +138,8 @@ typedef struct {
     /* Your units under command (picked), the first of them (unit, or -1), and the way each of your units is going. */
     int unit;
     uint8_t picked[UNIT_MAX];
+    /* An enemy unit's hex they were pointed at: the attack's odds are shown before it is ordered; or -1. */
+    int aim;
     Routes *routes;
     bool show_report, show_menu;
     /* Waiting cards are shown (they can be put off with "Later"). */

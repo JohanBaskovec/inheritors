@@ -13,7 +13,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 25
+#define SAVE_VERSION 26
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -165,6 +165,8 @@ typedef struct {
     int16_t leader;
     /* Days it has stood in the Weave's forest near a den while the Weave hunts its house's units. */
     uint8_t lurk;
+    /* Days it has stood still, not marching or attacking: from FORTIFY_DAYS it has dug in. */
+    uint8_t still;
 } Unit;
 
 /* A soldier or drone in training at a barracks, in order: each barracks works on its first. */
@@ -1001,6 +1003,19 @@ int unit_at(const Game *g, int index);
 int units_of(const Game *g, int f, int kind);
 int training_of(const Game *g, int f, int kind);
 double unit_strength(const Game *g, const Unit *u);
+/* How much the ground, walls and digging in help a unit hold its hex (its strength is multiplied by it). */
+double unit_defence(const Game *g, const Unit *u);
+static inline bool fortified(const Unit *u) { return u->still >= FORTIFY_DAYS; }
+/* What an attack by some units on an enemy unit should come to, from battles imagined with the luck of war. */
+typedef struct {
+    double chance;   /* that the target falls first */
+    double days;     /* the fighting lasts, on average, when it does */
+    double hurt;     /* health the attackers lose, on average, all together */
+    double lost;     /* attackers that fall, on average */
+    double attack;   /* the attackers' strength together, and the target's with its defence */
+    double defence;
+} Odds;
+Odds attack_odds(const Game *g, const int *units, int n, int target);
 /* Its units' strength, all of them; and those within reach of a hex. */
 double army_strength(const Game *g, int f);
 double strength_near(const Game *g, int f, int index, int reach);

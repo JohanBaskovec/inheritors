@@ -217,6 +217,39 @@ static void test_battle(void) {
     CHECK(g.units[u].hp == 50 + UNIT_HEAL_AWAY, "slowly away from home: %d", g.units[u].hp);
 }
 
+/* Standing still a unit digs in; an attack's odds come from imagined battles and change nothing. */
+static void test_odds(void) {
+    game_new(&g, 6);
+    int foe = 2;
+    at_war(&g, foe);
+    set_units(&g, foe, -1, 0);
+    set_units(&g, 0, -1, 0);
+    int a = open_row(&g, 4);
+    int them = spawn_unit(&g, foe, UNIT_TROOP, a + 4);
+    CHECK(them >= 0 && !fortified(&g.units[them]), "fresh on the plain");
+    double before = unit_defence(&g, &g.units[them]);
+    days(&g, FORTIFY_DAYS);
+    CHECK(fortified(&g.units[them]), "dug in after %d days: %d", FORTIFY_DAYS, g.units[them].still);
+    CHECK(fabs(unit_defence(&g, &g.units[them]) - before * FORTIFY_DEFENCE) < 1e-9, "and holds better");
+    int mine[3];
+    for (int k = 0; k < 3; k++) mine[k] = spawn_unit(&g, 0, UNIT_TROOP, a);
+    uint32_t rng = g.rng;
+    Odds one = attack_odds(&g, mine, 1, them), three = attack_odds(&g, mine, 3, them);
+    CHECK(g.rng == rng, "imagining changes nothing");
+    CHECK(one.chance < 0.5, "one against one dug in: %.2f", one.chance);
+    CHECK(three.chance > 0.9 && three.days > 0 && three.hurt > 0, "three against one: %.2f in %.1f days, %.0f health", three.chance, three.days, three.hurt);
+    CHECK(three.attack > one.attack && fabs(one.defence - three.defence) < 1e-9, "strength against strength");
+    /* Marching undoes it. */
+    CHECK(!do_order(&g, mine[0], a + 2), "one goes forward");
+    days(&g, 1);
+    CHECK(!g.units[mine[0]].still, "on the move, not dug in");
+    /* The fight goes as the odds said, more or less. */
+    CHECK(do_order_group(&g, mine, 3, a + 4) == 3, "all three attack");
+    int d = 0;
+    while (g.units[them].used && d < 60) days(&g, 1), d++;
+    CHECK(!g.units[them].used, "it fell in %d days", d);
+}
+
 /* An empty, unowned forest hex beside another, the first holding a den; the second, or -1. */
 static int den_beside(Game *x) {
     const World *w = &x->world;
@@ -591,6 +624,7 @@ void test_war(void) {
     test_declaring();
     test_seat();
     test_peace();
+    test_odds();
     test_weave_fights();
     test_federation();
     test_ai_war();

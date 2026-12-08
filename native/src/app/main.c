@@ -350,6 +350,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     update_size(a);
 
     uint32_t seed = 0;
+    bool want_aim = false;
     int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, war = -1, occupy = 0, deal = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1, post = -1, clan = -1, mystery = 0, ending = 0;
     bool want_robot = false, want_contracts = false;
     int opening = 0, burst = -1, side = 0, days = 0, speed = 0, unit = -1, unit_to = -1, unit_days = 0;
@@ -378,6 +379,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         }
         else if (SDL_strcmp(argv[k], "--war") == 0) war = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--occupy") == 0) occupy = SDL_atoi(next);
+        else if (SDL_strcmp(argv[k], "--aim") == 0) want_aim = true;
         else if (SDL_strcmp(argv[k], "--deal") == 0) deal = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--court") == 0) want_court = true;
         else if (SDL_strcmp(argv[k], "--clan") == 0) clan = SDL_atoi(next);
@@ -587,6 +589,19 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         app_refresh(a);
         app_command(a, u);
         if (a->unit >= 0) app_focus(a, g->units[a->unit].at);
+    }
+    if (want_aim && a->unit >= 0 && war >= 0) {
+        /* Debug (with --war F and a unit under command): a dug-in soldier of theirs beside yours, the attack's odds shown. */
+        Game *g = a->game;
+        int at = g->units[a->unit].at, nb[6], n = hex_neighbors(at, g->world.width, g->world.height, nb);
+        for (int k = 0; k < n && a->aim < 0; k++) {
+            if (unit_at(g, nb[k]) >= 0 || clan_at(g, nb[k]) >= 0) continue;
+            int v = spawn_unit(g, war, UNIT_TROOP, nb[k]);
+            if (v < 0) break;
+            g->units[v].at = (int16_t)nb[k], g->units[v].still = FORTIFY_DAYS;
+            app_refresh(a);
+            a->aim = nb[k];
+        }
     }
     if (want_contracts) {
         /* Seasons pass until a house offers a contract; you take it, and another offer waits. */

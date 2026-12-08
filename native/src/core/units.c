@@ -76,12 +76,65 @@ int units_near(const Game *g, int f, int index, int reach) {
     return n;
 }
 
-/* How much the ground and walls help a unit holding a hex. */
-static double defence_of(const Game *g, const Unit *u) {
+double unit_defence(const Game *g, const Unit *u) {
     const Tile *t = &g->world.tiles[u->at];
     double d = TERRAIN[t->terrain].defence;
     if (t->building && t->owner == u->owner) d *= seat_like(g, u->at) ? HALL_DEFENCE : DEFENCE;
+    if (fortified(u)) d *= FORTIFY_DEFENCE;
     return d;
+}
+
+/* The luck of an imagined battle: its own little generator, so imagining changes nothing. */
+static double odds_rand(uint32_t *s) {
+    *s ^= *s << 13, *s ^= *s >> 17, *s ^= *s << 5;
+    return (*s >> 8) / 16777216.0;
+}
+
+Odds attack_odds(const Game *g, const int *units, int n, int target) {
+    Odds o = {0};
+    if (n <= 0 || target < 0 || target >= g->unit_count || !g->units[target].used) return o;
+    if (n > UNIT_MAX) n = UNIT_MAX;
+    Unit v = g->units[target];
+    double vdef = unit_defence(g, &v);
+    o.defence = unit_strength(g, &v) * vdef;
+    for (int k = 0; k < n; k++) o.attack += unit_strength(g, &g->units[units[k]]);
+    static double hp[UNIT_MAX];
+    uint32_t seed = 0x9e3779b9u ^ (uint32_t)(g->day * 2654435761u) ^ (uint32_t)target;
+    int wins = 0;
+    double days = 0;
+    for (int run = 0; run < ODDS_RUNS; run++) {
+        for (int k = 0; k < n; k++) hp[k] = g->units[units[k]].hp;
+        double vhp = v.hp;
+        int alive = n, d = 0;
+        while (vhp > 0 && alive > 0 && d < 120) {
+            d++;
+            Unit tv = v;
+            tv.hp = (uint8_t)(vhp > 0 ? vhp : 0);
+            double ds = unit_strength(g, &tv) * vdef, blow = 0;
+            int fighting = alive;
+            for (int k = 0; k < n; k++) {
+                if (hp[k] <= 0) continue;
+                Unit ta = g->units[units[k]];
+                ta.hp = (uint8_t)hp[k];
+                double as = unit_strength(g, &ta);
+                blow += BATTLE_DAMAGE * 2 * as / (as + ds) * (1 + WAR_LUCK * (odds_rand(&seed) * 2 - 1));
+                hp[k] -= js_round(BATTLE_DAMAGE * 2 * ds / (as + ds) * (1 + WAR_LUCK * (odds_rand(&seed) * 2 - 1)) / fighting);
+                if (hp[k] <= 0) alive--;
+            }
+            vhp -= js_round(blow);
+        }
+        if (vhp <= 0) wins++, days += d;
+        for (int k = 0; k < n; k++) {
+            int start = g->units[units[k]].hp;
+            o.hurt += hp[k] > 0 ? start - hp[k] : start;
+            o.lost += hp[k] <= 0;
+        }
+    }
+    o.chance = wins / (double)ODDS_RUNS;
+    o.days = wins ? days / wins : 0;
+    o.hurt /= ODDS_RUNS;
+    o.lost /= ODDS_RUNS;
+    return o;
 }
 
 /* --- Ground ------------------------------------------------------------------------------------------ */
@@ -530,7 +583,7 @@ static void battles(Game *g) {
         const Unit *a = &g->units[u];
         if (!a->used || a->foe < 0) continue;
         const Unit *v = &g->units[a->foe];
-        double as = unit_strength(g, a), ds = unit_strength(g, v) * defence_of(g, v);
+        double as = unit_strength(g, a), ds = unit_strength(g, v) * unit_defence(g, v);
         dmg[a->foe] += BATTLE_DAMAGE * 2 * as / (as + ds) * luck(g);
         dmg[u] += BATTLE_DAMAGE * 2 * ds / (as + ds) * luck(g) / attackers[a->foe];
         hit_by[a->foe] = a->owner;
@@ -602,7 +655,7 @@ static void steps(Game *g) {
                     x->step = (uint8_t)x->cost;
                     break;
                 }
-                y->at = x->at, y->occupying = 0;
+                y->at = x->at, y->occupying = 0, y->still = 0;
                 occ[x->at] = (int16_t)o;
             } else {
                 occ[x->at] = -1;
@@ -675,6 +728,16 @@ static void occupying(Game *g) {
     }
 }
 
+/* Standing still, a unit digs in. */
+static void digging(Game *g) {
+    for (int u = 0; u < g->unit_count; u++) {
+        Unit *x = &g->units[u];
+        if (!x->used) continue;
+        if (!idle(x)) x->still = 0;
+        else if (x->still < 255) x->still++;
+    }
+}
+
 static void healing(Game *g) {
     static uint8_t fighting[UNIT_MAX];
     memset(fighting, 0, sizeof fighting);
@@ -737,6 +800,7 @@ void units_day(Game *g) {
     steps(g);
     occupying(g);
     creatures(g);
+    digging(g);
     healing(g);
     explore(g);
 }

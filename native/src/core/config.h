@@ -214,6 +214,9 @@
 #define COMMAND_PER_WAR 0.05      /* a unit's strength per point of its commander's war skill */
 #define DEFENCE 1.25              /* a unit defending its own building */
 #define HALL_DEFENCE 1.5          /* ...its house's seat or a hall */
+#define FORTIFY_DAYS 5            /* days a unit stands still before it has dug in... */
+#define FORTIFY_DEFENCE 1.25      /* ...and how much that helps it hold its hex */
+#define ODDS_RUNS 200             /* battles imagined to give an attack's odds */
 #define WAR_LUCK 0.25             /* each day's blows are scaled by up to this much either way */
 #define COMMANDER_DEATH 0.4       /* a commander's risk of falling when an enemy kills their unit */
 #define AI_COMMANDERS 3           /* a computer house at war gives this many units a commander from its family */
