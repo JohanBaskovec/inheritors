@@ -217,14 +217,6 @@ static void bottom_nav(App *a, int bottom) {
 
 /* --- A sheet: a rounded panel that scrolls ------------------------------------------- */
 
-/* How far a scroll container is scrolled, by its id. (Clay_GetScrollOffset
- * goes by layout slot, so a sheet opened where another was would inherit
- * its scroll.) */
-static Clay_Vector2 scroll_of(Clay_ElementId id) {
-    Clay_ScrollContainerData d = Clay_GetScrollContainerData(id);
-    return d.found && d.scrollPosition ? *d.scrollPosition : (Clay_Vector2){0, 0};
-}
-
 #define SHEET_BEGIN(a, name, max_h)                                                                                          \
     Clay_ElementId sheet_id__ = CLAY_ID(name);                                                                              \
     ui_add_panel(&(a)->ui, sheet_id__);                                                                                     \
@@ -234,7 +226,7 @@ static Clay_Vector2 scroll_of(Clay_ElementId id) {
           .backgroundColor = cc(COLOR_PANEL, 0.98f),                                                                         \
           .cornerRadius = CLAY_CORNER_RADIUS(14 * (a)->ui.scale),                                                            \
           .border = {.color = cc(COLOR_PANEL_EDGE, 1), .width = {1, 1, 1, 1, 0}},                                            \
-          .clip = {.vertical = true, .childOffset = scroll_of(sheet_id__)}})                                                \
+          .clip = {.vertical = true, .childOffset = ui_scroll_of(&(a)->ui, sheet_id__)}})                                    \
     CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)},                                                               \
                      .layoutDirection = CLAY_TOP_TO_BOTTOM,                                                                 \
                      .padding = CLAY_PADDING_ALL(ui_px(&(a)->ui, 16)),                                                       \

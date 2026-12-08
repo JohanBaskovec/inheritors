@@ -55,6 +55,10 @@ typedef struct {
     int button_count, last_button_count;
     Clay_ElementId panels[UI_PANELS], last_panels[UI_PANELS];
     int panel_count, last_panel_count;
+    /* How far each of the last frame's panels is scrolled, read before the
+     * next is laid out: a scroll container's offset has to be given as it is
+     * declared, when Clay can't yet say it. */
+    Clay_Vector2 scrolls[UI_PANELS];
     UiChart charts[UI_CHARTS];
     int chart_count;
     UiPortrait portraits[UI_PORTRAITS];
@@ -75,6 +79,8 @@ void ui_draw(Ui *ui, Clay_RenderCommandArray cmds);
 Clay_ElementId ui_add_button(Ui *ui, int action, int arg, bool enabled);
 /* Marks an element as solid: pointer input over it is the UI's, not the map's. */
 void ui_add_panel(Ui *ui, Clay_ElementId id);
+/* How far the panel `id` was scrolled when this frame began. */
+Clay_Vector2 ui_scroll_of(const Ui *ui, Clay_ElementId id);
 UiChart *ui_add_chart(Ui *ui);
 UiPortrait *ui_add_portrait(Ui *ui);
 

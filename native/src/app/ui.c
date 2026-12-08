@@ -88,6 +88,11 @@ void ui_begin(Ui *ui, int width, int height) {
     ui->panel_count = 0;
     ui->chart_count = 0;
     ui->portrait_count = 0;
+    /* The last frame's elements are still there: read where its panels are scrolled to (after this frame's scrolling). */
+    for (int k = 0; k < ui->last_panel_count; k++) {
+        Clay_ScrollContainerData d = Clay_GetScrollContainerData(ui->last_panels[k]);
+        ui->scrolls[k] = d.found && d.scrollPosition ? *d.scrollPosition : (Clay_Vector2){0, 0};
+    }
     Clay_SetLayoutDimensions((Clay_Dimensions){(float)width, (float)height});
     Clay_BeginLayout();
 }
@@ -137,6 +142,12 @@ UiPortrait *ui_add_portrait(Ui *ui) {
     SDL_zerop(p);
     p->kind = UI_CUSTOM_PORTRAIT;
     return p;
+}
+
+Clay_Vector2 ui_scroll_of(const Ui *ui, Clay_ElementId id) {
+    for (int k = 0; k < ui->last_panel_count; k++)
+        if (ui->last_panels[k].id == id.id) return ui->scrolls[k];
+    return (Clay_Vector2){0, 0};
 }
 
 bool ui_pointer_on_panel(const Ui *ui) {

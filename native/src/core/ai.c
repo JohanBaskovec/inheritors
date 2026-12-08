@@ -177,6 +177,9 @@ bool ai_room_to_grow(Game *g, int f) { return in_reach(g, f, B_HABITAT); }
 
 /* --- What it wants ------------------------------------------------------------------------- */
 
+/* A good selling below what a house would take for it. */
+static bool glutted(const Game *g, int r) { return g->market.prices[r] < RESOURCES[r].base_price * AI_SELL_FLOOR; }
+
 /* Its belief's lines of production that it can build here; food if none. */
 static int lines_of(Game *g, int f, const Plan *p, int *out) {
     const AgendaDef *a = &AGENDAS[agenda_of(g, f)];
@@ -225,19 +228,23 @@ static void wants(Game *g, int f, Wants *out) {
     if (first != PROD_FOOD && !p.made[product_good(first)]) want(out, next_for(g, f, first, &p));
     /* Feed everyone, then grow. Farms are crewed first, so a hungry house builds one even when its industry is short of hands. */
     if (p.made[RES_FOOD] < food_need || (first == PROD_FOOD && p.made[RES_FOOD] < food_need + AI_FOOD_TO_SELL && free_crew >= 1)) want(out, next_for(g, f, PROD_FOOD, &p));
+    /* Alloy that won't sell, while machine parts do: a fabricator makes something of it. */
+    if (glutted(g, RES_ALLOY) && !glutted(g, RES_PARTS) && spare(&p, RES_ALLOY) >= BUILDINGS[B_FABRICATOR].inputs[RES_ALLOY] && free_crew >= BUILDINGS[B_FABRICATOR].crew)
+        want(out, B_FABRICATOR);
     /* Births need everyone fed, from farms or stores, and free homes. */
     int stock[RES_COUNT];
     total_stock(g, f, stock);
     bool fed = p.made[RES_FOOD] >= food_need || stock[RES_FOOD] >= food_need * AI_FOOD_SEASONS_KEPT;
     /* A habitat's worth of free homes, so births never wait for walls. */
     if (h->population > homes - BUILDINGS[B_HABITAT].housing && fed) want(out, B_HABITAT);
+    /* Enough depots for what it sells and buys: water bought fills a depot that its goods then can't leave by. */
+    int trade = p.made[RES_ALLOY] - p.used[RES_ALLOY] + p.made[RES_PARTS] + imax(0, spare(&p, RES_FOOD) - food_need) + imax(0, -spare(&p, RES_WATER)) +
+                imax(0, spare(&p, RES_ORE));
+    if (trade > p.trade && free_crew >= BUILDINGS[B_DEPOT].crew) want(out, B_DEPOT);
     if (free_crew < 2) return;
     if (spare(&p, RES_POWER) < AI_SPARE_START) want(out, B_GENERATOR);
     /* Somewhere to train its soldiers, once it has credits to pay them. */
     if (!count_owned(g, f, B_BARRACKS) && h->credits > reserve_of(g, f) + RIVAL_BARRACKS_ABOVE) want(out, B_BARRACKS);
-    /* Enough depots for what it sells. */
-    int selling = p.made[RES_ALLOY] - p.used[RES_ALLOY] + p.made[RES_PARTS] + imax(0, spare(&p, RES_FOOD) - food_need);
-    if (selling > p.trade) want(out, B_DEPOT);
     /* A rare deposit it has found, in reach: worked before anything else grows. */
     bool deposit = false;
     for (int i = 0; i < world_size(&g->world) && !deposit; i++) {
@@ -261,7 +268,7 @@ static void wants(Game *g, int f, Wants *out) {
             }
     /* A glutted good, selling below what it would take for it, is not worth more of. */
     for (int k = 0; k < nf; k++)
-        if (g->market.prices[product_good(focus[k])] >= RESOURCES[product_good(focus[k])].base_price * AI_SELL_FLOOR) want(out, next_for(g, f, focus[k], &p));
+        if (!glutted(g, product_good(focus[k]))) want(out, next_for(g, f, focus[k], &p));
     want(out, next_for(g, f, PROD_FOOD, &p));
 }
 
@@ -373,6 +380,16 @@ static void set_orders(Game *g, int f, const Plan *p) {
 static bool for_sale(int r) { return r == RES_ALLOY || r == RES_PARTS || r == RES_FOOD; }
 
 /* Where its roads are close to running full this season: rail on them, and a depot for goods stranded behind them. */
+/* Goods for sale piled at a site. */
+static int site_goods(const Game *g, const Production *p, int s) {
+    int goods = 0;
+    for (int i = 0; i < world_size(&g->world); i++)
+        if (p->site_of[i] == s)
+            for (int r = 0; r < RES_COUNT; r++)
+                if (for_sale(r)) goods += g->world.tiles[i].stock[r];
+    return goods;
+}
+
 static void freight_step(Game *g, int f) {
     static Production p;
     produce(g, f, &p, 1.0);
@@ -395,7 +412,19 @@ static void freight_step(Game *g, int f) {
             }
             if (depot || goods < AI_STRANDED_GOODS) continue;
             /* Without it nothing sells: worth the reserve. */
-            place(g, f, B_DEPOT, (PlaceOpts){.from = members, .from_count = n, .max_road = -1, .use_budget = true, .budget = g->factions[f].credits});
+            int credits = g->factions[f].credits;
+            if (place(g, f, B_DEPOT, (PlaceOpts){.from = members, .from_count = n, .max_road = -1, .use_budget = true, .budget = credits})) return;
+            /* Too poor for another: moves a depot on this network from fewer goods to these. */
+            for (int i = 0; i < world_size(&g->world); i++) {
+                const Tile *t = &g->world.tiles[i];
+                if (p.net_of[i] != k || t->owner != f || t->building != B_DEPOT || !finished(t) || can_demolish(g, i, f)) continue;
+                if (site_goods(g, &p, p.site_of[i]) * 2 >= goods) continue;
+                int budget = credits + demolish_refund(g, i);
+                if (!place(g, f, B_DEPOT, (PlaceOpts){.from = members, .from_count = n, .max_road = -1, .use_budget = true, .budget = budget, .probe = true})) break;
+                do_demolish(g, i, f);
+                place(g, f, B_DEPOT, (PlaceOpts){.from = members, .from_count = n, .max_road = -1, .use_budget = true, .budget = budget});
+                break;
+            }
             return;
         }
     }
