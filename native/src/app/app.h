@@ -51,6 +51,7 @@ enum {
     A_UNIT_CLOSE,
     A_NEARBY,    /* commands your units near the one commanded too */
     A_HALT,      /* the units commanded stop where they are */
+    A_RAZE,      /* the units commanded raze the occupied holdings they stand on */
     A_SEND,      /* arg: a hex to send the units commanded to */
     A_DISBAND,   /* the units commanded go home for good */
     A_COMMANDER, /* arg: person, or -1 */

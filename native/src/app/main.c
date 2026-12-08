@@ -429,7 +429,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
             if (hex_distance_i(i, g->factions[war].capital, g->world.width) <= 2) g->world.tiles[i].explored |= (uint8_t)(1u << g->player);
         do_declare_war(g, war);
         g->event_count = 0;
-        /* With --occupy N: your side occupies their N holdings nearest your seat, and the war goes your way. */
+        /* With --occupy N: your side occupies their N holdings nearest your seat; a soldier of yours stands on the first, under command. */
         for (int k = 0; k < occupy; k++) {
             int best = -1, bd = 1 << 30;
             for (int i = 0; i < world_size(&g->world); i++) {
@@ -440,6 +440,17 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
             if (best < 0) break;
             occupy_holding(g, g->player, best);
             g->world.tiles[best].explored |= (uint8_t)(1u << g->player);
+            if (k == 0) {
+                int v = unit_at(g, best);
+                if (v >= 0 && g->units[v].owner != g->player) kill_unit(g, v, -1);
+                int u = unit_at(g, best) < 0 ? spawn_unit(g, g->player, UNIT_TROOP, best) : -1;
+                if (u >= 0) {
+                    g->units[u].at = (int16_t)best;
+                    app_refresh(a);
+                    app_command(a, u);
+                    app_focus(a, best);
+                }
+            }
         }
     }
     if (deal > 0 && deal < a->game->faction_count) {
@@ -569,6 +580,10 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
             advance_day(g);
             g->event_count = 0;
         }
+        /* Units fall and the list closes up: find yours again. */
+        u = -1;
+        for (int k = 0, n = 0; k < g->unit_count && u < 0; k++)
+            if (g->units[k].used && g->units[k].owner == g->player && n++ == unit) u = k;
         app_refresh(a);
         app_command(a, u);
         if (a->unit >= 0) app_focus(a, g->units[a->unit].at);

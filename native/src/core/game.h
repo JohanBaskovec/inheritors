@@ -13,7 +13,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 22
+#define SAVE_VERSION 23
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -161,6 +161,8 @@ typedef struct {
     int16_t foe;
     /* Days it has stood on the holding it is occupying, or freeing from the enemy. */
     int16_t occupying;
+    /* Ordered to raze the occupied holding it stands on; the days of work are counted in `occupying`. */
+    uint8_t raze;
 } Unit;
 
 /* A soldier or drone in training at a barracks, in order: each barracks works on its first. */
@@ -984,6 +986,8 @@ bool seat_like(const Game *g, int index);
 /* f's unit stood long enough on an enemy holding to occupy it, or on its own side's to free it. */
 void occupy_holding(Game *g, int f, int index);
 void free_holding(Game *g, int f, int index);
+/* f's unit razed the occupied holding: the building is gone, its land stays its owner's. */
+void raze_holding(Game *g, int f, int index);
 /* The holdings of `owner`'s that `holder` occupies, a seat aside: what peace could cede. */
 int held_holdings(const Game *g, int holder, int owner);
 /* The commander of f may fall when one of its units does. */
@@ -1039,6 +1043,11 @@ int occupy_need(const Game *g, int index);
 int occupier_at(const Game *g, int index);
 /* What a unit standing where it is works at: occupying an enemy holding (1), freeing one of its side's (-1), or neither (0). */
 int occupy_aim(const Game *g, const Unit *x);
+/* Days the work a unit is at takes: occupying, freeing or razing. */
+int work_need(const Game *g, const Unit *x);
+/* Why unit u can't raze the holding it stands on (it must be one its side occupies, not a seat), or NULL. */
+const char *can_raze(const Game *g, int u);
+const char *do_raze(Game *g, int u);
 /* f's units on land of factions it is no longer at war with walk home. */
 void units_home(Game *g, int f);
 /* A day for every unit: training, steps, battles, occupying, healing. */

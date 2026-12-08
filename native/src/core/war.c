@@ -434,6 +434,34 @@ void free_holding(Game *g, int f, int index) {
     news(report_for(g, w), "%s", line);
 }
 
+void raze_holding(Game *g, int f, int index) {
+    Tile *t = &g->world.tiles[index];
+    int owner = t->owner, kind = t->building;
+    if (owner < 0 || !kind) return;
+    War *w = war_between(g, f, owner);
+    Faction *o = &g->factions[owner];
+    for (int b = 0; b < o->built_count && finished(t); b++) {
+        if (o->built[b] != kind) continue;
+        memmove(&o->built[b], &o->built[b + 1], (size_t)(o->built_count - b - 1));
+        o->built_count--;
+        break;
+    }
+    t->building = B_NONE;
+    t->paused = 0;
+    t->tier = TIER_MANUAL;
+    t->held = 0;
+    memset(t->stock, 0, sizeof t->stock);
+    end_job(t);
+    if (w) add_score(w, f, SCORE_RAZE);
+    shift_opinion(g, owner, f, RAZE_OPINION);
+    for (int x = 0; x < g->faction_count; x++)
+        if (x != f && x != owner && in_play(g, x)) shift_opinion(g, x, f, RAZE_OPINION_ALL);
+    char line[NEWS_LEN];
+    snprintf(line, sizeof line, "%s razed %s's %s.", name_of(g, f, true), name_of(g, owner, false), building_lower(kind));
+    add_chronicle(g, "%s", line);
+    news(report_for(g, w), "%s", line);
+}
+
 /* Holdings of `losers` occupied by `winners`, seats aside. */
 static bool cedable(const Game *g, int i, uint8_t winners, uint8_t losers) {
     const Tile *t = &g->world.tiles[i];

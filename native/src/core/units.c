@@ -365,7 +365,7 @@ static void send(Game *g, int u, int to) {
     Unit *x = &g->units[u];
     x->to = (int16_t)(to == x->at ? -1 : to);
     if (x->to < 0) x->next = -1, x->step = 0;
-    x->wait = 0, x->foe = -1, x->occupying = 0;
+    x->wait = 0, x->foe = -1, x->occupying = 0, x->raze = 0;
 }
 
 const char *can_order(const Game *g, int u, int to) {
@@ -612,12 +612,39 @@ int occupy_aim(const Game *g, const Unit *x) {
     return holder >= 0 && foes(g, x->owner, holder) ? -1 : 0;
 }
 
+static const char *raze_blocked(const Game *g, const Unit *x) {
+    const Tile *t = &g->world.tiles[x->at];
+    if (!t->building || is_organ(t->building) || t->owner < 0 || t->owner == x->owner) return "No enemy holding here";
+    if (seat_like(g, x->at)) return "A seat or a hall can't be razed";
+    if (!t->held || foes(g, x->owner, t->held - 1) || !foes(g, x->owner, t->owner)) return "Occupy it first";
+    return NULL;
+}
+
+const char *can_raze(const Game *g, int u) {
+    if (u < 0 || u >= g->unit_count || !g->units[u].used || g->units[u].owner != g->player) return "Not your unit";
+    const Unit *x = &g->units[u];
+    if (x->next >= 0 || x->to >= 0) return "It is on the move";
+    return raze_blocked(g, x);
+}
+
+const char *do_raze(Game *g, int u) {
+    const char *e = can_raze(g, u);
+    if (e) return e;
+    g->units[u].raze = 1;
+    g->units[u].occupying = 0;
+    return NULL;
+}
+
+int work_need(const Game *g, const Unit *x) { return x->raze ? RAZE_DAYS : occupy_need(g, x->at); }
+
 static void occupying(Game *g) {
     const World *w = &g->world;
     for (int u = 0; u < g->unit_count; u++) {
         Unit *x = &g->units[u];
         if (!x->used) continue;
-        int aim = x->next >= 0 || x->foe >= 0 ? 0 : occupy_aim(g, x);
+        bool busy = x->next >= 0 || x->foe >= 0;
+        if (x->raze && (busy || raze_blocked(g, x))) x->raze = 0, x->occupying = 0;
+        int aim = busy ? 0 : x->raze ? 2 : occupy_aim(g, x);
         if (!aim) {
             x->occupying = 0;
             continue;
@@ -625,9 +652,11 @@ static void occupying(Game *g) {
         int helpers = 0, nb[6], m = hex_neighbors(x->at, w->width, w->height, nb);
         for (int k = 0; k < m; k++) helpers += occ[nb[k]] >= 0 && g->units[occ[nb[k]]].owner == x->owner;
         x->occupying = (int16_t)(x->occupying + 1 + imin(helpers, OCCUPY_HELPERS));
-        if (x->occupying >= occupy_need(g, x->at)) {
+        if (x->occupying >= work_need(g, x)) {
             x->occupying = 0;
-            if (aim > 0) occupy_holding(g, x->owner, x->at);
+            x->raze = 0;
+            if (aim == 2) raze_holding(g, x->owner, x->at);
+            else if (aim > 0) occupy_holding(g, x->owner, x->at);
             else free_holding(g, x->owner, x->at);
         }
     }
@@ -825,6 +854,14 @@ static void ai_units(Game *g, int f) {
         busy[best] = true;
         if (g->units[mine[best]].to != i) send(g, mine[best], i);
     }
+    /* A warlike head razes what its units occupy, rather than wait for peace to cede it. */
+    const Person *head = head_of(g, f);
+    if (head && temper_aggression(head) >= AI_RAZE_TEMPER)
+        for (int k = 0; k < n; k++) {
+            Unit *x = &g->units[mine[k]];
+            if (!x->raze && x->to < 0 && x->next < 0 && x->foe < 0 && !raze_blocked(g, x)) x->raze = 1, x->occupying = 0, busy[k] = true;
+            else if (x->raze) busy[k] = true;
+        }
     /* The rest march, but for a guard kept home, nearest the seat. */
     int home = h->capital >= 0 ? h->capital : g->units[mine[0]].at;
     int free_ = 0;

@@ -242,6 +242,11 @@
 #define SCORE_OCCUPY 12           /* a holding occupied; freed, it counts back */
 #define SCORE_OCCUPY_SEAT 30      /* ...a hall or the house's seat */
 #define CEDE_SCORE 20             /* a house losing by this much cedes the holdings you occupy */
+#define RAZE_DAYS 10              /* days a unit works to raze a holding its side occupies */
+#define SCORE_RAZE 6
+#define RAZE_OPINION (-15)        /* what the owner thinks of the house that razed its holding */
+#define RAZE_OPINION_ALL (-3)     /* ...and every other house */
+#define AI_RAZE_TEMPER 0.6        /* a computer house razes what it occupies when its head is at least this warlike */
 #define WAR_MOOD (-2)             /* colonist mood each season you are at war */
 #define WAR_DEMAND 0.3            /* wartime demand for alloy and parts, as a share of market volume */
 #define WHITE_PEACE_SCORE (-10)

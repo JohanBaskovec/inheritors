@@ -431,6 +431,8 @@ static const char *unit_doing(App *a, int u) {
         const Unit *v = &g->units[x->foe];
         return ui_str(ui, "Fighting %s's %s (health %d)", g->factions[v->owner].name, unit_word(v->kind), v->hp).chars;
     }
+    if (x->raze)
+        return ui_str(ui, "Razing %s's %s: %d of %d days", g->factions[t->owner].name, BUILDINGS[t->building].name, x->occupying, RAZE_DAYS).chars;
     if (x->occupying > 0 && occupy_aim(g, x) > 0)
         return ui_str(ui, "Occupying %s's %s: %d of %d days", g->factions[t->owner].name, BUILDINGS[t->building].name, x->occupying, occupy_need(g, x->at)).chars;
     if (x->occupying > 0)
@@ -479,7 +481,7 @@ static void unit_lines(App *a, int i) {
              FONT_BODY, COLOR_BAD);
     } else if (holder == me) {
         text(ui, ui_str(ui, "Occupied by you: it makes nothing for %s.%s", g->factions[t->owner].name,
-                        seat ? " A seat is never ceded, but holding it weighs on the war." : " Demand it at peace, from the Houses tab, and it is yours with the empty land beside it."),
+                        seat ? " A seat is never ceded, but holding it weighs on the war." : " Demand it at peace, from the Houses tab, and it is yours with the empty land beside it; or command the unit on it to raze it."),
              FONT_BODY, COLOR_GOOD);
     } else if (holder >= 0 && t->owner >= 0) {
         text(ui, ui_str(ui, "Occupied by %s.", g->factions[holder].name), FONT_BODY, COLOR_MUTED);
@@ -526,9 +528,11 @@ static void unit_sheet(App *a, float max_h) {
     for (int k = 0; k < g->unit_count; k++)
         if (a->picked[k] && g->units[k].used) n++, troops += g->units[k].kind == UNIT_TROOP, hp += g->units[k].hp;
     const Unit *x = &g->units[u];
-    int near = 0;
-    for (int k = 0; k < g->unit_count; k++)
+    int near = 0, razable = 0;
+    for (int k = 0; k < g->unit_count; k++) {
         near += g->units[k].used && g->units[k].owner == g->player && !a->picked[k] && hex_distance_i(g->units[k].at, x->at, g->world.width) <= 3;
+        razable += a->picked[k] && g->units[k].used && !g->units[k].raze && !can_raze(g, k);
+    }
     SHEET_BEGIN(a, "UnitSheet", max_h) {
         CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
             CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 2)}}) {
@@ -549,9 +553,14 @@ static void unit_sheet(App *a, float max_h) {
         CLAY({.layout = {.childGap = ui_px(ui, 8), .padding = {0, 0, ui_px(ui, 4), 0}}}) {
             if (near) button(a, ui_str(ui, "Add %d nearby", near), A_NEARBY, 0, true, BTN_NORMAL);
             button(a, CLAY_STRING("Halt"), A_HALT, 0, true, BTN_NORMAL);
+            if (razable) button(a, CLAY_STRING("Raze"), A_RAZE, 0, true, BTN_DANGER);
             button(a, CLAY_STRING("Show the hex"), A_GOTO, x->at, true, BTN_QUIET);
             button(a, n == 1 ? CLAY_STRING("Disband") : ui_str(ui, "Disband %d", n), A_DISBAND, 0, true, BTN_DANGER);
         }
+        if (razable)
+            text(ui, ui_str(ui, "Razing takes %d days: the building is gone for good, its land stays theirs. War score +%d; they think %d less of you, every other house %d less.",
+                            RAZE_DAYS, SCORE_RAZE, -RAZE_OPINION, -RAZE_OPINION_ALL),
+                 FONT_SMALL, COLOR_MUTED);
         if (troops) text(ui, CLAY_STRING("Disbanded soldiers go back to work as colonists."), FONT_SMALL, COLOR_MUTED);
     }
 }
@@ -3306,6 +3315,7 @@ static void press(App *a, int action, int arg) {
     case A_TRAIN:
     case A_SEND:
     case A_HALT:
+    case A_RAZE:
     case A_DISBAND:
     case A_COMMANDER:
     case A_DECLARE:
@@ -3335,6 +3345,10 @@ static void press(App *a, int action, int arg) {
         case A_HALT:
             for (int k = 0; k < g->unit_count; k++)
                 if (a->picked[k] && g->units[k].used && g->units[k].owner == g->player) do_halt(g, k);
+            break;
+        case A_RAZE:
+            for (int k = 0; k < g->unit_count; k++)
+                if (a->picked[k] && g->units[k].used && g->units[k].owner == g->player) do_raze(g, k);
             break;
         case A_DISBAND:
             for (int k = 0; k < g->unit_count; k++)

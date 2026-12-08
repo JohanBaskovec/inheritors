@@ -742,7 +742,7 @@ void mapview_draw(MapView *m, SDL_Renderer *r, const Game *g, const uint8_t *vis
         rect(&p, 0.85f, -2.7f, 1.2f, -0.5f, RGB(0x0b1612));
         tri(&p, 1.2f, -2.7f, 2.8f, -2.05f, 1.2f, -1.4f, RGB(col));
     }
-    /* Holdings being occupied: a ring filling round the building, red when it is yours; freed, in its house's colours. */
+    /* Holdings being occupied: a ring filling round the building, red when it is yours, orange when razed; otherwise in the house's colours. */
     for (int u = 0; u < g->unit_count; u++) {
         const Unit *x = &g->units[u];
         if (!x->used || x->occupying <= 0 || !on_screen[x->at] || !(visible[x->at] || x->owner == me)) continue;
@@ -750,9 +750,9 @@ void mapview_draw(MapView *m, SDL_Renderer *r, const Game *g, const uint8_t *vis
         tile_screen(m, w, x->at, width, height, &x0, &y0);
         float uu = (float)R * 0.36f * s;
         bool mine = w->tiles[x->at].owner == me;
-        uint32_t col = mine && occupy_aim(g, x) > 0 ? 0xe0525a : g->factions[x->owner].color;
+        uint32_t col = x->raze ? 0xff8a3d : mine && occupy_aim(g, x) > 0 ? 0xe0525a : g->factions[x->owner].color;
         ring(&b, x0, y0, uu * 2.25f, uu * 1.95f, RGBA(0xffffff, 0.12f));
-        arc(&b, x0, y0, uu * 2.25f, uu * 1.95f, x->occupying / (float)occupy_need(g, x->at), RGB(col));
+        arc(&b, x0, y0, uu * 2.25f, uu * 1.95f, x->occupying / (float)work_need(g, x), RGB(col));
     }
     /* Where your units are going: a line along the way, an arrowhead at its end. */
     if (routes)

@@ -265,6 +265,33 @@ static void test_occupation(void) {
     end_war_with(&g, foe, 0, 0);
     CHECK(!g.world.tiles[target].held && g.world.tiles[target].owner == foe, "white peace hands it back");
 
+    /* Razed: the building is gone, the land stays theirs, and they think worse of you. */
+    game_new(&g, 6);
+    at_war(&g, foe);
+    set_units(&g, foe, -1, 0);
+    target = building_of(&g, foe, -1);
+    u = spawn_unit(&g, 0, UNIT_TROOP, target);
+    if (g.units[u].at != target) do_order(&g, u, target);
+    for (int d = 0; d < 30 && g.units[u].at != target; d++) units_day(&g);
+    CHECK(can_raze(&g, u) != NULL, "not before it is occupied: %s", can_raze(&g, u));
+    occupy_holding(&g, 0, target);
+    CHECK(!can_raze(&g, u), "razing: %s", can_raze(&g, u));
+    w = (War *)war_between_c(&g, 0, foe);
+    int s1 = score_for(w, 0), o1 = opinion_of(&g, foe, 0), other = foe == 1 ? 3 : 1, p1 = opinion_of(&g, other, 0);
+    CHECK(!do_raze(&g, u) && g.units[u].raze, "ordered to raze");
+    CHECK(work_need(&g, &g.units[u]) == RAZE_DAYS, "razing takes %d days", RAZE_DAYS);
+    for (int d = 0; d < RAZE_DAYS + 1 && g.world.tiles[target].building; d++) units_day(&g);
+    t = &g.world.tiles[target];
+    CHECK(!t->building && !t->held && t->owner == foe, "razed: building %d, owner %d", t->building, t->owner);
+    CHECK(score_for(w, 0) == s1 + SCORE_RAZE, "score %d, was %d", score_for(w, 0), s1);
+    CHECK(opinion_of(&g, foe, 0) <= o1 + RAZE_OPINION + 1 && opinion_of(&g, other, 0) < p1, "they think worse of you: %d, others %d", opinion_of(&g, foe, 0) - o1, opinion_of(&g, other, 0) - p1);
+    CHECK(!g.units[u].raze, "done");
+    CHECK(can_raze(&g, u) != NULL, "nothing left to raze");
+    int seat2 = g.factions[foe].capital;
+    occupy_holding(&g, 0, seat2);
+    int s2 = spawn_unit(&g, 0, UNIT_TROOP, seat2);
+    if (s2 >= 0 && g.units[s2].at == seat2) CHECK(do_raze(&g, s2) != NULL, "a seat can't be razed");
+
     /* The seat takes longer, can't be ceded, and the house lives on. */
     game_new(&g, 6);
     at_war(&g, foe);
