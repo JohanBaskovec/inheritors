@@ -558,4 +558,22 @@
 #define MYSTERY_DREAM_REGARD 40
 #define MYSTERY_DREAM_OPINION 20
 
+/* --- Contracts (src/data/contracts.ts) --------------------------------------------------------- */
+
+#define CONTRACT_OFFER_CHANCE 0.3     /* a season, while fewer than CONTRACT_OFFERS are open */
+#define CONTRACT_OFFER_PER_DIPLOMACY 0.02
+#define CONTRACT_FIRST_TURN 3         /* no offers before, so the first seasons stay simple */
+#define CONTRACT_OFFER_SEASONS 2      /* an offer stays open */
+#define CONTRACT_SUPPLY_SHARE 0.7     /* offers where you supply; the rest, you buy */
+#define CONTRACT_SUPPLY_LOW 1.05      /* fixed price as a share of the market price when offered */
+#define CONTRACT_SUPPLY_HIGH 1.3
+#define CONTRACT_PURCHASE_LOW 0.75
+#define CONTRACT_PURCHASE_HIGH 0.95
+#define CONTRACT_SHORT_PENALTY 0.5    /* per unit short, as a share of the price */
+#define CONTRACT_CANCEL_SEASONS 2     /* cancelling costs this many seasons of its value */
+#define CONTRACT_OPINION_KEPT 1
+#define CONTRACT_OPINION_SHORT (-5)
+#define CONTRACT_OPINION_COMPLETED 5
+#define CONTRACT_OPINION_CANCELLED (-15)
+
 #endif

@@ -1,10 +1,12 @@
 /* What the player sees and taps: the top bar, the hex panel, the Industry
  * and Market tabs and the season report. Laid out with Clay every frame
  * from the game as it stands. */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "app.h"
+#include "config.h"
 #include "hex.h"
 #include "theme.h"
 
@@ -615,6 +617,92 @@ static void order_editor(App *a, int r) {
     if (!depot) text(ui, CLAY_STRING("Orders are carried out by trade depots. Build one to trade."), FONT_SMALL, COLOR_BAD);
 }
 
+/* --- Contracts ------------------------------------------------------------------------------- */
+
+static const char *plural(App *a, int n, const char *word);
+
+static const char *contract_terms(App *a, const Contract *c) {
+    int market = trade_price(&a->game->market, c->res);
+    return ui_str(&a->ui, "%s %d %s each season at %d credits (market %d).", c->supply ? "Deliver" : "Receive", c->amount, RESOURCES[c->res].lower, c->price, market)
+        .chars;
+}
+
+static void active_contract(App *a, const Contract *c);
+
+static void contract_box(App *a, const Contract *c, bool offer) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    const Faction *h = &g->factions[c->house];
+    CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 6), .padding = CLAY_PADDING_ALL(ui_px(ui, 10))},
+          .backgroundColor = cc(offer ? 0x1a212b : 0x161c24, 1),
+          .cornerRadius = CLAY_CORNER_RADIUS(10 * ui->scale),
+          .border = {.color = cc(h->color, 0.8f), .width = {3, 0, 0, 0, 0}}}) {
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8)}}) {
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) { text(ui, ui_str(ui, "%s", h->name), FONT_BOLD, h->color); }
+            if (offer) {
+                int o = opinion_of(g, c->house, g->player);
+                text(ui, ui_str(ui, "%s" DOT "open %s", opinion_word(o), plural(a, c->expires - g->turn, "season")), FONT_SMALL, COLOR_MUTED);
+            } else {
+                text(ui, ui_str(ui, "%s left", plural(a, c->left, "season")), FONT_SMALL, COLOR_MUTED);
+            }
+        }
+        text(ui, ui_str(ui, "%s%s", contract_terms(a, c), offer ? ui_str(ui, " For %s.", plural(a, c->seasons, "season")).chars : ""), FONT_BODY, COLOR_TEXT);
+        int penalty = (int)ceil(c->price * CONTRACT_SHORT_PENALTY);
+        if (offer) {
+            const char *good = RESOURCES[c->res].lower;
+            int made = g->has_report ? g->report.produced[c->res] : 0, used = g->has_report ? g->report.consumed[c->res] : 0;
+            text(ui, ui_str(ui, "Last season you made %d %s and used %d; you hold %d.", made, good, used, a->fc->stock_now[c->res]), FONT_SMALL, COLOR_MUTED);
+            text(ui,
+                 c->supply ? ui_str(ui, "Delivered through your trade depots after the season's work, before your sell orders. Each unit short costs %d credits and %s's goodwill.", penalty, h->name)
+                           : ui_str(ui, "Arrives at your trade depots at the start of the season, before your buy orders, in time to use. Each unit you can't take costs %d credits and goodwill.", penalty),
+                 FONT_SMALL, COLOR_MUTED);
+            const char *no = can_accept_offer(g, c->id);
+            CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
+                button(a, CLAY_STRING("Decline"), A_CONTRACT, CONTRACT_ARG(c->id, CT_DECLINE), true, BTN_NORMAL);
+                button(a, CLAY_STRING("Accept"), A_CONTRACT, CONTRACT_ARG(c->id, CT_ACCEPT), !no, BTN_PRIMARY);
+            }
+            if (no) text(ui, ui_str(ui, "%s.", no), FONT_SMALL, COLOR_BAD);
+        } else {
+            active_contract(a, c);
+        }
+    }
+}
+
+/* An active contract: last season, and walking away. Inside its box. */
+static void active_contract(App *a, const Contract *c) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    const Faction *h = &g->factions[c->house];
+    const ContractLine *l = last_delivery(g, c->id);
+    if (l)
+        text(ui, ui_str(ui, "Last season: %d of %d%s.", l->moved, l->due, l->penalty ? ui_str(ui, ", penalty %d credits", l->penalty).chars : ""), FONT_SMALL,
+             l->moved < l->due ? COLOR_BAD : COLOR_MUTED);
+    int fee = cancel_fee(c);
+    if (a->cancel_ask == c->id) {
+        text(ui, ui_str(ui, "Cancel? It costs %d credits and %s's goodwill.", fee, h->name), FONT_BODY, COLOR_BAD);
+        const char *no = can_cancel_contract(g, c->id);
+        CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
+            button(a, CLAY_STRING("Keep it"), A_CONTRACT, CONTRACT_ARG(c->id, CT_CANCEL_ASK), true, BTN_NORMAL);
+            button(a, ui_str(ui, "Cancel (" MINUS "%d credits)", fee), A_CONTRACT, CONTRACT_ARG(c->id, CT_CANCEL), !no, BTN_DANGER);
+        }
+        if (no) text(ui, ui_str(ui, "%s.", no), FONT_SMALL, COLOR_BAD);
+    } else {
+        CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Cancel contract"), A_CONTRACT, CONTRACT_ARG(c->id, CT_CANCEL_ASK), true, BTN_DANGER); }
+    }
+}
+
+static void contracts_section(App *a) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    text(ui, CLAY_STRING("Contracts"), FONT_TITLE, COLOR_TEXT);
+    if (!g->offer_count && !g->contract_count)
+        text(ui, CLAY_STRING("The other houses will offer fixed-price deals here: steady income, but breaking them costs money and goodwill."), FONT_SMALL, COLOR_MUTED);
+    if (g->offer_count) heading(ui, "Offers");
+    for (int k = 0; k < g->offer_count; k++) contract_box(a, &g->offers[k], true);
+    if (g->contract_count) heading(ui, "Active");
+    for (int k = 0; k < g->contract_count; k++) contract_box(a, &g->contracts[k], false);
+}
+
 static void market(App *a, float max_h) {
     Ui *ui = &a->ui;
     Game *g = a->game;
@@ -623,6 +711,9 @@ static void market(App *a, float max_h) {
         text(ui, CLAY_STRING("Colony market"), FONT_TITLE, COLOR_TEXT);
         text(ui, CLAY_STRING("Depots buy before anyone works and sell after. Every unit moves the price; prices drift back between seasons."),
              FONT_SMALL, COLOR_MUTED);
+        contracts_section(a);
+        divider(ui);
+        text(ui, CLAY_STRING("Goods"), FONT_TITLE, COLOR_TEXT);
         for (int r = 0; r < RES_COUNT; r++) {
             if (!res_traded(r)) continue;
             int price = trade_price(m, r);
@@ -701,6 +792,16 @@ static void report(App *a, float max_h) {
             if (r->bought[k].amount)
                 text(ui, ui_str(ui, "Bought %d %s for %d credits.", -r->bought[k].amount, RESOURCES[k].lower, -r->bought[k].credits), FONT_BODY, COLOR_TEXT);
         }
+        for (int k = 0; k < r->contract_count; k++) {
+            const ContractLine *l = &r->contracts[k];
+            const char *house = g->factions[l->house].name, *good = RESOURCES[l->res].lower;
+            Clay_String line = l->supply ? ui_str(ui, "Delivered %d of %d %s to %s", l->moved, l->due, good, house)
+                                         : ui_str(ui, "Received %d of %d %s from %s", l->moved, l->due, good, house);
+            if (l->moved) line = ui_str(ui, "%s for %d credits", line.chars, l->supply ? l->credits : -l->credits);
+            text(ui, ui_str(ui, "%s%s%s.", line.chars, l->penalty ? ui_str(ui, ", penalty %d", l->penalty).chars : "", l->completed ? "; the contract is complete" : ""),
+                 FONT_BODY, l->moved < l->due ? COLOR_BAD : COLOR_TEXT);
+        }
+        if (r->new_offers) text(ui, ui_str(ui, "%s a contract (Market tab).", r->new_offers == 1 ? "A house offers you" : "Houses offer you"), FONT_BODY, COLOR_AMBER);
         if (amounts(buf, sizeof buf, r->wasted, true)) text(ui, ui_str(ui, "Stores full, lost %s.", buf), FONT_BODY, COLOR_BAD);
         for (int k = 0; k < r->stopped_count; k++)
             text(ui, ui_str(ui, "%s stopped: %s.", BUILDINGS[r->stopped[k].building].name, r->stopped[k].reason), FONT_BODY, COLOR_BAD);
@@ -2211,6 +2312,119 @@ static void clan_card(App *a, float max_h) {
 
 /* --- The whole screen --------------------------------------------------------------------- */
 
+/* --- A new campaign --------------------------------------------------------------------------- */
+
+/* "Wants free markets." as "wants free markets." */
+static const char *lower_first(App *a, const char *s) {
+    Clay_String out = ui_str(&a->ui, "%s", s);
+    char *c = (char *)out.chars;
+    if (c[0] >= 'A' && c[0] <= 'Z') c[0] = (char)(c[0] + 32);
+    return out.chars;
+}
+
+/* Your house, family and rivals for this campaign, made from its seed: reroll for others. */
+static void setup_screen(App *a, float max_h) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    const Faction *me = player_c(g);
+    SHEET_BEGIN(a, "Setup", max_h) {
+        text(ui, ui_str(ui, "%s", me->name), FONT_TITLE, COLOR_AMBER);
+        text(ui, ui_str(ui, "Bound for %s, a world of glowing forests.", g->world.planet), FONT_SMALL, COLOR_MUTED);
+        heading(ui, "Your family");
+        if (me->head >= 0) {
+            const Person *h = &g->people[me->head];
+            /* Its two best skills. */
+            int best = 0, second = 1;
+            if (h->skills[second] > h->skills[best]) best = 1, second = 0;
+            for (int s = 2; s < SKILL_COUNT; s++) {
+                if (h->skills[s] > h->skills[best]) second = best, best = s;
+                else if (h->skills[s] > h->skills[second]) second = s;
+            }
+            const char *traits = trait_list(a, h);
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 12), .childAlignment = {.y = CLAY_ALIGN_Y_CENTER}}}) {
+                portrait_of(a, h, 72);
+                CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .childGap = ui_px(ui, 2)}}) {
+                    text(ui, ui_str(ui, "%s, %d", person_name(a, h), age_of(h, g->turn)), FONT_BOLD, COLOR_TEXT);
+                    text(ui,
+                         ui_str(ui, "Head of the house. %s%sbest at %s %d, %s %d. Of the %s: %s", traits[0] ? traits : "", traits[0] ? "; " : "",
+                                lower_first(a, SKILLS[best].name), h->skills[best], lower_first(a, SKILLS[second].name), h->skills[second],
+                                agenda_lower(a, h->belief), lower_first(a, AGENDAS[h->belief].text)),
+                         FONT_SMALL, COLOR_MUTED);
+                }
+            }
+        }
+        for (int k = 0; k < g->people_count; k++) {
+            const Person *c = &g->people[k];
+            if (c->household != g->player || !alive(c) || k == me->head) continue;
+            const char *traits = trait_list(a, c);
+            bool spouse = me->head >= 0 && g->people[me->head].spouse == k;
+            text(ui, ui_str(ui, "%s, %d%s%s%s", c->name, age_of(c, g->turn), spouse ? " (spouse)" : "", traits[0] ? DOT : "", traits), FONT_BODY, COLOR_TEXT);
+        }
+        heading(ui, "The other houses");
+        for (int f = 0; f < g->faction_count; f++) {
+            if (f == g->player || !g->factions[f].used || g->factions[f].gone) continue;
+            const Faction *h = &g->factions[f];
+            const Person *lead = head_of(g, f);
+            CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .layoutDirection = CLAY_TOP_TO_BOTTOM, .padding = {ui_px(ui, 8), 0, 0, 0}},
+                  .border = {.color = cc(h->color, 0.8f), .width = {3, 0, 0, 0, 0}}}) {
+                text(ui, ui_str(ui, "%s", h->name), FONT_BOLD, h->color);
+                if (lead) {
+                    char temper[48];
+                    temper_word(temper_aggression(lead), temper_cunning(lead), temper, sizeof temper);
+                    text(ui, ui_str(ui, "Led by %s, %s" DOT "%s: %s", lead->name, temper, AGENDAS[lead->belief].name, lower_first(a, AGENDAS[lead->belief].text)), FONT_SMALL,
+                         COLOR_MUTED);
+                }
+            }
+        }
+        text(ui, CLAY_STRING("Reroll for another house, family, rivals and planet."), FONT_SMALL, COLOR_MUTED);
+        CLAY({.layout = {.childGap = ui_px(ui, 8)}}) {
+            button(a, CLAY_STRING("Reroll"), A_REROLL, 0, true, BTN_NORMAL);
+            button(a, CLAY_STRING("Begin"), A_SETUP_BEGIN, 0, true, BTN_PRIMARY);
+        }
+    }
+}
+
+static void bullet(Ui *ui, Clay_String s) {
+    CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}, .childGap = ui_px(ui, 8)}}) {
+        text(ui, CLAY_STRING("\xe2\x80\xa2"), FONT_BODY, COLOR_AMBER);
+        CLAY({.layout = {.sizing = {.width = CLAY_SIZING_GROW(0)}}}) { text(ui, s, FONT_BODY, COLOR_TEXT); }
+    }
+}
+
+static void intro_screen(App *a, float max_h) {
+    Ui *ui = &a->ui;
+    Game *g = a->game;
+    const Faction *me = player_c(g);
+    SHEET_BEGIN(a, "Intro", max_h) {
+        text(ui, CLAY_STRING("Inheritors"), FONT_TITLE, COLOR_TEXT);
+        text(ui, ui_str(ui, "%s, year %d", season_name(g->turn), year_of(g->turn)), FONT_SMALL, COLOR_MUTED);
+        text(ui, CLAY_STRING("Forty ships warped into an uncharted region of space to claim new worlds. The jump succeeded. The signal home never answered."), FONT_BOLD,
+             COLOR_TEXT);
+        text(ui,
+             ui_str(ui, "%s has landed on %s, a world of glowing forests, with %d colonists, %d credits, %d food and one generator. No reinforcements, no orders: what you build is all there will be.",
+                    me->name, g->world.planet, HOUSE_START_POPULATION, HOUSE_START_CREDITS, HOUSE_START_FOOD),
+             FONT_BODY, COLOR_TEXT);
+        heading(ui, "Getting started");
+        bullet(ui, CLAY_STRING("Start with income: a mine on rock, a smelter and a trade depot to sell alloy. Without income you will run dry."));
+        bullet(ui, ui_str(ui, "Then food: your %d food lasts a few seasons. A purifier on ice makes water; hydroponics turns it into food. You can also buy food in the Market.",
+                          HOUSE_START_FOOD));
+        bullet(ui, CLAY_STRING("Buildings that touch share goods and power. Roads link distant ones. Every building needs a crew."));
+        bullet(ui, CLAY_STRING("Later: fabricators make machine parts to automate buildings, and habitats house more colonists."));
+        if (me->head >= 0)
+            bullet(ui, ui_str(ui, "You are %s. Your skills and traits shape the colony; when you die, your heir takes over. Meet the family in the Family tab.",
+                              person_name(a, &g->people[me->head])));
+        bullet(ui, CLAY_STRING("The glowing forests are one living thing, the Weave. Pollution and buildings at its edge anger it; clearing or burning it wounds it, and it remembers."));
+        char names[160] = "";
+        int n = 0;
+        for (int f = 0; f < g->faction_count; f++)
+            if (f != g->player && g->factions[f].used && !g->factions[f].gone)
+                snprintf(names + strlen(names), sizeof names - strlen(names), "%s%s", n++ ? ", " : "", g->factions[f].name);
+        bullet(ui, ui_str(ui, "%d other houses share the planet and the council: %s. The Houses tab holds the laws, your army, your schemes and the Weave.", n, names));
+        bullet(ui, CLAY_STRING("There is no last turn: play as long as your line lasts. Grow rich, hold the council, outlast the other houses, or make peace with the planet."));
+        CLAY({.layout = {.childGap = ui_px(ui, 8)}}) { button(a, CLAY_STRING("Begin"), A_INTRO_CLOSE, 0, true, BTN_PRIMARY); }
+    }
+}
+
 void app_layout(App *a) {
     Ui *ui = &a->ui;
     SDL_Rect safe = {0, 0, 0, 0};
@@ -2243,7 +2457,9 @@ void app_layout(App *a) {
                     text(ui, ui_str(ui, "%s", a->toast), FONT_BODY, COLOR_TEXT);
                 }
             }
-            if (a->show_menu) menu(a, room);
+            if (a->opening == OPENING_SETUP) setup_screen(a, room);
+            else if (a->opening == OPENING_INTRO) intro_screen(a, room);
+            else if (a->show_menu) menu(a, room);
             else if (a->game->over) game_over(a, room);
             else if (a->show_report) report(a, room);
             else if (a->show_events && a->game->event_count) event_card(a, room);
@@ -2326,6 +2542,8 @@ static void order_step(App *a, int arg) {
 void app_press(App *a, int action, int arg) {
     Game *g = a->game;
     int i = a->selected;
+    /* The opening screens come first. */
+    if (a->opening != OPENING_NONE && action != A_REROLL && action != A_SETUP_BEGIN && action != A_INTRO_CLOSE) return;
     switch (action) {
     case A_TAB:
         a->tab = arg;
@@ -2598,6 +2816,30 @@ void app_press(App *a, int action, int arg) {
         app_save(a);
         break;
     case A_TOAST_CLOSE: a->toast[0] = 0; break;
+    case A_CONTRACT: {
+        int id = arg / 4, act = arg % 4;
+        if (act == CT_CANCEL_ASK) {
+            a->cancel_ask = a->cancel_ask == id ? -1 : id;
+            break;
+        }
+        push_undo(a);
+        const char *e = act == CT_ACCEPT ? accept_offer(g, id) : act == CT_DECLINE ? decline_offer(g, id) : cancel_contract(g, id);
+        a->cancel_ask = -1;
+        if (e) {
+            a->undo_count--;
+            snprintf(a->toast, sizeof a->toast, "%s", e);
+            break;
+        }
+        app_refresh(a);
+        app_save(a);
+        break;
+    }
+    case A_REROLL:
+        app_new_game(a, app_fresh_seed());
+        app_save(a);
+        break;
+    case A_SETUP_BEGIN: a->opening = OPENING_INTRO; break;
+    case A_INTRO_CLOSE: a->opening = OPENING_NONE; break;
     default: break;
     }
 }

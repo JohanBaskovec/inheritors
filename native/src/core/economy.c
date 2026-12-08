@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "config.h"
 #include "game.h"
 #include "hex.h"
 #include "util.h"
@@ -452,6 +453,44 @@ static bool sell_one(Game *g, Desk *d, int r, const OrderSide *o) {
     return true;
 }
 
+/* Your contracts of one kind through your depots: purchases arrive with the
+ * market's buying, before anyone works; deliveries go out before the
+ * market's selling. Without a report (the forecast), only goods and credits move. */
+static void deliver(Game *g, Desk *d, bool supply, SeasonReport *rep) {
+    Faction *h = &g->factions[d->f];
+    for (int k = 0; k < g->contract_count; k++) {
+        Contract *c = &g->contracts[k];
+        if (c->supply != supply) continue;
+        ContractLine line = {.id = c->id, .house = c->house, .supply = c->supply, .res = c->res, .due = c->amount};
+        if (supply) {
+            line.moved = (int16_t)ship(d, c->res, c->amount);
+            line.credits = line.moved * c->price;
+        } else {
+            line.moved = (int16_t)receive(g, d, c->res, imin(c->amount, h->credits / c->price));
+            line.credits = -line.moved * c->price;
+        }
+        h->credits += line.credits;
+        /* The forecast counts purchases with what the market brings in. */
+        if (!rep) {
+            record(d, c->res, supply ? line.moved : -line.moved, line.credits);
+            continue;
+        }
+        int short_ = c->amount - line.moved;
+        if (short_ > 0) {
+            line.penalty = imin(h->credits, (int)ceil(short_ * c->price * CONTRACT_SHORT_PENALTY));
+            h->credits -= line.penalty;
+            shift_opinion(g, c->house, d->f, CONTRACT_OPINION_SHORT);
+        } else {
+            shift_opinion(g, c->house, d->f, CONTRACT_OPINION_KEPT);
+        }
+        if (--c->left <= 0) {
+            line.completed = true;
+            shift_opinion(g, c->house, d->f, CONTRACT_OPINION_COMPLETED);
+        }
+        if (rep->contract_count < CONTRACT_MAX) rep->contracts[rep->contract_count++] = line;
+    }
+}
+
 static const OrderSide *side_of(const Game *g, int f, int r, bool buy) {
     const MarketOrder *o = &g->factions[f].orders[r];
     const OrderSide *s = buy ? &o->buy : &o->sell;
@@ -512,6 +551,7 @@ void forecast(const Game *g, Forecast *out, Game *scratch) {
     /* Purchases arrive before anyone works, so the season is forecast with them. */
     static Desk desk;
     buying_desk(scratch, f, &desk);
+    deliver(scratch, &desk, false, NULL);
     round_robin(scratch, &desk, 1, true, buy_one);
     produce(scratch, f, &out->p);
     total_stock(g, f, out->stock_now);
@@ -648,6 +688,7 @@ static void house_seasons(Game *g, SeasonReport *reports) {
     Desk *selling = calloc(nd, sizeof(Desk));
     Production *work = malloc(sizeof(Production) * nd);
     for (int k = 0; k < nd; k++) buying_desk(g, fids[k], &buying[k]);
+    deliver(g, &buying[0], false, &reports[0]);
     round_robin(g, buying, nd, true, buy_one);
     for (int k = 0; k < nd; k++) {
         int f = fids[k];
@@ -682,6 +723,8 @@ static void house_seasons(Game *g, SeasonReport *reports) {
             for (int n = 0; n < p->net_count; n++) d->held[r] += net_total(p, n, r);
         }
     }
+    deliver(g, &selling[0], true, &reports[0]);
+    end_contracts(g);
     round_robin(g, selling, nd, false, sell_one);
     int made[RES_COUNT] = {0}, used[RES_COUNT] = {0};
     for (int k = 0; k < nd; k++) {
@@ -734,6 +777,7 @@ void end_turn(Game *g) {
     rep->credits_after = player(g)->credits;
     g->turn += 1;
     for (int f = 0; f < g->faction_count; f++) g->factions[f].built_count = 0;
+    rep->new_offers = refresh_offers(g);
     family_season(g, rep);
     for (int f = 0; f < g->faction_count; f++)
         if (f != g->player) rival_family_season(g, f);

@@ -12,7 +12,7 @@
 #include "world.h"
 
 /* Bump when Game changes shape: older saves are then dropped. */
-#define SAVE_VERSION 11
+#define SAVE_VERSION 12
 
 #define FACTION_MAX 8
 #define NAME_LEN 32
@@ -49,6 +49,30 @@ typedef struct {
     uint8_t building;
     char reason[REPORT_REASON];
 } Stop;
+
+/* A fixed-price deal another house offers you: you supply a good each
+ * season, or buy it, through your trade depots. */
+#define CONTRACT_MAX 12
+#define CONTRACT_OFFERS 2
+typedef struct {
+    int16_t id;
+    int8_t house;
+    bool supply;
+    int8_t res;
+    int16_t amount, price, seasons, left;
+    /* An offer: the turn it is withdrawn. */
+    int16_t expires;
+} Contract;
+
+/* How a contract went this season. */
+typedef struct {
+    int16_t id;
+    int8_t house;
+    bool supply, completed;
+    int8_t res;
+    int16_t due, moved;
+    int credits, penalty;
+} ContractLine;
 
 /* What a season did, for one faction. */
 typedef struct {
@@ -92,6 +116,10 @@ typedef struct {
     /* The Weave and the spores. */
     char weave[REPORT_NEWS][NEWS_LEN];
     int weave_count;
+    /* Your contracts, and new offers made. */
+    ContractLine contracts[CONTRACT_MAX];
+    int contract_count;
+    int new_offers;
 } SeasonReport;
 
 /* A faction's army: troops are colonists taken from work; drones cost parts and guard at home. */
@@ -476,6 +504,11 @@ typedef struct {
     int clan_count;
     Weave weave;
     Mystery mystery;
+    Contract contracts[CONTRACT_MAX];
+    int contract_count;
+    Contract offers[CONTRACT_OFFERS];
+    int offer_count;
+    int next_contract_id;
 } Game;
 
 /* --- Setting up ----------------------------------------------------------- */
@@ -1107,5 +1140,21 @@ const char *choice_blocked(const Game *g, int choice);
 const char *resolve_event(Game *g, int choice);
 const char *can_seek_match(const Game *g, int who);
 const char *do_seek_match(Game *g, int who);
+
+/* --- Contracts (contracts.c) ------------------------------------------------------ */
+
+/* Drops lapsed offers, and those of houses that are gone; sometimes a house makes a new one. Returns how many. */
+int refresh_offers(Game *g);
+const char *can_accept_offer(const Game *g, int id);
+const char *accept_offer(Game *g, int id);
+const char *decline_offer(Game *g, int id);
+/* Walking away: this many seasons of the contract's value. */
+int cancel_fee(const Contract *c);
+const char *can_cancel_contract(const Game *g, int id);
+const char *cancel_contract(Game *g, int id);
+/* Drops the contracts that have run their course. */
+void end_contracts(Game *g);
+/* How a contract went last season, or NULL. */
+const ContractLine *last_delivery(const Game *g, int id);
 
 #endif

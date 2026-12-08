@@ -71,7 +71,17 @@ enum {
     A_CLEAR,         /* the selected forest hex; arg 1 to burn it */
     A_MASKS,         /* arg: 2 for the family's (else the colony's), plus 1 to put them on */
     A_COMMUNE,
+    A_CONTRACT,      /* arg: contract id * 4 + one of CONTRACT_ACTS */
+    A_REROLL,        /* the setup: another house, family, rivals and planet */
+    A_SETUP_BEGIN,   /* from the setup to the introduction */
+    A_INTRO_CLOSE,
 };
+
+enum { CT_ACCEPT, CT_DECLINE, CT_CANCEL_ASK, CT_CANCEL };
+#define CONTRACT_ARG(id, act) ((id) * 4 + (act))
+
+/* What a new campaign shows before play. */
+enum { OPENING_NONE, OPENING_SETUP, OPENING_INTRO };
 
 /* What you can do with a clan, from its card. */
 enum { CA_GIFT, CA_TRADE, CA_STOP_TRADE, CA_HIRE, CA_LET_GO, CA_ALLY, CA_PROTECT, CA_UNPROTECT, CA_DISPLACE };
@@ -115,6 +125,9 @@ typedef struct {
     /* The Weave's card open. */
     bool show_weave;
     int market_open;
+    /* A contract you are asked to confirm cancelling, or -1. */
+    int cancel_ask;
+    int opening;
     char toast[320];
 
     int width, height; /* pixels */

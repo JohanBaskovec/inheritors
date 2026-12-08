@@ -91,6 +91,8 @@ static void start(App *a) {
     a->post_for = -1;
     a->clan = -1;
     a->show_weave = false;
+    a->cancel_ask = -1;
+    a->opening = OPENING_NONE;
     a->toast[0] = 0;
     memcpy(a->turn_start, a->game, sizeof(Game));
     mapview_center_on(&a->map, &a->game->world, a->game->factions[a->game->player].capital);
@@ -101,6 +103,8 @@ static void start(App *a) {
 void app_new_game(App *a, uint32_t seed) {
     game_new(a->game, seed);
     start(a);
+    /* A new campaign opens on its house and family, then the introduction. */
+    a->opening = OPENING_SETUP;
 }
 
 /* Debug: a few seasons of a small colony, to look at the screens. */
@@ -184,7 +188,7 @@ EMSCRIPTEN_KEEPALIVE const char *inh_buttons(void) {
 }
 
 static float sheet_scroll(void) {
-    static const char *SHEETS[] = {"Sheet", "Industry", "Market", "Report", "MenuSheet", "Family", "Person", "Event", "Over", "Houses", "House"};
+    static const char *SHEETS[] = {"Sheet", "Industry", "Market", "Report", "MenuSheet", "Family", "Person", "Event", "Over", "Houses", "House", "Setup", "Intro"};
     for (int k = 0; k < (int)(sizeof SHEETS / sizeof SHEETS[0]); k++) {
         Clay_ScrollContainerData d = Clay_GetScrollContainerData(Clay_GetElementId((Clay_String){.length = (int32_t)strlen(SHEETS[k]), .chars = SHEETS[k]}));
         if (d.found) return d.scrollPosition->y;
@@ -205,11 +209,11 @@ EMSCRIPTEN_KEEPALIVE const char *inh_state(void) {
     snprintf(out, sizeof out,
              "{\"turn\":%d,\"credits\":%d,\"population\":%d,\"buildings\":%d,\"selected\":%d,\"tab\":%d,\"report\":%d,\"undo\":%d,"
              "\"seed\":%u,\"loaded\":%d,\"down\":%d,\"scroll\":%.0f,\"events\":%d,\"showing_events\":%d,\"person\":%d,\"over\":%d,"
-             "\"people\":%d,\"head\":%d,\"house\":%d,\"influence\":%d,\"proposal\":%d,\"laws\":\"%d%d%d%d%d\",\"member\":%d,\"troops\":%d,\"target\":%d,\"siege\":%d,\"wars\":%d,\"score\":%d,\"toast\":\"%.80s\"}",
+             "\"people\":%d,\"head\":%d,\"house\":%d,\"influence\":%d,\"proposal\":%d,\"laws\":\"%d%d%d%d%d\",\"member\":%d,\"troops\":%d,\"target\":%d,\"siege\":%d,\"wars\":%d,\"score\":%d,\"opening\":%d,\"offers\":%d,\"contracts\":%d,\"offer_id\":%d,\"toast\":\"%.80s\"}",
              g->turn, player_c(g)->credits, player_c(g)->population, buildings, a->selected, a->tab, a->show_report, a->undo_count,
              g->world.seed, a->loaded, a->down, sheet_scroll(), g->event_count, a->show_events, a->person, g->over, g->people_count,
              player_c(g)->head, a->house, player_c(g)->influence, g->proposal_law, g->laws[0], g->laws[1], g->laws[2], g->laws[3], g->laws[4],
-             player_c(g)->member, player_c(g)->army.troops, player_c(g)->army.target, player_c(g)->army.siege, wars, score, a->toast);
+             player_c(g)->member, player_c(g)->army.troops, player_c(g)->army.target, player_c(g)->army.siege, wars, score, a->opening, g->offer_count, g->contract_count, g->offer_count ? g->offers[0].id : -1, a->toast);
     return out;
 }
 #endif
@@ -264,7 +268,8 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
 
     uint32_t seed = 0;
     int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, war = -1, deal = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1, post = -1, clan = -1, mystery = 0, ending = 0;
-    bool want_robot = false;
+    bool want_robot = false, want_contracts = false;
+    int opening = 0;
     bool want_demo = false, want_report = false, want_menu = false, want_court = false, want_weave = false, want_commune = false;
     for (int k = 1; k < argc; k++) {
         const char *next = k + 1 < argc ? argv[k + 1] : "";
@@ -286,6 +291,8 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         else if (SDL_strcmp(argv[k], "--court") == 0) want_court = true;
         else if (SDL_strcmp(argv[k], "--clan") == 0) clan = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--weave") == 0) want_weave = true;
+        else if (SDL_strcmp(argv[k], "--contracts") == 0) want_contracts = true;
+        else if (SDL_strcmp(argv[k], "--opening") == 0) opening = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--commune") == 0) want_commune = true;
         else if (SDL_strcmp(argv[k], "--robot") == 0) want_robot = true;
         else if (SDL_strcmp(argv[k], "--mystery") == 0) mystery = SDL_atoi(next);
@@ -298,6 +305,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     if (seed || want_demo || years || a->screenshot) no_save = true;
 
     app_new_game(a, seed ? seed : app_fresh_seed());
+    if (no_save) a->opening = OPENING_NONE;
 #ifdef SDL_PLATFORM_EMSCRIPTEN
     /* The save lives in IndexedDB: read it in before the first move. */
     if (!no_save) {
@@ -435,6 +443,22 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         a->clan = clan;
     }
     a->show_weave = want_weave;
+    if (want_contracts) {
+        /* Seasons pass until a house offers a contract; you take it, and another offer waits. */
+        Game *g = a->game;
+        for (int t = 0; t < 40 && !g->contract_count; t++) {
+            end_turn(g);
+            g->event_count = 0;
+            if (g->offer_count) accept_offer(g, g->offers[0].id);
+        }
+        for (int t = 0; t < 40 && !g->offer_count; t++) {
+            end_turn(g);
+            g->event_count = 0;
+        }
+        start(a);
+        a->tab = TAB_MARKET;
+    }
+    if (opening == 1 || opening == 2) a->opening = opening == 1 ? OPENING_SETUP : OPENING_INTRO;
     if (a->person >= 0 || a->house >= 0 || a->post_for >= 0 || a->clan >= 0 || a->show_weave || a->show_report || tab != TAB_WORLD || select >= 0) a->show_events = false;
     a->last_ticks = SDL_GetTicks();
     return SDL_APP_CONTINUE;
