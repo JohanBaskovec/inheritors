@@ -350,7 +350,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     update_size(a);
 
     uint32_t seed = 0;
-    bool want_aim = false, want_gun = false;
+    bool want_aim = false, want_gun = false, want_survey = false;
     int select = -1, tab = TAB_WORLD, market = -1, person = -1, house = -1, war = -1, occupy = 0, deal = -1, kill = -1, years = 0, event_def = -1, event_subject = -1, choose = -1, post = -1, clan = -1, mystery = 0, ending = 0;
     bool want_robot = false, want_contracts = false;
     int opening = 0, burst = -1, side = 0, days = 0, speed = 0, unit = -1, unit_to = -1, unit_days = 0;
@@ -380,6 +380,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
         else if (SDL_strcmp(argv[k], "--war") == 0) war = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--occupy") == 0) occupy = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--aim") == 0) want_aim = true;
+        else if (SDL_strcmp(argv[k], "--survey") == 0) want_survey = true;
         else if (SDL_strcmp(argv[k], "--gun") == 0) want_gun = true;
         else if (SDL_strcmp(argv[k], "--deal") == 0) deal = SDL_atoi(next);
         else if (SDL_strcmp(argv[k], "--court") == 0) want_court = true;
@@ -549,6 +550,7 @@ SDL_AppResult SDL_AppInit(void **state, int argc, char *argv[]) {
     if (select >= 0 && select < world_size(&a->game->world)) {
         a->selected = select;
         app_focus(a, select);
+        if (want_survey) app_press(a, A_SURVEY, 0);
     }
     a->tab = tab >= 0 && tab < TAB_COUNT ? tab : TAB_WORLD;
     a->market_open = market;

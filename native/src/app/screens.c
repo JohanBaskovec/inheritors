@@ -717,6 +717,18 @@ static void hex_sheet(App *a, float max_h) {
                     text(ui, ui_str(ui, "%s %s", opinion_word(o), signed_num(ui, o)), FONT_SMALL, o >= 10 ? COLOR_GOOD : o <= -10 ? COLOR_BAD : COLOR_MUTED);
                 }
             } else if (!t->building) text(ui, ui_str(ui, "%s", TERRAIN[t->terrain].description), FONT_BODY, COLOR_TEXT);
+            if (t->terrain != TERRAIN_FOREST && village < 0) {
+                if (!known)
+                    text(ui, ui_str(ui, "Not surveyed: a survey (%d credits) shows how rich the ground is here and around it, and whether anything rare lies under it.", SURVEY_COST),
+                         FONT_SMALL, COLOR_MUTED);
+                else if (t->rich == RICH_RICH)
+                    text(ui, ui_str(ui, "Rich ground: mines, purifiers, hydroponics and extractors here make %d%% more.", (int)SDL_round((RICH_RICH_FACTOR - 1) * 100)), FONT_SMALL,
+                         COLOR_AMBER);
+                else if (t->rich == RICH_POOR)
+                    text(ui, ui_str(ui, "Poor ground: mines, purifiers, hydroponics and extractors here make %d%% less.", (int)SDL_round((1 - RICH_POOR_FACTOR) * 100)), FONT_SMALL,
+                         COLOR_MUTED);
+                else text(ui, CLAY_STRING("Ordinary ground."), FONT_SMALL, COLOR_MUTED);
+            }
             if (t->rare && known) {
                 text(ui, ui_str(ui, "%s: %s", RARES[t->rare].name, RARES[t->rare].description), FONT_BODY, 0x9ff3ff);
             }
@@ -3580,7 +3592,25 @@ static void press(App *a, int action, int arg) {
     case A_PAUSE: move(a, pause_move, i); break;
     case A_RESUME: move(a, resume_move, i); break;
     case A_DEMOLISH: move(a, do_demolish, i); break;
-    case A_SURVEY: move(a, do_survey, i); break;
+    case A_SURVEY: {
+        /* Say what the survey found among the hexes it newly charted. */
+        static uint8_t knew[MAP_MAX_TILES];
+        int n = world_size(&g->world);
+        for (int k = 0; k < n; k++) knew[k] = knows(g, k, g->player);
+        move(a, do_survey, i);
+        if (a->toast[0]) break;
+        int charted = 0, rich = 0, poor = 0, finds = 0;
+        char found[96] = "";
+        for (int k = 0; k < n; k++) {
+            if (knew[k] || !knows(g, k, g->player)) continue;
+            const Tile *t = &g->world.tiles[k];
+            charted++;
+            if (t->terrain != TERRAIN_FOREST) rich += t->rich == RICH_RICH, poor += t->rich == RICH_POOR;
+            if (t->rare && finds++ < 2) snprintf(found + strlen(found), sizeof found - strlen(found), "%s%s", found[0] ? " and " : "", RARES[t->rare].name);
+        }
+        snprintf(a->toast, sizeof a->toast, "Surveyed %d hexes: %d rich, %d poor%s%s.", charted, rich, poor, finds ? ", and found " : ", nothing rare", found);
+        break;
+    }
     case A_CLAIM: move(a, do_claim, i); break;
     case A_SALVAGE: {
         int before = player(g)->salvaged;

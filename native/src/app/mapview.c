@@ -652,6 +652,16 @@ void mapview_draw(MapView *m, SDL_Renderer *r, const Game *g, const uint8_t *vis
         if (!on_screen[i] || !((t->explored >> me) & 1)) continue;
         float x, y;
         tile_screen(m, w, i, width, height, &x, &y);
+        /* Surveyed ground: rich as three small peaks in gold, poor as three dips in brown. */
+        if (t->rich != RICH_NORMAL && t->terrain != TERRAIN_FOREST && knows(g, i, me) && detail) {
+            SDL_FColor c = t->rich == RICH_RICH ? RGBA(0xe9c46a, 0.95f) : RGBA(0xa08c78, 0.95f);
+            float u = (float)R * s, lw = fmaxf(1.5f, u * 0.05f), h = u * 0.09f, by = y + u * 0.6f;
+            for (int k = -1; k <= 1; k++) {
+                float bx = x + k * u * 0.2f, dy = t->rich == RICH_RICH ? -h : h;
+                line_px(&b, bx - h, by - dy, bx, by + dy, lw, c);
+                line_px(&b, bx, by + dy, bx + h, by - dy, lw, c);
+            }
+        }
         if (t->rare && knows(g, i, me) && t->building != B_EXTRACTOR) {
             Pen p = {&b, x + (float)R * 0.42f * s, y - (float)R * 0.4f * s, (float)R * 0.17f * s};
             float gem[8] = {0, -1, 0.7f, 0, 0, 1, -0.7f, 0};

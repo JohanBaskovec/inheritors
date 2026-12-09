@@ -328,7 +328,8 @@ void game_new_campaign(Game *g, uint32_t seed, int campaign) {
 void reveal_area(Game *g, int f, int index, int radius) {
     World *w = &g->world;
     for (int i = 0; i < world_size(w); i++) {
-        if (hex_distance_i(i, index, w->width) <= radius) w->tiles[i].surveyed |= (uint8_t)(1u << f);
+        /* Surveyed ground is also seen: a survey never charts a hex the map still hides. */
+        if (hex_distance_i(i, index, w->width) <= radius) w->tiles[i].surveyed |= (uint8_t)(1u << f), w->tiles[i].explored |= (uint8_t)(1u << f);
     }
 }
 
